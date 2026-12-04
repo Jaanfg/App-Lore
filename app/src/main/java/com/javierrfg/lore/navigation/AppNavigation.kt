@@ -1,0 +1,670 @@
+package com.javierrfg.lore.navigation
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Stars
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.javierrfg.lore.screens.*
+import com.javierrfg.lore.ui.theme.*
+import com.javierrfg.lore.viewmodel.AppViewModel
+import com.javierrfg.lore.viewmodel.AuthViewModel
+import com.javierrfg.lore.viewmodel.LogroTrofeo
+import com.javierrfg.lore.viewmodel.RangoTrofeo
+import kotlinx.coroutines.delay
+
+@Composable
+fun AppNavigation(
+    appViewModel: AppViewModel,
+    authViewModel: AuthViewModel
+) {
+    val navController = rememberNavController()
+    val uiState by appViewModel.uiState.collectAsState()
+    val authState by authViewModel.authState.collectAsState()
+
+    val destinoInicial = if (authState.estaAutenticado) Rutas.INICIO else Rutas.LOGIN
+
+    LaunchedEffect(authState.uid, authState.correoUsuario) {
+        appViewModel.establecerUsuario(authState.uid, authState.correoUsuario)
+    }
+
+    LaunchedEffect(authState.estaAutenticado) {
+        if (authState.estaAutenticado) {
+            navController.navigate(Rutas.INICIO) {
+                popUpTo(0) { inclusive = true }
+            }
+        } else {
+            navController.navigate(Rutas.LOGIN) {
+                popUpTo(0) { inclusive = true }
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.notificacionLogro) {
+        if (uiState.notificacionLogro != null) {
+            delay(4500L)
+            appViewModel.descartarNotificacionLogro()
+        }
+    }
+
+    LaunchedEffect(uiState.notificacionNivel) {
+        if (uiState.notificacionNivel != null) {
+            delay(4500L)
+            appViewModel.descartarNotificacionNivel()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = navController,
+            startDestination = destinoInicial
+        ) {
+            composable(Rutas.LOGIN) {
+                LoginScreen(
+                    authState = authState,
+                    onIniciarSesion = { correo, pass ->
+                        authViewModel.iniciarSesion(correo, pass)
+                    },
+                    onIrARegistro = {
+                        authViewModel.limpiarError()
+                        navController.navigate(Rutas.REGISTRO)
+                    },
+                    onLimpiarError = { authViewModel.limpiarError() }
+                )
+            }
+
+            composable(Rutas.REGISTRO) {
+                RegistroScreen(
+                    authState = authState,
+                    onRegistrar = { correo, pass, confirmar ->
+                        authViewModel.registrarUsuario(correo, pass, confirmar)
+                    },
+                    onVolverALogin = {
+                        authViewModel.limpiarError()
+                        navController.popBackStack()
+                    },
+                    onLimpiarError = { authViewModel.limpiarError() }
+                )
+            }
+
+            composable(Rutas.INICIO) {
+                InicioScreen(
+                    uiState = uiState,
+                    correoUsuario = authState.correoUsuario,
+                    onIrAListado = { navController.navigate(Rutas.LISTADO) },
+                    onIrAFormulario = { navController.navigate(Rutas.FORMULARIO_NUEVO) },
+                    onIrACalendario = { navController.navigate(Rutas.CALENDARIO) },
+                    onIrAPerfil = { navController.navigate(Rutas.PERFIL) },
+                    onIrARecompensas = { navController.navigate(Rutas.RECOMPENSAS) },
+                    onCerrarSesion = { authViewModel.cerrarSesion() }
+                )
+            }
+
+            composable(Rutas.LISTADO) {
+                ListadoScreen(
+                    uiState = uiState,
+                    onBuscarCambio = { appViewModel.actualizarBusqueda(it) },
+                    onFiltroSeleccionado = { appViewModel.seleccionarFiltro(it) },
+                    onSeleccionarMision = { idMision ->
+                        navController.navigate(Rutas.crearRutaDetalle(idMision))
+                    },
+                    onIrAFormulario = { navController.navigate(Rutas.FORMULARIO_NUEVO) },
+                    onVolver = { navController.popBackStack() }
+                )
+            }
+
+            composable(Rutas.CALENDARIO) {
+                CalendarioScreen(
+                    uiState = uiState,
+                    onSeleccionarMision = { idMision ->
+                        navController.navigate(Rutas.crearRutaDetalle(idMision))
+                    },
+                    onCrearMisionEnFecha = { fecha ->
+                        navController.navigate(Rutas.crearRutaFormularioConFecha(fecha))
+                    },
+                    onVolver = { navController.popBackStack() }
+                )
+            }
+
+            composable(Rutas.FORMULARIO_NUEVO) {
+                FormularioScreen(
+                    misionAEditar = null,
+                    fechaPreseleccionada = null,
+                    onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
+                        appViewModel.guardarMision(
+                            idExistente = null,
+                            titulo = titulo,
+                            asignatura = asignatura,
+                            dificultad = dificultad,
+                            descripcion = descripcion,
+                            fechaEntrega = fecha
+                        )
+                        navController.popBackStack()
+                    },
+                    onVolver = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = Rutas.FORMULARIO_CON_FECHA,
+                arguments = listOf(navArgument("fecha") { type = NavType.StringType })
+            ) { backStackEntry ->
+                val fechaElegida = backStackEntry.arguments?.getString("fecha")
+                FormularioScreen(
+                    misionAEditar = null,
+                    fechaPreseleccionada = fechaElegida,
+                    onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
+                        appViewModel.guardarMision(
+                            idExistente = null,
+                            titulo = titulo,
+                            asignatura = asignatura,
+                            dificultad = dificultad,
+                            descripcion = descripcion,
+                            fechaEntrega = fecha
+                        )
+                        navController.popBackStack()
+                    },
+                    onVolver = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = Rutas.FORMULARIO_EDITAR,
+                arguments = listOf(navArgument("itemId") { type = NavType.IntType })
+            ) { backStackEntry ->
+                val itemId = backStackEntry.arguments?.getInt("itemId") ?: 0
+                val misionExistente = appViewModel.obtenerMisionLocal(itemId)
+                FormularioScreen(
+                    misionAEditar = misionExistente,
+                    fechaPreseleccionada = null,
+                    onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
+                        appViewModel.guardarMision(
+                            idExistente = misionExistente?.id,
+                            titulo = titulo,
+                            asignatura = asignatura,
+                            dificultad = dificultad,
+                            descripcion = descripcion,
+                            fechaEntrega = fecha,
+                            completadaActual = misionExistente?.completada ?: false
+                        )
+                        navController.popBackStack()
+                    },
+                    onVolver = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = Rutas.DETALLE,
+                arguments = listOf(navArgument("itemId") { type = NavType.IntType })
+            ) { backStackEntry ->
+                val itemId = backStackEntry.arguments?.getInt("itemId") ?: 0
+                val mision = uiState.misiones.find { it.id == itemId }
+                DetalleScreen(
+                    itemId = itemId,
+                    mision = mision,
+                    xpDisponibleUsuario = uiState.xpTotal,
+                    onVictoriaJefe = { misionGanada, apuesta ->
+                        appViewModel.registrarVictoriaJefe(misionGanada, apuesta)
+                    },
+                    onApuestaPerdida = { montoPerdido ->
+                        appViewModel.penalizarApuestaPerdida(montoPerdido)
+                    },
+                    onCompletarSinBatalla = { appViewModel.completarSinBatalla(it) },
+                    onReabrirMision = { appViewModel.reabrirMision(it) },
+                    onEditarMision = { id ->
+                        navController.navigate(Rutas.crearRutaEditar(id))
+                    },
+                    onEliminarMision = { misionAEliminar ->
+                        appViewModel.eliminarMision(misionAEliminar)
+                        navController.popBackStack()
+                    },
+                    onVolver = { navController.popBackStack() }
+                )
+            }
+
+            composable(Rutas.PERFIL) {
+                PerfilScreen(
+                    uiState = uiState,
+                    correoUsuario = authState.correoUsuario,
+                    onAbrirCofre = { appViewModel.abrirCofre() },
+                    onComprarEscudo = { appViewModel.comprarEscudoRacha() },
+                    onComprarTitulo = { appViewModel.comprarTituloMaestro() },
+                    onLimpiarMensaje = { appViewModel.limpiarMensajeRecompensa() },
+                    onCerrarSesion = { authViewModel.cerrarSesion() },
+                    onVolver = { navController.popBackStack() }
+                )
+            }
+
+            composable(Rutas.RECOMPENSAS) {
+                RecompensasScreen(
+                    uiState = uiState,
+                    onVolver = { navController.popBackStack() }
+                )
+            }
+        }
+
+        // Notificaciones internas apiladas en la parte superior (Subida de Nivel y Trofeos)
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AnimatedVisibility(
+                visible = authState.estaAutenticado && uiState.notificacionNivel != null,
+                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+            ) {
+                uiState.notificacionNivel?.let { nivelAlcanzado ->
+                    NotificacionNivelBanner(
+                        nivel = nivelAlcanzado,
+                        onCerrar = { appViewModel.descartarNotificacionNivel() }
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = authState.estaAutenticado && uiState.notificacionLogro != null,
+                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+            ) {
+                uiState.notificacionLogro?.let { logro ->
+                    NotificacionTrofeoBanner(
+                        logro = logro,
+                        onAbrirRecompensas = {
+                            appViewModel.descartarNotificacionLogro()
+                            navController.navigate(Rutas.RECOMPENSAS)
+                        },
+                        onCerrar = { appViewModel.descartarNotificacionLogro() }
+                    )
+                }
+            }
+        }
+
+        // Animacion de Llave Obtenida al derrotar un Jefe
+        if (uiState.animacionLlaveActiva) {
+            DialogoAnimacionLlave(
+                onCerrar = { appViewModel.cerrarAnimacionLlave() }
+            )
+        }
+
+        // Animacion de Apertura de Cofre en Santuario del Heroe
+        if (uiState.resultadoCofreAnimado != null) {
+            DialogoAnimacionCofre(
+                mensajeRecompensa = uiState.resultadoCofreAnimado ?: "",
+                onCerrar = { appViewModel.cerrarAnimacionCofre() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun NotificacionNivelBanner(
+    nivel: Int,
+    onCerrar: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = StudyPurplePrimary),
+        border = BorderStroke(2.dp, StudyAmberAccent),
+        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(StudyAmberAccent.copy(alpha = 0.25f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Stars,
+                    contentDescription = "Nivel alcanzado",
+                    tint = StudyAmberAccent,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "ASCENSO DE NIVEL",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = StudyAmberSoft,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "Has alcanzado el Nivel $nivel",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Tu constancia académica sigue dando resultados",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+            }
+
+            IconButton(onClick = onCerrar) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Cerrar notificación",
+                    tint = Color.White.copy(alpha = 0.8f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificacionTrofeoBanner(
+    logro: LogroTrofeo,
+    onAbrirRecompensas: () -> Unit,
+    onCerrar: () -> Unit
+) {
+    val colorTrofeo = when (logro.rango) {
+        RangoTrofeo.BRONCE -> RankBronze
+        RangoTrofeo.PLATA -> RankSilver
+        RangoTrofeo.ORO -> RankGold
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onAbrirRecompensas() },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = TextPrimary),
+        border = BorderStroke(2.dp, colorTrofeo),
+        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colorTrofeo.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.EmojiEvents,
+                    contentDescription = "Trofeo desbloqueado",
+                    tint = colorTrofeo,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "LOGRO CUMPLIDO • TROFEO DE ${logro.rango.etiqueta.uppercase()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorTrofeo,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = logro.titulo,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Toca para ver tu vitrina de trofeos",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.75f)
+                )
+            }
+
+            IconButton(onClick = onCerrar) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Cerrar notificación",
+                    tint = Color.White.copy(alpha = 0.8f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogoAnimacionLlave(
+    onCerrar: () -> Unit
+) {
+    val escala = remember { Animatable(0.3f) }
+    val rotacion = remember { Animatable(-25f) }
+
+    LaunchedEffect(Unit) {
+        escala.animateTo(
+            targetValue = 1.15f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow
+            )
+        )
+        escala.animateTo(1f, animationSpec = tween(200))
+    }
+
+    LaunchedEffect(Unit) {
+        rotacion.animateTo(22f, animationSpec = tween(260))
+        rotacion.animateTo(-16f, animationSpec = tween(220))
+        rotacion.animateTo(10f, animationSpec = tween(180))
+        rotacion.animateTo(0f, animationSpec = tween(160))
+    }
+
+    Dialog(onDismissRequest = onCerrar) {
+        Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = CardWhite),
+            border = BorderStroke(2.dp, StudyAmberAccent),
+            elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(92.dp)
+                        .scale(escala.value)
+                        .clip(CircleShape)
+                        .background(StudyAmberSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Key,
+                        contentDescription = "Llave obtenida",
+                        tint = RankGold,
+                        modifier = Modifier
+                            .size(54.dp)
+                            .rotate(rotacion.value)
+                    )
+                }
+
+                Text(
+                    text = "Llave de Cofre Obtenida",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TextPrimary,
+                    textAlign = TextAlign.Center
+                )
+
+                Text(
+                    text = "Has derrotado al jefe y sumado +1 Llave a tu inventario. Ve al Santuario del Héroe para abrir un Cofre del Gremio.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Button(
+                    onClick = onCerrar,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudyPurplePrimary,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Guardar en Inventario", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogoAnimacionCofre(
+    mensajeRecompensa: String,
+    onCerrar: () -> Unit
+) {
+    var cofreAbierto by remember { mutableStateOf(false) }
+    val sacudidaX = remember { Animatable(0f) }
+
+    val escalaCofre by animateFloatAsState(
+        targetValue = if (cofreAbierto) 1.15f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "escalaCofre"
+    )
+
+    LaunchedEffect(Unit) {
+        repeat(4) {
+            sacudidaX.animateTo(12f, animationSpec = tween(75))
+            sacudidaX.animateTo(-12f, animationSpec = tween(75))
+        }
+        sacudidaX.animateTo(0f, animationSpec = tween(60))
+        cofreAbierto = true
+    }
+
+    Dialog(onDismissRequest = { if (cofreAbierto) onCerrar() }) {
+        Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = CardWhite),
+            border = BorderStroke(
+                width = 2.dp,
+                color = if (cofreAbierto) StudyAmberAccent else StudyPurplePrimary
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(96.dp)
+                        .offset(x = sacudidaX.value.dp)
+                        .scale(escalaCofre)
+                        .clip(CircleShape)
+                        .background(if (cofreAbierto) StudyAmberSoft else StudyPurpleSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (cofreAbierto) Icons.Default.LockOpen else Icons.Default.CardGiftcard,
+                        contentDescription = "Cofre del Gremio",
+                        tint = if (cofreAbierto) RankGold else StudyPurplePrimary,
+                        modifier = Modifier.size(54.dp)
+                    )
+                    if (cofreAbierto) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = StudyPurplePrimary,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    text = if (cofreAbierto) "Cofre Desbloqueado" else "Abriendo Cofre...",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TextPrimary,
+                    textAlign = TextAlign.Center
+                )
+
+                Text(
+                    text = if (cofreAbierto) mensajeRecompensa else "Usando tu llave del gremio para abrir el botín...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                    textAlign = TextAlign.Center
+                )
+
+                if (cofreAbierto) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Button(
+                        onClick = onCerrar,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = StudyAmberAccent,
+                            contentColor = TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Reclamar Recompensa", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}

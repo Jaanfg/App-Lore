@@ -1,0 +1,547 @@
+package com.javierrfg.lore.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.javierrfg.lore.data.Item
+import com.javierrfg.lore.ui.theme.*
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+
+private val LocaleChileFormulario: Locale = Locale.Builder()
+    .setLanguage("es")
+    .setRegion("CL")
+    .build()
+
+private val ZonaChileFormulario: TimeZone = TimeZone.getTimeZone("America/Santiago")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FormularioScreen(
+    misionAEditar: Item?,
+    fechaPreseleccionada: String? = null,
+    onGuardarMision: (String, String, String, String, String) -> Unit,
+    onVolver: () -> Unit
+) {
+    val esEdicion = misionAEditar != null
+
+    var titulo by remember(misionAEditar) { mutableStateOf(misionAEditar?.titulo ?: "") }
+    var asignatura by remember(misionAEditar) { mutableStateOf(misionAEditar?.asignatura ?: "") }
+    var dificultad by remember(misionAEditar) {
+        mutableStateOf(misionAEditar?.dificultad ?: "Plata (Media)")
+    }
+    var fechaEntrega by remember(misionAEditar, fechaPreseleccionada) {
+        mutableStateOf(misionAEditar?.fechaEntrega ?: fechaPreseleccionada ?: "")
+    }
+    var descripcion by remember(misionAEditar) { mutableStateOf(misionAEditar?.descripcion ?: "") }
+    var mensajeError by remember { mutableStateOf<String?>(null) }
+    var mostrarSelectorFecha by remember { mutableStateOf(false) }
+
+    val opcionesDificultad = listOf(
+        "Bronce (Fácil)",
+        "Plata (Media)",
+        "Oro (Difícil)"
+    )
+
+    if (mostrarSelectorFecha) {
+        DialogoSelectorFechaChile(
+            fechaInicial = fechaEntrega,
+            onConfirmarFecha = { nuevaFecha ->
+                fechaEntrega = nuevaFecha
+                mensajeError = null
+                mostrarSelectorFecha = false
+            },
+            onCerrar = { mostrarSelectorFecha = false }
+        )
+    }
+
+    Scaffold(
+        containerColor = SurfaceBackground,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = CardWhite),
+                navigationIcon = {
+                    IconButton(onClick = onVolver) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Volver"
+                        )
+                    }
+                },
+                title = {
+                    Text(
+                        text = if (esEdicion) "Editar Misión" else "Crear Nueva Misión",
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                }
+            )
+        }
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = CardWhite),
+                border = BorderStroke(1.dp, BorderSubtle)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = if (esEdicion) {
+                            "Actualiza los detalles de tu encargo académico"
+                        } else {
+                            "Registra una nueva tarea o evaluación en tu tablero y calendario"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+
+                    OutlinedTextField(
+                        value = titulo,
+                        onValueChange = {
+                            titulo = it
+                            mensajeError = null
+                        },
+                        label = { Text("Título de la misión *") },
+                        placeholder = { Text("Ej: Evaluación 2 de Apps Móviles") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = asignatura,
+                        onValueChange = {
+                            asignatura = it
+                            mensajeError = null
+                        },
+                        label = { Text("Asignatura *") },
+                        placeholder = { Text("Ej: Programación de Aplicaciones Móviles") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = fechaEntrega,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Fecha límite (dd-m-yyyy) *") },
+                            placeholder = { Text("Ej: 24-11-2026") },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.CalendarMonth,
+                                    contentDescription = "Seleccionar fecha",
+                                    tint = StudyPurplePrimary
+                                )
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable { mostrarSelectorFecha = true }
+                        )
+                    }
+
+                    Text(
+                        text = "Nivel de dificultad y recompensa:",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        opcionesDificultad.forEach { opcion ->
+                            val etiquetaCorta = when {
+                                opcion.contains("Oro") -> "Oro (500 XP)"
+                                opcion.contains("Plata") -> "Plata (300 XP)"
+                                else -> "Bronce (150 XP)"
+                            }
+                            FilterChip(
+                                selected = dificultad == opcion,
+                                onClick = { dificultad = opcion },
+                                label = {
+                                    Text(
+                                        text = etiquetaCorta,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = StudyPurplePrimary,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = descripcion,
+                        onValueChange = {
+                            descripcion = it
+                            mensajeError = null
+                        },
+                        label = { Text("Descripción del encargo *") },
+                        placeholder = { Text("Detalla qué debes estudiar, desarrollar o entregar...") },
+                        minLines = 3,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (mensajeError != null) {
+                        Surface(
+                            color = StatusErrorSoft,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = mensajeError ?: "",
+                                color = StatusError,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            when {
+                                titulo.trim().length < 3 -> {
+                                    mensajeError = "El título debe tener al menos 3 caracteres."
+                                }
+                                asignatura.trim().length < 3 -> {
+                                    mensajeError = "Ingresa una asignatura válida (mínimo 3 caracteres)."
+                                }
+                                fechaEntrega.trim().length < 3 -> {
+                                    mensajeError = "Selecciona una fecha límite en el calendario."
+                                }
+                                descripcion.trim().length < 3 -> {
+                                    mensajeError = "Agrega una descripción de al menos 3 caracteres."
+                                }
+                                else -> {
+                                    onGuardarMision(
+                                        titulo,
+                                        asignatura,
+                                        dificultad,
+                                        descripcion,
+                                        fechaEntrega
+                                    )
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = StudyPurplePrimary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (esEdicion) "Guardar Cambios" else "Guardar Misión",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogoSelectorFechaChile(
+    fechaInicial: String,
+    onConfirmarFecha: (String) -> Unit,
+    onCerrar: () -> Unit
+) {
+    val hoyCal = remember { Calendar.getInstance(ZonaChileFormulario, LocaleChileFormulario) }
+    val anioHoy = hoyCal.get(Calendar.YEAR)
+    val mesHoy = hoyCal.get(Calendar.MONTH)
+    val diaHoy = hoyCal.get(Calendar.DAY_OF_MONTH)
+    val fechaHoyTexto = remember {
+        String.format(LocaleChileFormulario, "%02d-%d-%04d", diaHoy, mesHoy + 1, anioHoy)
+    }
+
+    val partesIniciales = remember(fechaInicial) {
+        val partes = fechaInicial.trim().split("-")
+        if (partes.size == 3) {
+            val d = partes[0].toIntOrNull()
+            val m = partes[1].toIntOrNull()
+            val a = partes[2].toIntOrNull()
+            if (d != null && m != null && a != null && m in 1..12 && d in 1..31 && a >= 2000) {
+                Triple(a, m - 1, d)
+            } else null
+        } else null
+    }
+
+    var anioMostrado by remember { mutableStateOf(partesIniciales?.first ?: anioHoy) }
+    var mesMostrado by remember { mutableStateOf(partesIniciales?.second ?: mesHoy) }
+    var fechaTemp by remember {
+        val inicio = partesIniciales?.let { (a, m, d) ->
+            String.format(LocaleChileFormulario, "%02d-%d-%04d", d, m + 1, a)
+        } ?: fechaHoyTexto
+        mutableStateOf(inicio)
+    }
+
+    val nombresMeses = listOf(
+        "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+        "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+    )
+    val diasSemana = listOf("L", "M", "M", "J", "V", "S", "D")
+
+    val celdasMes = remember(anioMostrado, mesMostrado) {
+        val cal = Calendar.getInstance(ZonaChileFormulario, LocaleChileFormulario).apply {
+            set(Calendar.YEAR, anioMostrado)
+            set(Calendar.MONTH, mesMostrado)
+            set(Calendar.DAY_OF_MONTH, 1)
+        }
+        val primerDia = cal.get(Calendar.DAY_OF_WEEK)
+        val espaciosIniciales = if (primerDia == Calendar.SUNDAY) 6 else primerDia - Calendar.MONDAY
+        val diasEnMes = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+
+        buildList<Int?> {
+            repeat(espaciosIniciales) { add(null) }
+            for (dia in 1..diasEnMes) add(dia)
+            while (size % 7 != 0) add(null)
+        }
+    }
+
+    val semanas = remember(celdasMes) { celdasMes.chunked(7) }
+
+    Dialog(onDismissRequest = onCerrar) {
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = CardWhite),
+            border = BorderStroke(1.5.dp, StudyPurplePrimary),
+            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Seleccionar fecha",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                        Text(
+                            text = fechaTemp,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = StudyPurplePrimary
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            anioMostrado = anioHoy
+                            mesMostrado = mesHoy
+                            fechaTemp = fechaHoyTexto
+                        }
+                    ) {
+                        Text("Hoy", fontWeight = FontWeight.Bold, color = StudyPurplePrimary)
+                    }
+                }
+
+                HorizontalDivider(color = BorderSubtle)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (mesMostrado == 0) {
+                                mesMostrado = 11
+                                anioMostrado--
+                            } else {
+                                mesMostrado--
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronLeft,
+                            contentDescription = "Mes anterior",
+                            tint = StudyPurplePrimary
+                        )
+                    }
+
+                    Text(
+                        text = "${nombresMeses[mesMostrado]} $anioMostrado",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+
+                    IconButton(
+                        onClick = {
+                            if (mesMostrado == 11) {
+                                mesMostrado = 0
+                                anioMostrado++
+                            } else {
+                                mesMostrado++
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = "Mes siguiente",
+                            tint = StudyPurplePrimary
+                        )
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    diasSemana.forEach { inicial ->
+                        Text(
+                            text = inicial,
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextSecondary
+                        )
+                    }
+                }
+
+                semanas.forEach { semana ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        semana.forEach { dia ->
+                            if (dia == null) {
+                                Spacer(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                )
+                            } else {
+                                val fechaCelda = String.format(
+                                    LocaleChileFormulario,
+                                    "%02d-%d-%04d",
+                                    dia,
+                                    mesMostrado + 1,
+                                    anioMostrado
+                                )
+                                val esSeleccionado = fechaCelda == fechaTemp
+                                val esHoy = fechaCelda == fechaHoyTexto
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            when {
+                                                esSeleccionado -> StudyPurplePrimary
+                                                esHoy -> StudyPurpleSoft
+                                                else -> Color.Transparent
+                                            }
+                                        )
+                                        .then(
+                                            if (esHoy && !esSeleccionado) {
+                                                Modifier.border(
+                                                    1.dp,
+                                                    StudyPurplePrimary,
+                                                    RoundedCornerShape(10.dp)
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .clickable { fechaTemp = fechaCelda },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "$dia",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (esSeleccionado || esHoy) FontWeight.ExtraBold else FontWeight.Medium,
+                                        color = when {
+                                            esSeleccionado -> Color.White
+                                            esHoy -> StudyPurplePrimary
+                                            else -> TextPrimary
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onCerrar) {
+                        Text("Cancelar", color = TextSecondary)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = { onConfirmarFecha(fechaTemp) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = StudyPurplePrimary,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("Aceptar", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
