@@ -13,9 +13,19 @@ object Rutas {
     const val RECOMPENSAS = "recompensas"
     const val CALENDARIO = "calendario"
 
+    // Grimorio de Estudio
+    const val GRIMORIO = "grimorio"
+    const val GRIMORIO_NUEVO = "grimorio_nuevo"
+    const val GRIMORIO_EDITAR = "grimorio_editar/{cronicaId}"
+
+    // Tablero Medieval de 36 casillas
+    const val TABLERO = "tablero"
+
     fun crearRutaDetalle(itemId: Int): String = "detalle/$itemId"
 
     fun crearRutaEditar(itemId: Int): String = "formulario_editar/$itemId"
 
     fun crearRutaFormularioConFecha(fecha: String): String = "formulario_fecha/$fecha"
+
+    fun crearRutaEditarGrimorio(cronicaId: String): String = "grimorio_editar/$cronicaId"
 }

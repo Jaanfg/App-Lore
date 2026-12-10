@@ -45,23 +45,31 @@ import com.javierrfg.lore.screens.*
 import com.javierrfg.lore.ui.theme.*
 import com.javierrfg.lore.viewmodel.AppViewModel
 import com.javierrfg.lore.viewmodel.AuthViewModel
+import com.javierrfg.lore.viewmodel.GrimorioViewModel
 import com.javierrfg.lore.viewmodel.LogroTrofeo
 import com.javierrfg.lore.viewmodel.RangoTrofeo
+import com.javierrfg.lore.viewmodel.TableroViewModel
 import kotlinx.coroutines.delay
 
 @Composable
 fun AppNavigation(
     appViewModel: AppViewModel,
-    authViewModel: AuthViewModel
+    authViewModel: AuthViewModel,
+    grimorioViewModel: GrimorioViewModel,
+    tableroViewModel: TableroViewModel
 ) {
     val navController = rememberNavController()
     val uiState by appViewModel.uiState.collectAsState()
     val authState by authViewModel.authState.collectAsState()
+    val grimorioState by grimorioViewModel.uiState.collectAsState()
+    val tableroState by tableroViewModel.uiState.collectAsState()
 
     val destinoInicial = if (authState.estaAutenticado) Rutas.INICIO else Rutas.LOGIN
 
     LaunchedEffect(authState.uid, authState.correoUsuario) {
         appViewModel.establecerUsuario(authState.uid, authState.correoUsuario)
+        grimorioViewModel.establecerUsuario(authState.uid)
+        tableroViewModel.establecerUsuario(authState.uid)
     }
 
     LaunchedEffect(authState.estaAutenticado) {
@@ -127,12 +135,115 @@ fun AppNavigation(
                 InicioScreen(
                     uiState = uiState,
                     correoUsuario = authState.correoUsuario,
+                    totalCronicasNube = grimorioState.cronicas.size,
+                    dadosDisponiblesTablero = tableroState.estado.dadosDisponibles,
+                    onIrATablero = { navController.navigate(Rutas.TABLERO) },
+                    onIrAGrimorio = { navController.navigate(Rutas.GRIMORIO) },
                     onIrAListado = { navController.navigate(Rutas.LISTADO) },
                     onIrAFormulario = { navController.navigate(Rutas.FORMULARIO_NUEVO) },
                     onIrACalendario = { navController.navigate(Rutas.CALENDARIO) },
                     onIrAPerfil = { navController.navigate(Rutas.PERFIL) },
                     onIrARecompensas = { navController.navigate(Rutas.RECOMPENSAS) },
                     onCerrarSesion = { authViewModel.cerrarSesion() }
+                )
+            }
+
+            composable(Rutas.TABLERO) {
+                TableroScreen(
+                    uiState = tableroState,
+                    onLanzarDado = { usarCargado -> tableroViewModel.lanzarDado(usarCargado) },
+                    onSeleccionarBifurcacion = { destinoId ->
+                        tableroViewModel.seleccionarRutaBifurcacion(destinoId)
+                    },
+                    onResolverMinijuego = { gano, monedas, esEspecial ->
+                        tableroViewModel.resolverResultadoMinijuego(gano, monedas, esEspecial)
+                    },
+                    onComprarEnTaberna = { item -> tableroViewModel.comprarEnTaberna(item) },
+                    onAbrirTaberna = { tableroViewModel.abrirTabernaSiCorresponde() },
+                    onUsarPocion = { tableroViewModel.usarPocionLimpiarPantano() },
+                    onIniciarBloqueEnfoque = { titulo, seg, dados, mon, escudo, dano ->
+                        tableroViewModel.iniciarBloqueEnfoque(titulo, seg, dados, mon, escudo, dano)
+                    },
+                    onCancelarEnfoque = { tableroViewModel.cancelarBloqueEnfoque() },
+                    onCerrarEvento = { tableroViewModel.cerrarEvento() },
+                    onLimpiarBanner = { tableroViewModel.limpiarMensajeBanner() },
+                    onReintentarSync = { tableroViewModel.reintentarSincronizacion() },
+                    onVolver = { navController.popBackStack() }
+                )
+            }
+
+            composable(Rutas.GRIMORIO) {
+                GrimorioScreen(
+                    uiState = grimorioState,
+                    onNuevaCronica = { navController.navigate(Rutas.GRIMORIO_NUEVO) },
+                    onEditarCronica = { cronicaId ->
+                        navController.navigate(Rutas.crearRutaEditarGrimorio(cronicaId))
+                    },
+                    onEliminarCronica = { cronicaId ->
+                        grimorioViewModel.eliminarCronica(cronicaId)
+                    },
+                    onReintentarCarga = { grimorioViewModel.reintentarCargarCronicas() },
+                    onLimpiarFeedback = { grimorioViewModel.limpiarMensajeFeedback() },
+                    onVolver = { navController.popBackStack() }
+                )
+            }
+
+            composable(Rutas.GRIMORIO_NUEVO) {
+                GrimorioFormularioScreen(
+                    uiState = grimorioState,
+                    cronicaAEditar = null,
+                    onBuscarLibros = { consulta -> grimorioViewModel.buscarLibros(consulta) },
+                    onReintentarBusqueda = { grimorioViewModel.reintentarBusquedaLibros() },
+                    onCapturarGps = { grimorioViewModel.capturarUbicacionGps() },
+                    onPermisoGpsDenegado = { grimorioViewModel.registrarPermisoGpsDenegado() },
+                    onPrecargarGps = { lat, lon -> grimorioViewModel.precargarCoordenadas(lat, lon) },
+                    onGuardar = { id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion ->
+                        grimorioViewModel.guardarCronica(
+                            idExistente = id,
+                            titulo = titulo,
+                            asignatura = asignatura,
+                            notas = notas,
+                            nombreSantuario = santuario,
+                            libro = libro,
+                            latitud = lat,
+                            longitud = lon,
+                            fechaCreacionOriginal = fechaCreacion
+                        )
+                    },
+                    onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
+                    onVolver = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = Rutas.GRIMORIO_EDITAR,
+                arguments = listOf(navArgument("cronicaId") { type = NavType.StringType })
+            ) { backStackEntry ->
+                val cronicaId = backStackEntry.arguments?.getString("cronicaId").orEmpty()
+                val cronicaExistente = grimorioViewModel.obtenerCronicaPorId(cronicaId)
+                GrimorioFormularioScreen(
+                    uiState = grimorioState,
+                    cronicaAEditar = cronicaExistente,
+                    onBuscarLibros = { consulta -> grimorioViewModel.buscarLibros(consulta) },
+                    onReintentarBusqueda = { grimorioViewModel.reintentarBusquedaLibros() },
+                    onCapturarGps = { grimorioViewModel.capturarUbicacionGps() },
+                    onPermisoGpsDenegado = { grimorioViewModel.registrarPermisoGpsDenegado() },
+                    onPrecargarGps = { lat, lon -> grimorioViewModel.precargarCoordenadas(lat, lon) },
+                    onGuardar = { id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion ->
+                        grimorioViewModel.guardarCronica(
+                            idExistente = id,
+                            titulo = titulo,
+                            asignatura = asignatura,
+                            notas = notas,
+                            nombreSantuario = santuario,
+                            libro = libro,
+                            latitud = lat,
+                            longitud = lon,
+                            fechaCreacionOriginal = fechaCreacion
+                        )
+                    },
+                    onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
+                    onVolver = { navController.popBackStack() }
                 )
             }
 
@@ -279,7 +390,7 @@ fun AppNavigation(
             }
         }
 
-        // Notificaciones internas apiladas en la parte superior (Subida de Nivel y Trofeos)
+        // Notificaciones en la parte superior de la pantalla
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -343,8 +454,8 @@ private fun NotificacionNivelBanner(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = StudyPurplePrimary),
-        border = BorderStroke(2.dp, StudyAmberAccent),
+        colors = CardDefaults.cardColors(containerColor = LorePurpuraReal),
+        border = BorderStroke(2.dp, LoreOroMedieval),
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
     ) {
         Row(
@@ -358,13 +469,13 @@ private fun NotificacionNivelBanner(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(StudyAmberAccent.copy(alpha = 0.25f)),
+                    .background(LoreOroMedieval.copy(alpha = 0.25f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Stars,
                     contentDescription = "Nivel alcanzado",
-                    tint = StudyAmberAccent,
+                    tint = LoreOroMedieval,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -417,7 +528,7 @@ private fun NotificacionTrofeoBanner(
             .fillMaxWidth()
             .clickable { onAbrirRecompensas() },
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = TextPrimary),
+        colors = CardDefaults.cardColors(containerColor = LoreTintaNoche),
         border = BorderStroke(2.dp, colorTrofeo),
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
     ) {
@@ -502,8 +613,8 @@ private fun DialogoAnimacionLlave(
     Dialog(onDismissRequest = onCerrar) {
         Card(
             shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = CardWhite),
-            border = BorderStroke(2.dp, StudyAmberAccent),
+            colors = CardDefaults.cardColors(containerColor = LoreMarfil),
+            border = BorderStroke(2.dp, LoreOroMedieval),
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
         ) {
             Column(
@@ -524,7 +635,7 @@ private fun DialogoAnimacionLlave(
                     Icon(
                         imageVector = Icons.Default.Key,
                         contentDescription = "Llave obtenida",
-                        tint = RankGold,
+                        tint = LoreOroMedieval,
                         modifier = Modifier
                             .size(54.dp)
                             .rotate(rotacion.value)
@@ -535,14 +646,14 @@ private fun DialogoAnimacionLlave(
                     text = "Llave de Cofre Obtenida",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = TextPrimary,
+                    color = LoreTintaNoche,
                     textAlign = TextAlign.Center
                 )
 
                 Text(
                     text = "Has derrotado al jefe y sumado +1 Llave a tu inventario. Ve al Santuario del Héroe para abrir un Cofre del Gremio.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = LoreAceroPizarra,
                     textAlign = TextAlign.Center
                 )
 
@@ -552,7 +663,7 @@ private fun DialogoAnimacionLlave(
                     onClick = onCerrar,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = StudyPurplePrimary,
+                        containerColor = LorePurpuraReal,
                         contentColor = Color.White
                     ),
                     modifier = Modifier.fillMaxWidth()
@@ -593,10 +704,10 @@ private fun DialogoAnimacionCofre(
     Dialog(onDismissRequest = { if (cofreAbierto) onCerrar() }) {
         Card(
             shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = CardWhite),
+            colors = CardDefaults.cardColors(containerColor = LoreMarfil),
             border = BorderStroke(
                 width = 2.dp,
-                color = if (cofreAbierto) StudyAmberAccent else StudyPurplePrimary
+                color = if (cofreAbierto) LoreOroMedieval else LorePurpuraReal
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
         ) {
@@ -619,14 +730,14 @@ private fun DialogoAnimacionCofre(
                     Icon(
                         imageVector = if (cofreAbierto) Icons.Default.LockOpen else Icons.Default.CardGiftcard,
                         contentDescription = "Cofre del Gremio",
-                        tint = if (cofreAbierto) RankGold else StudyPurplePrimary,
+                        tint = if (cofreAbierto) LoreOroMedieval else LorePurpuraReal,
                         modifier = Modifier.size(54.dp)
                     )
                     if (cofreAbierto) {
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
                             contentDescription = null,
-                            tint = StudyPurplePrimary,
+                            tint = LorePurpuraReal,
                             modifier = Modifier
                                 .size(24.dp)
                                 .align(Alignment.TopEnd)
@@ -639,14 +750,14 @@ private fun DialogoAnimacionCofre(
                     text = if (cofreAbierto) "Cofre Desbloqueado" else "Abriendo Cofre...",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = TextPrimary,
+                    color = LoreTintaNoche,
                     textAlign = TextAlign.Center
                 )
 
                 Text(
                     text = if (cofreAbierto) mensajeRecompensa else "Usando tu llave del gremio para abrir el botín...",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = LoreAceroPizarra,
                     textAlign = TextAlign.Center
                 )
 
@@ -656,8 +767,8 @@ private fun DialogoAnimacionCofre(
                         onClick = onCerrar,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = StudyAmberAccent,
-                            contentColor = TextPrimary
+                            containerColor = LoreOroMedieval,
+                            contentColor = LoreTintaNoche
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
