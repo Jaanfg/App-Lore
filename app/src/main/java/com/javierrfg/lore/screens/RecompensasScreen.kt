@@ -9,9 +9,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.javierrfg.lore.ui.theme.*
 import com.javierrfg.lore.viewmodel.AppUiState
+import com.javierrfg.lore.viewmodel.CategoriaLogro
 import com.javierrfg.lore.viewmodel.LogroTrofeo
 import com.javierrfg.lore.viewmodel.RangoTrofeo
 
@@ -32,7 +35,7 @@ fun RecompensasScreen(
     onVolver: () -> Unit
 ) {
     var filtroActivo by remember { mutableStateOf("Todos") }
-    val filtros = listOf("Todos", "Obtenidos", "Futuros", "Bronce", "Plata", "Oro")
+    val filtros = listOf("Todos", "Obtenidos", "Futuros", "Tablero", "Académico", "Bronce", "Plata", "Oro")
 
     val listaRecompensas = uiState.logros
     val totalObtenidas = listaRecompensas.count { it.obtenido }
@@ -46,6 +49,8 @@ fun RecompensasScreen(
     val listaMostrada = when (filtroActivo) {
         "Obtenidos" -> listaRecompensas.filter { it.obtenido }
         "Futuros" -> listaRecompensas.filter { !it.obtenido }
+        "Tablero" -> listaRecompensas.filter { it.categoria == CategoriaLogro.TABLERO }
+        "Académico" -> listaRecompensas.filter { it.categoria == CategoriaLogro.ACADEMICO }
         "Bronce" -> listaRecompensas.filter { it.rango == RangoTrofeo.BRONCE }
         "Plata" -> listaRecompensas.filter { it.rango == RangoTrofeo.PLATA }
         "Oro" -> listaRecompensas.filter { it.rango == RangoTrofeo.ORO }
@@ -82,7 +87,6 @@ fun RecompensasScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Tarjeta resumen de trofeos
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -137,7 +141,6 @@ fun RecompensasScreen(
                 }
             }
 
-            // Filtros por estado y rango de trofeo
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -214,6 +217,7 @@ private fun TarjetaRecompensa(hito: LogroTrofeo) {
         RangoTrofeo.PLATA -> RankSilver
         RangoTrofeo.ORO -> RankGold
     }
+    val esDeTablero = hito.categoria == CategoriaLogro.TABLERO
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -277,17 +281,46 @@ private fun TarjetaRecompensa(hito: LogroTrofeo) {
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = colorTrofeo.copy(alpha = 0.15f)
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = hito.rango.etiqueta.uppercase(),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colorTrofeo,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = colorTrofeo.copy(alpha = 0.15f)
+                    ) {
+                        Text(
+                            text = hito.rango.etiqueta.uppercase(),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorTrofeo,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (esDeTablero) StudyPurpleSoft else StudyAmberSoft
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (esDeTablero) Icons.Default.Casino else Icons.Default.School,
+                                contentDescription = null,
+                                tint = if (esDeTablero) LorePurpuraReal else LoreOroMedieval,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = hito.categoria.etiqueta.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (esDeTablero) LorePurpuraReal else LoreTintaNoche,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
 

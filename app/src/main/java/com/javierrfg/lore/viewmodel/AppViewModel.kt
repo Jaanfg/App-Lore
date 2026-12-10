@@ -24,10 +24,21 @@ private data class CalculoNivel(
     val progresoNivel: Float
 )
 
+private data class MetricasTableroLogros(
+    val biomaMaximoAlcanzado: Int = 0,
+    val duelosGanados: Int = 0,
+    val puertasSelladasAbiertas: Int = 0,
+    val campanasCompletadas: Int = 0,
+    val misionesAportadas: Int = 0,
+    val sincronizado: Boolean = false
+)
+
 class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AppUiState())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
+
+    private val _metricasTablero = MutableStateFlow(MetricasTableroLogros())
 
     private val localeChile: Locale = Locale.Builder()
         .setLanguage("es")
@@ -41,7 +52,8 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
     private val idsLogrosNotificados = mutableSetOf<Int>()
     private val colaNotificacionesLogros = ArrayDeque<LogroTrofeo>()
-    private var primeraCargaLogros = true
+    private var primeraCargaAcademica = true
+    private var primeraCargaTablero = true
     private var nivelAnteriorRegistrado: Int? = null
 
     fun establecerUsuario(uid: String, correo: String) {
@@ -51,8 +63,10 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
         idsLogrosNotificados.clear()
         colaNotificacionesLogros.clear()
-        primeraCargaLogros = true
+        primeraCargaAcademica = true
+        primeraCargaTablero = true
         nivelAnteriorRegistrado = null
+        _metricasTablero.value = MetricasTableroLogros()
 
         if (uid.isBlank()) {
             _uiState.value = AppUiState()
@@ -79,13 +93,37 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
             combine(
                 repository.obtenerMisionesPorUsuario(uid),
-                repository.observarProgreso(uid)
-            ) { listaMisiones, progreso ->
-                Pair(listaMisiones, progreso ?: ProgresoUsuario(userId = uid))
-            }.collect { (listaMisiones, progreso) ->
-                actualizarEstado(listaMisiones, progreso)
+                repository.observarProgreso(uid),
+                _metricasTablero
+            ) { listaMisiones, progreso, metricasTablero ->
+                Triple(
+                    listaMisiones,
+                    progreso ?: ProgresoUsuario(userId = uid),
+                    metricasTablero
+                )
+            }.collect { (listaMisiones, progreso, metricasTablero) ->
+                actualizarEstado(listaMisiones, progreso, metricasTablero)
             }
         }
+    }
+
+    fun sincronizarMetricasTablero(
+        biomaMaximoAlcanzado: Int,
+        duelosGanados: Int,
+        puertasSelladasAbiertas: Int,
+        campanasCompletadas: Int,
+        misionesAportadas: Int
+    ) {
+        val nuevasMetricas = MetricasTableroLogros(
+            biomaMaximoAlcanzado = biomaMaximoAlcanzado,
+            duelosGanados = duelosGanados,
+            puertasSelladasAbiertas = puertasSelladasAbiertas,
+            campanasCompletadas = campanasCompletadas,
+            misionesAportadas = misionesAportadas,
+            sincronizado = true
+        )
+        if (_metricasTablero.value == nuevasMetricas) return
+        _metricasTablero.value = nuevasMetricas
     }
 
     private fun calcularNivelProgresivo(xpTotal: Int): CalculoNivel {
@@ -108,7 +146,11 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         )
     }
 
-    private fun actualizarEstado(listaMisiones: List<Item>, progreso: ProgresoUsuario) {
+    private fun actualizarEstado(
+        listaMisiones: List<Item>,
+        progreso: ProgresoUsuario,
+        metricasTablero: MetricasTableroLogros
+    ) {
         val xpMisiones = listaMisiones.filter { it.completada }.sumOf { it.xpOtorgada }
         val xpTotal = (xpMisiones + progreso.xpExtra).coerceAtLeast(0)
         val calculoNivel = calcularNivelProgresivo(xpTotal)
@@ -130,28 +172,45 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
             cofresAbiertos = progreso.cofresAbiertos,
             xpTotal = xpTotal,
             rachaDias = rachaCalculada,
-            nivelActual = nivel
+            nivelActual = nivel,
+            metricasTablero = metricasTablero
         )
 
         var nuevoNivelAlcanzado: Int? = null
 
-        if (primeraCargaLogros) {
-            logrosCalculados.filter { it.obtenido }.forEach { idsLogrosNotificados.add(it.id) }
+        val logrosAcademicos = logrosCalculados.filter { it.categoria == CategoriaLogro.ACADEMICO }
+        val logrosTablero = logrosCalculados.filter { it.categoria == CategoriaLogro.TABLERO }
+
+        if (primeraCargaAcademica) {
+            logrosAcademicos.filter { it.obtenido }.forEach { idsLogrosNotificados.add(it.id) }
             nivelAnteriorRegistrado = nivel
-            primeraCargaLogros = false
+            primeraCargaAcademica = false
         } else {
-            val recienDesbloqueados = logrosCalculados.filter {
-                it.obtenido && !idsLogrosNotificados.contains(it.id)
-            }
-            recienDesbloqueados.forEach { logro ->
-                idsLogrosNotificados.add(logro.id)
-                colaNotificacionesLogros.addLast(logro)
-            }
+            logrosAcademicos
+                .filter { it.obtenido && !idsLogrosNotificados.contains(it.id) }
+                .forEach { logro ->
+                    idsLogrosNotificados.add(logro.id)
+                    colaNotificacionesLogros.addLast(logro)
+                }
 
             if (nivelAnteriorRegistrado != null && nivel > nivelAnteriorRegistrado!!) {
                 nuevoNivelAlcanzado = nivel
             }
             nivelAnteriorRegistrado = nivel
+        }
+
+        if (metricasTablero.sincronizado) {
+            if (primeraCargaTablero) {
+                logrosTablero.filter { it.obtenido }.forEach { idsLogrosNotificados.add(it.id) }
+                primeraCargaTablero = false
+            } else {
+                logrosTablero
+                    .filter { it.obtenido && !idsLogrosNotificados.contains(it.id) }
+                    .forEach { logro ->
+                        idsLogrosNotificados.add(logro.id)
+                        colaNotificacionesLogros.addLast(logro)
+                    }
+            }
         }
 
         _uiState.update { estadoActual ->
@@ -194,17 +253,20 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         cofresAbiertos: Int,
         xpTotal: Int,
         rachaDias: Int,
-        nivelActual: Int
+        nivelActual: Int,
+        metricasTablero: MetricasTableroLogros
     ): List<LogroTrofeo> {
         return listOf(
+
             LogroTrofeo(
                 id = 1,
                 titulo = "Primer Paso Académico",
-                requisito = "Registra tu primera misión en el tablero",
+                requisito = "Registra tu primera misión por asignatura",
                 premioDescripcion = "Trofeo de Bronce • Inicio del Aventurero",
                 rango = RangoTrofeo.BRONCE,
                 progresoActual = totalMisiones,
-                meta = 1
+                meta = 1,
+                categoria = CategoriaLogro.ACADEMICO
             ),
             LogroTrofeo(
                 id = 2,
@@ -213,7 +275,8 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 premioDescripcion = "Trofeo de Bronce • Cumplimiento Inicial",
                 rango = RangoTrofeo.BRONCE,
                 progresoActual = totalCompletadas,
-                meta = 1
+                meta = 1,
+                categoria = CategoriaLogro.ACADEMICO
             ),
             LogroTrofeo(
                 id = 3,
@@ -222,7 +285,8 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 premioDescripcion = "Trofeo de Bronce • Primera Victoria",
                 rango = RangoTrofeo.BRONCE,
                 progresoActual = jefesDerrotados,
-                meta = 1
+                meta = 1,
+                categoria = CategoriaLogro.ACADEMICO
             ),
             LogroTrofeo(
                 id = 4,
@@ -231,7 +295,8 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 premioDescripcion = "Trofeo de Plata • Rango de Gremio",
                 rango = RangoTrofeo.PLATA,
                 progresoActual = cofresAbiertos,
-                meta = 1
+                meta = 1,
+                categoria = CategoriaLogro.ACADEMICO
             ),
             LogroTrofeo(
                 id = 5,
@@ -240,7 +305,8 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 premioDescripcion = "Trofeo de Plata • Estudiante Avanzado",
                 rango = RangoTrofeo.PLATA,
                 progresoActual = xpTotal,
-                meta = 500
+                meta = 500,
+                categoria = CategoriaLogro.ACADEMICO
             ),
             LogroTrofeo(
                 id = 6,
@@ -249,7 +315,8 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 premioDescripcion = "Trofeo de Plata • Disciplina Semestral",
                 rango = RangoTrofeo.PLATA,
                 progresoActual = rachaDias,
-                meta = 3
+                meta = 3,
+                categoria = CategoriaLogro.ACADEMICO
             ),
             LogroTrofeo(
                 id = 7,
@@ -258,7 +325,8 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 premioDescripcion = "Trofeo de Oro • Dominio del Enfoque",
                 rango = RangoTrofeo.ORO,
                 progresoActual = jefesDerrotados,
-                meta = 3
+                meta = 3,
+                categoria = CategoriaLogro.ACADEMICO
             ),
             LogroTrofeo(
                 id = 8,
@@ -267,7 +335,8 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 premioDescripcion = "Trofeo de Oro • Constancia en Entregas",
                 rango = RangoTrofeo.ORO,
                 progresoActual = totalCompletadas,
-                meta = 5
+                meta = 5,
+                categoria = CategoriaLogro.ACADEMICO
             ),
             LogroTrofeo(
                 id = 9,
@@ -276,7 +345,70 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 premioDescripcion = "Trofeo de Oro • Rango de Nivel 5",
                 rango = RangoTrofeo.ORO,
                 progresoActual = nivelActual,
-                meta = 5
+                meta = 5,
+                categoria = CategoriaLogro.ACADEMICO
+            ),
+
+            // --- LOGROS DEL TABLERO MEDIEVAL (10 a 15) ---
+            LogroTrofeo(
+                id = 10,
+                titulo = "Explorador del Bosque",
+                requisito = "Alcanza el Bioma 2 (Bosque de los Susurros) en el Tablero",
+                premioDescripcion = "Trofeo de Bronce • Travesía Iniciada",
+                rango = RangoTrofeo.BRONCE,
+                progresoActual = metricasTablero.biomaMaximoAlcanzado,
+                meta = 1,
+                categoria = CategoriaLogro.TABLERO
+            ),
+            LogroTrofeo(
+                id = 11,
+                titulo = "Motor de Campaña",
+                requisito = "Aporta dados al tablero completando 2 misiones de tus ramos",
+                premioDescripcion = "Trofeo de Bronce • Estudio en Marcha",
+                rango = RangoTrofeo.BRONCE,
+                progresoActual = metricasTablero.misionesAportadas,
+                meta = 2,
+                categoria = CategoriaLogro.TABLERO
+            ),
+            LogroTrofeo(
+                id = 12,
+                titulo = "Invicto en Duelos",
+                requisito = "Gana 2 duelos o emboscadas de dados en el Tablero",
+                premioDescripcion = "Trofeo de Plata • Mano Firme",
+                rango = RangoTrofeo.PLATA,
+                progresoActual = metricasTablero.duelosGanados,
+                meta = 2,
+                categoria = CategoriaLogro.TABLERO
+            ),
+            LogroTrofeo(
+                id = 13,
+                titulo = "Maestro de la Puerta Sellada",
+                requisito = "Abre 1 Puerta Sellada usando una Llave en el Pantano Maldito",
+                premioDescripcion = "Trofeo de Plata • Estratega del Atajo",
+                rango = RangoTrofeo.PLATA,
+                progresoActual = metricasTablero.puertasSelladasAbiertas,
+                meta = 1,
+                categoria = CategoriaLogro.TABLERO
+            ),
+            LogroTrofeo(
+                id = 14,
+                titulo = "Asedio a la Ciudadela",
+                requisito = "Llega al Bioma 4 (Ciudadela del Jefe) en el Tablero",
+                premioDescripcion = "Trofeo de Oro • Frontera del Trono",
+                rango = RangoTrofeo.ORO,
+                progresoActual = metricasTablero.biomaMaximoAlcanzado,
+                meta = 3,
+                categoria = CategoriaLogro.TABLERO
+            ),
+            LogroTrofeo(
+                id = 15,
+                titulo = "Conquistador de la Ciudadela",
+                requisito = "Derrota a 1 Jefe de la Ciudadela y completa una campaña",
+                premioDescripcion = "Trofeo de Oro • Leyenda del Tablero",
+                rango = RangoTrofeo.ORO,
+                progresoActual = metricasTablero.campanasCompletadas,
+                meta = 1,
+                categoria = CategoriaLogro.TABLERO
             )
         )
     }

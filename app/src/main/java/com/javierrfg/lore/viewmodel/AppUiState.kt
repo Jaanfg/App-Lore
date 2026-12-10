@@ -8,6 +8,11 @@ enum class RangoTrofeo(val etiqueta: String) {
     ORO("Oro")
 }
 
+enum class CategoriaLogro(val etiqueta: String) {
+    ACADEMICO("Académico"),
+    TABLERO("Tablero")
+}
+
 data class LogroTrofeo(
     val id: Int,
     val titulo: String,
@@ -15,7 +20,8 @@ data class LogroTrofeo(
     val premioDescripcion: String,
     val rango: RangoTrofeo,
     val progresoActual: Int,
-    val meta: Int
+    val meta: Int,
+    val categoria: CategoriaLogro = CategoriaLogro.ACADEMICO
 ) {
     val obtenido: Boolean
         get() = progresoActual >= meta

@@ -72,6 +72,32 @@ fun AppNavigation(
         tableroViewModel.establecerUsuario(authState.uid)
     }
 
+    // Sincroniza el nivel academico hacia los Jefes de la Ciudadela
+    LaunchedEffect(uiState.nivelActual) {
+        tableroViewModel.actualizarNivelJugador(uiState.nivelActual)
+    }
+
+    // Sincroniza hazañas del Tablero hacia la vitrina de trofeos
+    LaunchedEffect(
+        tableroState.cargando,
+        tableroState.estado.uidUsuario,
+        tableroState.estado.biomaMaximoAlcanzado,
+        tableroState.estado.duelosGanados,
+        tableroState.estado.puertasSelladasAbiertas,
+        tableroState.estado.campanasCompletadas,
+        tableroState.estado.misionesAportadas
+    ) {
+        if (!tableroState.cargando && tableroState.estado.uidUsuario.isNotBlank()) {
+            appViewModel.sincronizarMetricasTablero(
+                biomaMaximoAlcanzado = tableroState.estado.biomaMaximoAlcanzado,
+                duelosGanados = tableroState.estado.duelosGanados,
+                puertasSelladasAbiertas = tableroState.estado.puertasSelladasAbiertas,
+                campanasCompletadas = tableroState.estado.campanasCompletadas,
+                misionesAportadas = tableroState.estado.misionesAportadas
+            )
+        }
+    }
+
     LaunchedEffect(authState.estaAutenticado) {
         if (authState.estaAutenticado) {
             navController.navigate(Rutas.INICIO) {
@@ -351,12 +377,26 @@ fun AppNavigation(
                     mision = mision,
                     xpDisponibleUsuario = uiState.xpTotal,
                     onVictoriaJefe = { misionGanada, apuesta ->
+                        if (!misionGanada.completada) {
+                            tableroViewModel.registrarRecompensaMision(
+                                dificultad = misionGanada.dificultad,
+                                tituloMision = misionGanada.titulo
+                            )
+                        }
                         appViewModel.registrarVictoriaJefe(misionGanada, apuesta)
                     },
                     onApuestaPerdida = { montoPerdido ->
                         appViewModel.penalizarApuestaPerdida(montoPerdido)
                     },
-                    onCompletarSinBatalla = { appViewModel.completarSinBatalla(it) },
+                    onCompletarSinBatalla = { misionCompletada ->
+                        if (!misionCompletada.completada) {
+                            tableroViewModel.registrarRecompensaMision(
+                                dificultad = misionCompletada.dificultad,
+                                tituloMision = misionCompletada.titulo
+                            )
+                        }
+                        appViewModel.completarSinBatalla(misionCompletada)
+                    },
                     onReabrirMision = { appViewModel.reabrirMision(it) },
                     onEditarMision = { id ->
                         navController.navigate(Rutas.crearRutaEditar(id))
@@ -390,7 +430,6 @@ fun AppNavigation(
             }
         }
 
-        // Notificaciones en la parte superior de la pantalla
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -429,14 +468,12 @@ fun AppNavigation(
             }
         }
 
-        // Animacion de Llave Obtenida al derrotar un Jefe
         if (uiState.animacionLlaveActiva) {
             DialogoAnimacionLlave(
                 onCerrar = { appViewModel.cerrarAnimacionLlave() }
             )
         }
 
-        // Animacion de Apertura de Cofre en Santuario del Heroe
         if (uiState.resultadoCofreAnimado != null) {
             DialogoAnimacionCofre(
                 mensajeRecompensa = uiState.resultadoCofreAnimado ?: "",
@@ -494,7 +531,7 @@ private fun NotificacionNivelBanner(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Tu constancia académica sigue dando resultados",
+                    text = "Tu poder también sube frente a los Jefes de la Ciudadela",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.85f)
                 )
@@ -643,7 +680,7 @@ private fun DialogoAnimacionLlave(
                 }
 
                 Text(
-                    text = "Llave de Cofre Obtenida",
+                    text = "Botín de Misión Obtenido",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
                     color = LoreTintaNoche,
@@ -651,7 +688,7 @@ private fun DialogoAnimacionLlave(
                 )
 
                 Text(
-                    text = "Has derrotado al jefe y sumado +1 Llave a tu inventario. Ve al Santuario del Héroe para abrir un Cofre del Gremio.",
+                    text = "Derrotaste al jefe y sumaste +1 Llave para el Santuario del Héroe, además de Dados y monedas para avanzar en tu Tablero Medieval.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = LoreAceroPizarra,
                     textAlign = TextAlign.Center
