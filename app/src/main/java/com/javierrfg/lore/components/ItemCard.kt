@@ -23,10 +23,18 @@ fun ItemCard(
     mision: Item,
     onVerDetalleClick: (Int) -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+    val esNocturno = LocalLorePreferencias.current.modoNocturno
+
     val colorRango = when {
-        mision.dificultad.contains("Oro", ignoreCase = true) -> RankGold
-        mision.dificultad.contains("Plata", ignoreCase = true) -> RankSilver
-        else -> RankBronze
+        mision.dificultad.contains("Oro", ignoreCase = true) -> colores.acentoOro
+        mision.dificultad.contains("Plata", ignoreCase = true) -> {
+            if (esNocturno) Color(0xFFCBD5E1) else RankSilver
+        }
+        else -> {
+            if (esNocturno) Color(0xFFE09F5A) else RankBronze
+        }
     }
 
     Card(
@@ -35,11 +43,15 @@ fun ItemCard(
             .padding(vertical = 6.dp),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (mision.completada) StatusSuccessSoft.copy(alpha = 0.45f) else CardWhite
+            containerColor = if (mision.completada) {
+                colores.exitoSuave.copy(alpha = 0.55f)
+            } else {
+                colores.superficie
+            }
         ),
         border = BorderStroke(
-            width = 1.dp,
-            color = if (mision.completada) StatusSuccess.copy(alpha = 0.5f) else BorderSubtle
+            width = grosorBorde,
+            color = if (mision.completada) colores.exito else colores.borde
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
@@ -56,19 +68,20 @@ fun ItemCard(
                 Text(
                     text = mision.asignatura.uppercase(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = StudyPurplePrimary,
+                    color = colores.primario,
                     fontWeight = FontWeight.Bold
                 )
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = StudyAmberSoft
+                    color = colores.acentoOroSuave,
+                    border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.6f))
                 ) {
                     Text(
                         text = "+${mision.recompensaXp} XP",
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelMedium,
-                        color = RankGold,
+                        color = colores.textoPrincipal,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
@@ -79,7 +92,7 @@ fun ItemCard(
             Text(
                 text = mision.titulo,
                 style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
+                color = colores.textoPrincipal,
                 fontWeight = FontWeight.Bold
             )
 
@@ -92,7 +105,7 @@ fun ItemCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(colorRango.copy(alpha = 0.14f))
+                        .background(colorRango.copy(alpha = 0.16f))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
@@ -107,14 +120,14 @@ fun ItemCard(
                     Icon(
                         imageVector = Icons.Default.Schedule,
                         contentDescription = null,
-                        tint = TextSecondary,
+                        tint = colores.textoSecundario,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = mision.fechaEntrega,
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = colores.textoSecundario
                     )
                 }
             }
@@ -130,23 +143,23 @@ fun ItemCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Misión completada",
-                            tint = StatusSuccess,
+                            contentDescription = loreTexto("Misión completada", "Completed quest"),
+                            tint = colores.exito,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Completada",
+                            text = loreTexto("Completada", "Completed"),
                             style = MaterialTheme.typography.labelMedium,
-                            color = StatusSuccess,
+                            color = colores.exito,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 } else {
                     Text(
-                        text = "Estado: En progreso",
+                        text = loreTexto("Estado: En progreso", "Status: In progress"),
                         style = MaterialTheme.typography.labelMedium,
-                        color = TextSecondary
+                        color = colores.textoSecundario
                     )
                 }
 
@@ -154,11 +167,14 @@ fun ItemCard(
                     onClick = { onVerDetalleClick(mision.id) },
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = StudyPurplePrimary,
-                        contentColor = Color.White
+                        containerColor = colores.primario,
+                        contentColor = colores.sobrePrimario
                     )
                 ) {
-                    Text(text = "Ver Misión")
+                    Text(
+                        text = loreTexto("Ver Misión", "View Quest"),
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

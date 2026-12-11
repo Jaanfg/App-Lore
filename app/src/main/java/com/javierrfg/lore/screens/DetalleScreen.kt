@@ -21,15 +21,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.javierrfg.lore.data.Item
+import com.javierrfg.lore.model.IdiomaLore
 import com.javierrfg.lore.ui.theme.*
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,6 +46,11 @@ fun DetalleScreen(
     onEliminarMision: (Item) -> Unit,
     onVolver: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+    val esIngles = LocalLorePreferencias.current.idioma == IdiomaLore.INGLES
+    val esInglesActual by rememberUpdatedState(esIngles)
+
     var mostrarDialogoEliminar by remember { mutableStateOf(false) }
 
     // Parametros del Jefe segun dificultad
@@ -66,7 +72,7 @@ fun DetalleScreen(
 
     // Opciones de duracion y apuesta
     val opcionesDuracion = listOf(
-        "10 seg (Demo)" to 10,
+        loreTexto("10 seg (Demo)", "10 sec (Demo)") to 10,
         "15 min" to 15 * 60,
         "25 min" to 25 * 60
     )
@@ -79,7 +85,7 @@ fun DetalleScreen(
     var batallaActiva by remember { mutableStateOf(false) }
     var mensajeContraataque by remember { mutableStateOf<String?>(null) }
 
-    // Anti-distraccion: si el usuario sale de la app durante la batalla, el jefe contraataca
+    // Si el usuario sale de la app durante la batalla, el jefe contraataca
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -95,9 +101,17 @@ fun DetalleScreen(
                     val montoPerdido = apuestaSeleccionada
                     apuestaSeleccionada = 0
                     onApuestaPerdida(montoPerdido)
-                    mensajeContraataque = "Saliste de la aplicación. El jefe contraatacó recuperando +$recuperacion HP y perdiste tu apuesta de $montoPerdido XP."
+                    mensajeContraataque = if (esInglesActual) {
+                        "You left the app. The boss counterattacked, recovering +$recuperacion HP, and you lost your $montoPerdido XP wager."
+                    } else {
+                        "Saliste de la aplicación. El jefe contraatacó recuperando +$recuperacion HP y perdiste tu apuesta de $montoPerdido XP."
+                    }
                 } else {
-                    mensajeContraataque = "Saliste de la aplicación. El jefe contraatacó y recuperó +$recuperacion HP."
+                    mensajeContraataque = if (esInglesActual) {
+                        "You left the app. The boss counterattacked and recovered +$recuperacion HP."
+                    } else {
+                        "Saliste de la aplicación. El jefe contraatacó y recuperó +$recuperacion HP."
+                    }
                 }
             }
         }
@@ -107,7 +121,7 @@ fun DetalleScreen(
         }
     }
 
-    // Ciclo de batalla: inflige daño constante cada segundo de enfoque
+    // Inflige daño constante cada segundo de enfoque
     LaunchedEffect(batallaActiva) {
         while (batallaActiva && segundosRestantes > 0) {
             delay(1000L)
@@ -126,9 +140,22 @@ fun DetalleScreen(
     if (mostrarDialogoEliminar && mision != null) {
         AlertDialog(
             onDismissRequest = { mostrarDialogoEliminar = false },
-            title = { Text("Eliminar Misión", fontWeight = FontWeight.Bold) },
+            containerColor = colores.superficie,
+            titleContentColor = colores.textoPrincipal,
+            textContentColor = colores.textoSecundario,
+            title = {
+                Text(
+                    text = loreTexto("Eliminar Misión", "Delete Quest"),
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
             text = {
-                Text("¿Seguro que deseas eliminar \"${mision.titulo}\" de la base de datos? Esta acción no se puede deshacer.")
+                Text(
+                    text = loreTexto(
+                        "¿Seguro que deseas eliminar \"${mision.titulo}\" de la base de datos? Esta acción no se puede deshacer.",
+                        "Are you sure you want to delete \"${mision.titulo}\" from the database? This action cannot be undone."
+                    )
+                )
             },
             confirmButton = {
                 Button(
@@ -136,40 +163,59 @@ fun DetalleScreen(
                         mostrarDialogoEliminar = false
                         onEliminarMision(mision)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = StatusError)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colores.error,
+                        contentColor = colores.fondo
+                    )
                 ) {
-                    Text("Eliminar")
+                    Text(
+                        text = loreTexto("Eliminar", "Delete"),
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { mostrarDialogoEliminar = false }) {
-                    Text("Cancelar")
+                OutlinedButton(
+                    onClick = { mostrarDialogoEliminar = false },
+                    border = BorderStroke(grosorBorde, colores.borde)
+                ) {
+                    Text(
+                        text = loreTexto("Cancelar", "Cancel"),
+                        color = colores.textoPrincipal
+                    )
                 }
             }
         )
     }
 
     Scaffold(
-        containerColor = SurfaceBackground,
+        containerColor = colores.fondo,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = CardWhite),
-                navigationIcon = {
-                    IconButton(onClick = onVolver) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver"
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = colores.superficie,
+                        titleContentColor = colores.textoPrincipal
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = onVolver) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = loreTexto("Volver", "Back"),
+                                tint = colores.primario
+                            )
+                        }
+                    },
+                    title = {
+                        Text(
+                            text = loreTexto("Detalle de Misión #$itemId", "Quest Detail #$itemId"),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = colores.textoPrincipal
                         )
                     }
-                },
-                title = {
-                    Text(
-                        text = "Detalle de Misión #$itemId",
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
-                }
-            )
+                )
+                HorizontalDivider(thickness = grosorBorde, color = colores.borde)
+            }
         }
     ) { paddingValues ->
         Column(
@@ -185,30 +231,34 @@ fun DetalleScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = CardWhite),
-                    border = BorderStroke(1.dp, BorderSubtle),
+                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                    border = BorderStroke(grosorBorde, colores.borde),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "ID #${mision.id} • ${mision.asignatura.uppercase()}",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = StudyPurplePrimary,
-                                fontWeight = FontWeight.Bold
+                                color = colores.primario,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = StudyAmberSoft
+                                color = colores.acentoOroSuave,
+                                border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.6f))
                             ) {
                                 Text(
                                     text = "+${mision.recompensaXp} XP",
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = RankGold,
+                                    color = colores.textoPrincipal,
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             }
@@ -219,47 +269,63 @@ fun DetalleScreen(
                         Text(
                             text = mision.titulo,
                             style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            fontWeight = FontWeight.ExtraBold,
+                            color = colores.textoPrincipal
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = BorderSubtle)
+                        HorizontalDivider(color = colores.borde)
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        Text(text = "Dificultad: ${mision.dificultad}", color = TextPrimary)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(text = "Fecha límite: ${mision.fechaEntrega}", color = TextPrimary)
+                        Text(
+                            text = loreTexto(
+                                "Dificultad: ${mision.dificultad}",
+                                "Difficulty: ${mision.dificultad}"
+                            ),
+                            color = colores.textoPrincipal
+                        )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (mision.completada) "Estado actual: Completada" else "Estado actual: Pendiente",
+                            text = loreTexto(
+                                "Fecha límite: ${mision.fechaEntrega}",
+                                "Due date: ${mision.fechaEntrega}"
+                            ),
+                            color = colores.textoPrincipal
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (mision.completada) {
+                                loreTexto("Estado actual: Completada", "Current status: Completed")
+                            } else {
+                                loreTexto("Estado actual: Pendiente", "Current status: Pending")
+                            },
                             fontWeight = FontWeight.SemiBold,
-                            color = if (mision.completada) StatusSuccess else StudyPurplePrimary
+                            color = if (mision.completada) colores.exito else colores.primario
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "Descripción del encargo:",
+                            text = loreTexto("Descripción del encargo:", "Quest description:"),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            color = colores.textoPrincipal
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = mision.descripcion,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary
+                            color = colores.textoSecundario
                         )
                     }
                 }
 
-                // Mecanica 1 y 2: Arena de Batalla contra Jefe + Apuesta de Honor
+                // Arena de Batalla contra Jefe + Apuesta de Honor
                 if (!mision.completada) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = CardWhite),
-                        border = BorderStroke(1.5.dp, StudyPurplePrimary.copy(alpha = 0.45f))
+                        colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                        border = BorderStroke(grosorBorde, colores.primario)
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
@@ -272,20 +338,23 @@ fun DetalleScreen(
                                 Icon(
                                     imageVector = Icons.Default.Shield,
                                     contentDescription = null,
-                                    tint = StudyPurplePrimary
+                                    tint = colores.primario
                                 )
                                 Text(
-                                    text = "Batalla contra el Jefe",
+                                    text = loreTexto("Batalla contra el Jefe", "Boss Battle"),
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = colores.textoPrincipal
                                 )
                             }
 
                             Text(
-                                text = "Mantente enfocado sin salir de Lore para reducir la vida del jefe a cero. Botín por victoria: +${mision.recompensaXp} XP, 1 Llave de Cofre y +$monedasBotin Monedas.",
+                                text = loreTexto(
+                                    "Mantente enfocado sin salir de Lore para reducir la vida del jefe a cero. Botín por victoria: +${mision.recompensaXp} XP, 1 Llave de Cofre y +$monedasBotin Monedas.",
+                                    "Stay focused without leaving Lore to drop the boss's HP to zero. Victory loot: +${mision.recompensaXp} XP, 1 Chest Key, and +$monedasBotin Coins."
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
+                                color = colores.textoSecundario
                             )
 
                             // Barra de HP del Jefe
@@ -294,16 +363,16 @@ fun DetalleScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "HP del Jefe",
+                                    text = loreTexto("HP del Jefe", "Boss HP"),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = StatusError
+                                    color = colores.error
                                 )
                                 Text(
                                     text = "$hpActual / $hpMaximo HP",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
+                                    color = colores.textoPrincipal
                                 )
                             }
 
@@ -313,8 +382,8 @@ fun DetalleScreen(
                                     .fillMaxWidth()
                                     .height(14.dp)
                                     .clip(RoundedCornerShape(8.dp)),
-                                color = StatusError,
-                                trackColor = StatusErrorSoft
+                                color = colores.error,
+                                trackColor = colores.errorSuave
                             )
 
                             val minutos = segundosRestantes / 60
@@ -324,27 +393,28 @@ fun DetalleScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = String.format("%02d:%02d", minutos, segs),
+                                    text = String.format(Locale.getDefault(), "%02d:%02d", minutos, segs),
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = StudyPurplePrimary
+                                    color = colores.primario
                                 )
                             }
 
                             // Selector de duracion
                             Text(
-                                text = "Duración de la sesión:",
+                                text = loreTexto("Duración de la sesión:", "Session duration:"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = TextPrimary
+                                color = colores.textoPrincipal
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 opcionesDuracion.forEach { (etiqueta, segundos) ->
+                                    val seleccionada = duracionSeleccionadaSeg == segundos
                                     FilterChip(
-                                        selected = duracionSeleccionadaSeg == segundos,
+                                        selected = seleccionada,
                                         enabled = !batallaActiva,
                                         onClick = {
                                             duracionSeleccionadaSeg = segundos
@@ -359,8 +429,18 @@ fun DetalleScreen(
                                             )
                                         },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = StudyPurplePrimary,
-                                            selectedLabelColor = Color.White
+                                            containerColor = colores.fondo,
+                                            labelColor = colores.textoPrincipal,
+                                            selectedContainerColor = colores.primario,
+                                            selectedLabelColor = colores.sobrePrimario
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = !batallaActiva,
+                                            selected = seleccionada,
+                                            borderColor = colores.borde,
+                                            selectedBorderColor = colores.acentoOro,
+                                            borderWidth = grosorBorde,
+                                            selectedBorderWidth = grosorBorde
                                         ),
                                         modifier = Modifier.weight(1f)
                                     )
@@ -375,14 +455,17 @@ fun DetalleScreen(
                                 Icon(
                                     imageVector = Icons.Default.Bolt,
                                     contentDescription = null,
-                                    tint = RankGold,
+                                    tint = colores.acentoOro,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "Apuesta de Honor (gana el doble o piérdelo al salir):",
+                                    text = loreTexto(
+                                        "Apuesta de Honor (gana el doble o piérdelo al salir):",
+                                        "Honor Wager (win double or lose it if you leave):"
+                                    ),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = TextPrimary
+                                    color = colores.textoPrincipal
                                 )
                             }
 
@@ -392,19 +475,34 @@ fun DetalleScreen(
                             ) {
                                 opcionesApuesta.forEach { monto ->
                                     val puedeApostar = monto == 0 || xpDisponibleUsuario >= monto
+                                    val seleccionada = apuestaSeleccionada == monto
                                     FilterChip(
-                                        selected = apuestaSeleccionada == monto,
+                                        selected = seleccionada,
                                         enabled = !batallaActiva && puedeApostar,
                                         onClick = { apuestaSeleccionada = monto },
                                         label = {
                                             Text(
-                                                text = if (monto == 0) "Sin apuesta" else "$monto XP",
+                                                text = if (monto == 0) {
+                                                    loreTexto("Sin apuesta", "No wager")
+                                                } else {
+                                                    "$monto XP"
+                                                },
                                                 style = MaterialTheme.typography.labelSmall
                                             )
                                         },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = StudyAmberAccent,
-                                            selectedLabelColor = TextPrimary
+                                            containerColor = colores.fondo,
+                                            labelColor = colores.textoPrincipal,
+                                            selectedContainerColor = colores.acentoOro,
+                                            selectedLabelColor = colores.sobreAcentoOro
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = !batallaActiva && puedeApostar,
+                                            selected = seleccionada,
+                                            borderColor = colores.borde,
+                                            selectedBorderColor = colores.primario,
+                                            borderWidth = grosorBorde,
+                                            selectedBorderWidth = grosorBorde
                                         ),
                                         modifier = Modifier.weight(1f)
                                     )
@@ -413,16 +511,20 @@ fun DetalleScreen(
 
                             if (xpDisponibleUsuario < 50) {
                                 Text(
-                                    text = "Tienes $xpDisponibleUsuario XP. Completa una misión para desbloquear apuestas de 50 o 100 XP.",
+                                    text = loreTexto(
+                                        "Tienes $xpDisponibleUsuario XP. Completa una misión para desbloquear apuestas de 50 o 100 XP.",
+                                        "You have $xpDisponibleUsuario XP. Complete a quest to unlock 50 or 100 XP wagers."
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary
+                                    color = colores.textoSecundario
                                 )
                             }
 
                             if (mensajeContraataque != null) {
                                 Surface(
-                                    color = StatusErrorSoft,
+                                    color = colores.errorSuave,
                                     shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(grosorBorde, colores.error),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -433,12 +535,12 @@ fun DetalleScreen(
                                         Icon(
                                             imageVector = Icons.Default.Warning,
                                             contentDescription = null,
-                                            tint = StatusError,
+                                            tint = colores.error,
                                             modifier = Modifier.size(20.dp)
                                         )
                                         Text(
                                             text = mensajeContraataque ?: "",
-                                            color = StatusError,
+                                            color = colores.error,
                                             style = MaterialTheme.typography.bodySmall,
                                             fontWeight = FontWeight.Medium
                                         )
@@ -457,8 +559,8 @@ fun DetalleScreen(
                                     },
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (batallaActiva) StudyAmberAccent else StudyPurplePrimary,
-                                        contentColor = if (batallaActiva) TextPrimary else Color.White
+                                        containerColor = if (batallaActiva) colores.acentoOro else colores.primario,
+                                        contentColor = if (batallaActiva) colores.sobreAcentoOro else colores.sobrePrimario
                                     ),
                                     modifier = Modifier.weight(1f)
                                 ) {
@@ -468,7 +570,11 @@ fun DetalleScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (batallaActiva) "Pausar Batalla" else "Iniciar Batalla",
+                                        text = if (batallaActiva) {
+                                            loreTexto("Pausar Batalla", "Pause Battle")
+                                        } else {
+                                            loreTexto("Iniciar Batalla", "Start Battle")
+                                        },
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -480,9 +586,17 @@ fun DetalleScreen(
                                         segundosRestantes = duracionSeleccionadaSeg
                                         hpActual = hpMaximo
                                     },
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(grosorBorde, colores.borde),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = colores.fondo,
+                                        contentColor = colores.primario
+                                    )
                                 ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = "Reiniciar")
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = loreTexto("Reiniciar", "Reset")
+                                    )
                                 }
                             }
                         }
@@ -495,17 +609,31 @@ fun DetalleScreen(
                             onCompletarSinBatalla(mision)
                         },
                         shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(grosorBorde, colores.borde),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colores.superficie,
+                            contentColor = colores.textoPrincipal
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null)
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = colores.primario
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Completar sin Batalla (40% XP, sin llave ni monedas)")
+                        Text(
+                            text = loreTexto(
+                                "Completar sin Batalla (40% XP, sin llave ni monedas)",
+                                "Complete without Battle (40% XP, no key or coins)"
+                            )
+                        )
                     }
                 } else {
                     // Resumen de victoria o completado
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = StatusSuccessSoft),
-                        border = BorderStroke(1.dp, StatusSuccess),
+                        colors = CardDefaults.cardColors(containerColor = colores.exitoSuave),
+                        border = BorderStroke(grosorBorde, colores.exito),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -515,21 +643,33 @@ fun DetalleScreen(
                         ) {
                             Text(
                                 text = if (mision.jefeDerrotado) {
-                                    "Jefe derrotado: +${mision.xpOtorgada} XP acreditados"
+                                    loreTexto(
+                                        "Jefe derrotado: +${mision.xpOtorgada} XP acreditados",
+                                        "Boss defeated: +${mision.xpOtorgada} XP awarded"
+                                    )
                                 } else {
-                                    "Misión completada sin batalla: +${mision.xpOtorgada} XP acreditados"
+                                    loreTexto(
+                                        "Misión completada sin batalla: +${mision.xpOtorgada} XP acreditados",
+                                        "Quest completed without battle: +${mision.xpOtorgada} XP awarded"
+                                    )
                                 },
-                                color = StatusSuccess,
+                                color = colores.exito,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = if (mision.jefeDerrotado) {
-                                    "Botín recibido: 1 Llave de Cofre y +$monedasBotin Monedas. Abre tu cofre en el Santuario del Héroe."
+                                    loreTexto(
+                                        "Botín recibido: 1 Llave de Cofre y +$monedasBotin Monedas. Abre tu cofre en el Santuario del Héroe.",
+                                        "Loot received: 1 Chest Key and +$monedasBotin Coins. Open your chest in the Hero's Sanctuary."
+                                    )
                                 } else {
-                                    "No se otorgaron llaves ni monedas por omitir la batalla de enfoque."
+                                    loreTexto(
+                                        "No se otorgaron llaves ni monedas por omitir la batalla de enfoque.",
+                                        "No keys or coins were awarded for skipping the focus battle."
+                                    )
                                 },
-                                color = TextPrimary,
+                                color = colores.textoPrincipal,
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -539,18 +679,21 @@ fun DetalleScreen(
                         onClick = { onReabrirMision(mision) },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = TextSecondary,
-                            contentColor = Color.White
+                            containerColor = colores.textoSecundario,
+                            contentColor = colores.fondo
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
                     ) {
-                        Text("Marcar como Pendiente", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = loreTexto("Marcar como Pendiente", "Mark as Pending"),
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 
-                // Acciones CRUD (Editar / Eliminar)
+                // Acciones CRUD de editar y eliminar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -558,38 +701,63 @@ fun DetalleScreen(
                     OutlinedButton(
                         onClick = { onEditarMision(mision.id) },
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.5.dp, StudyPurplePrimary),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colores.superficie
+                        ),
+                        border = BorderStroke(grosorBorde, colores.primario),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = null, tint = StudyPurplePrimary)
+                        Icon(Icons.Default.Edit, contentDescription = null, tint = colores.primario)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Editar", color = StudyPurplePrimary, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = loreTexto("Editar", "Edit"),
+                            color = colores.primario,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
 
                     OutlinedButton(
                         onClick = { mostrarDialogoEliminar = true },
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.5.dp, StatusError),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colores.superficie
+                        ),
+                        border = BorderStroke(grosorBorde, colores.error),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.Delete, contentDescription = null, tint = StatusError)
+                        Icon(Icons.Default.Delete, contentDescription = null, tint = colores.error)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Eliminar", color = StatusError, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = loreTexto("Eliminar", "Delete"),
+                            color = colores.error,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             } else {
                 Text(
-                    text = "No se encontró la misión con ID $itemId.",
-                    color = TextSecondary
+                    text = loreTexto(
+                        "No se encontró la misión con ID $itemId.",
+                        "Quest with ID $itemId was not found."
+                    ),
+                    color = colores.textoSecundario
                 )
             }
 
             OutlinedButton(
                 onClick = onVolver,
                 shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(grosorBorde, colores.borde),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = colores.superficie,
+                    contentColor = colores.textoPrincipal
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Regresar al Listado")
+                Text(
+                    text = loreTexto("Regresar al Listado", "Back to Quests"),
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

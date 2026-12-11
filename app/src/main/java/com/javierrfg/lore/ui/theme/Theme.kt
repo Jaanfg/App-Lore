@@ -2,57 +2,107 @@ package com.javierrfg.lore.ui.theme
 
 import android.app.Activity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
-
-private val StudyQuestColorScheme = lightColorScheme(
-    primary = StudyPurplePrimary,
-    onPrimary = Color.White,
-    primaryContainer = StudyPurpleSoft,
-    onPrimaryContainer = StudyPurpleDark,
-    secondary = StudyAmberAccent,
-    onSecondary = TextPrimary,
-    secondaryContainer = StudyAmberSoft,
-    onSecondaryContainer = TextPrimary,
-    tertiary = StatusSuccess,
-    onTertiary = Color.White,
-    background = SurfaceBackground,
-    onBackground = TextPrimary,
-    surface = CardWhite,
-    onSurface = TextPrimary,
-    surfaceVariant = Color(0xFFF1F5F9),
-    onSurfaceVariant = TextSecondary,
-    outline = BorderSubtle,
-    error = StatusError,
-    onError = Color.White,
-    errorContainer = StatusErrorSoft,
-    onErrorContainer = StatusError
-)
+import com.javierrfg.lore.model.PreferenciasLore
 
 @Composable
 fun StudyQuestTheme(
+    preferencias: PreferenciasLore = PreferenciasLore(),
     content: @Composable () -> Unit
 ) {
+    val paletaLore = when {
+        preferencias.modoNocturno && preferencias.altoContraste -> LorePaletaNocturnoAltoContraste
+        preferencias.modoNocturno -> LorePaletaNocturno
+        preferencias.altoContraste -> LorePaletaClaroAltoContraste
+        else -> LorePaletaClaro
+    }
+
+    val colorScheme = if (preferencias.modoNocturno) {
+        darkColorScheme(
+            primary = paletaLore.primario,
+            onPrimary = paletaLore.sobrePrimario,
+            primaryContainer = paletaLore.primarioSuave,
+            onPrimaryContainer = paletaLore.textoPrincipal,
+            secondary = paletaLore.acentoOro,
+            onSecondary = paletaLore.sobreAcentoOro,
+            secondaryContainer = paletaLore.acentoOroSuave,
+            onSecondaryContainer = paletaLore.textoPrincipal,
+            tertiary = paletaLore.exito,
+            onTertiary = paletaLore.fondo,
+            background = paletaLore.fondo,
+            onBackground = paletaLore.textoPrincipal,
+            surface = paletaLore.superficie,
+            onSurface = paletaLore.textoPrincipal,
+            surfaceVariant = paletaLore.primarioSuave,
+            onSurfaceVariant = paletaLore.textoSecundario,
+            outline = paletaLore.borde,
+            error = paletaLore.error,
+            onError = paletaLore.fondo,
+            errorContainer = paletaLore.errorSuave,
+            onErrorContainer = paletaLore.error
+        )
+    } else {
+        lightColorScheme(
+            primary = paletaLore.primario,
+            onPrimary = paletaLore.sobrePrimario,
+            primaryContainer = paletaLore.primarioSuave,
+            onPrimaryContainer = paletaLore.textoPrincipal,
+            secondary = paletaLore.acentoOro,
+            onSecondary = paletaLore.sobreAcentoOro,
+            secondaryContainer = paletaLore.acentoOroSuave,
+            onSecondaryContainer = paletaLore.textoPrincipal,
+            tertiary = paletaLore.exito,
+            onTertiary = paletaLore.sobrePrimario,
+            background = paletaLore.fondo,
+            onBackground = paletaLore.textoPrincipal,
+            surface = paletaLore.superficie,
+            onSurface = paletaLore.textoPrincipal,
+            surfaceVariant = paletaLore.acentoOroSuave,
+            onSurfaceVariant = paletaLore.textoSecundario,
+            outline = paletaLore.borde,
+            error = paletaLore.error,
+            onError = paletaLore.sobrePrimario,
+            errorContainer = paletaLore.errorSuave,
+            onErrorContainer = paletaLore.error
+        )
+    }
+
     val view = LocalView.current
     if (!view.isInEditMode) {
         @Suppress("DEPRECATION")
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
-            window.statusBarColor = LorePergamino.toArgb()
-            window.navigationBarColor = LorePergamino.toArgb()
+            window.statusBarColor = paletaLore.fondo.toArgb()
+            window.navigationBarColor = paletaLore.fondo.toArgb()
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = true
-            controller.isAppearanceLightNavigationBars = true
+            controller.isAppearanceLightStatusBars = !preferencias.modoNocturno
+            controller.isAppearanceLightNavigationBars = !preferencias.modoNocturno
         }
     }
 
-    MaterialTheme(
-        colorScheme = StudyQuestColorScheme,
-        content = content
+    val densidadActual = LocalDensity.current
+    val densidadEscalada = Density(
+        density = densidadActual.density,
+        fontScale = (densidadActual.fontScale * preferencias.escalaTexto.factor).coerceIn(0.85f, 1.85f)
     )
+
+    CompositionLocalProvider(
+        LocalLorePreferencias provides preferencias,
+        LocalLoreColors provides paletaLore,
+        LocalDensity provides densidadEscalada
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            content = content
+        )
+    }
 }

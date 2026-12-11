@@ -14,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -33,6 +32,9 @@ fun RegistroScreen(
     onVolverALogin: () -> Unit,
     onLimpiarError: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+
     var correo by remember { mutableStateOf("") }
     var contrasena by remember { mutableStateOf("") }
     var confirmarContrasena by remember { mutableStateOf("") }
@@ -49,7 +51,7 @@ fun RegistroScreen(
         ) {
             Image(
                 painter = painterResource(id = R.drawable.logo_lore),
-                contentDescription = "Logotipo Lore",
+                contentDescription = loreTexto("Logotipo Lore", "Lore Logo"),
                 modifier = Modifier
                     .fillMaxWidth(0.75f)
                     .height(78.dp),
@@ -65,8 +67,8 @@ fun RegistroScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-                border = BorderStroke(1.5.dp, LoreBordePiedra),
+                colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                border = BorderStroke(grosorBorde, colores.borde),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(
@@ -77,16 +79,19 @@ fun RegistroScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Crear Cuenta",
+                            text = loreTexto("Crear Cuenta", "Create Account"),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = LoreTintaNoche
+                            color = colores.textoPrincipal
                         )
                         Text(
-                            text = "Regístrate con tu correo para guardar tu progreso académico.",
+                            text = loreTexto(
+                                "Regístrate con tu correo para guardar tu progreso académico.",
+                                "Register with your email to save your academic progress."
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
-                            color = LoreTintaNoche.copy(alpha = 0.85f)
+                            color = colores.textoSecundario
                         )
                     }
 
@@ -96,12 +101,12 @@ fun RegistroScreen(
                             correo = it
                             onLimpiarError()
                         },
-                        label = { Text("Correo electrónico") },
+                        label = { Text(loreTexto("Correo electrónico", "Email address")) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Email,
                                 contentDescription = null,
-                                tint = LorePurpuraReal
+                                tint = colores.primario
                             )
                         },
                         singleLine = true,
@@ -117,12 +122,19 @@ fun RegistroScreen(
                             contrasena = it
                             onLimpiarError()
                         },
-                        label = { Text("Contraseña (mínimo 8 caracteres)") },
+                        label = {
+                            Text(
+                                loreTexto(
+                                    "Contraseña (mínimo 8 caracteres)",
+                                    "Password (minimum 8 characters)"
+                                )
+                            )
+                        },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Lock,
                                 contentDescription = null,
-                                tint = LorePurpuraReal
+                                tint = colores.primario
                             )
                         },
                         visualTransformation = PasswordVisualTransformation(),
@@ -139,12 +151,12 @@ fun RegistroScreen(
                             confirmarContrasena = it
                             onLimpiarError()
                         },
-                        label = { Text("Confirmar contraseña") },
+                        label = { Text(loreTexto("Confirmar contraseña", "Confirm password")) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Lock,
                                 contentDescription = null,
-                                tint = LorePurpuraReal
+                                tint = colores.primario
                             )
                         },
                         visualTransformation = PasswordVisualTransformation(),
@@ -157,14 +169,14 @@ fun RegistroScreen(
 
                     if (authState.mensajeError != null) {
                         Surface(
-                            color = StatusErrorSoft,
+                            color = colores.errorSuave,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, StatusError.copy(alpha = 0.35f)),
+                            border = BorderStroke(grosorBorde, colores.error),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = authState.mensajeError,
-                                color = StatusError,
+                                color = colores.error,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(12.dp)
@@ -177,23 +189,23 @@ fun RegistroScreen(
                         enabled = !authState.cargando,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = LorePurpuraReal,
-                            contentColor = Color.White
+                            containerColor = colores.primario,
+                            contentColor = colores.sobrePrimario
                         ),
-                        border = BorderStroke(1.5.dp, LoreOroMedieval),
+                        border = BorderStroke(grosorBorde, colores.acentoOro),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
                     ) {
                         if (authState.cargando) {
                             CircularProgressIndicator(
-                                color = LoreOroMedieval,
+                                color = colores.acentoOro,
                                 strokeWidth = 2.5.dp,
                                 modifier = Modifier.size(22.dp)
                             )
                         } else {
                             Text(
-                                text = "Crear Cuenta",
+                                text = loreTexto("Crear Cuenta", "Create Account"),
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 0.5.sp
                             )
@@ -203,14 +215,17 @@ fun RegistroScreen(
                     OutlinedButton(
                         onClick = onVolverALogin,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.2.dp, LorePurpuraReal.copy(alpha = 0.6f)),
+                        border = BorderStroke(grosorBorde, colores.primario),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = LorePurpuraReal
+                            contentColor = colores.primario
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Ya tengo cuenta, volver al Login",
+                            text = loreTexto(
+                                "Ya tengo cuenta, volver al Login",
+                                "Already have an account? Back to Login"
+                            ),
                             fontWeight = FontWeight.Bold
                         )
                     }

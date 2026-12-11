@@ -82,15 +82,26 @@ import com.javierrfg.lore.viewmodel.TableroUiState
 import java.util.Locale
 
 private val ColorVerdeBosque = Color(0xFF2E7D5B)
+private val ColorVerdeBosqueNoche = Color(0xFF4CC38A)
 private val ColorRojoLacre = Color(0xFFB83B3B)
+private val ColorRojoLacreNoche = Color(0xFFE57373)
 private val ColorAzulZafiro = Color(0xFF2D6DA3)
+private val ColorAzulZafiroNoche = Color(0xFF63A4E0)
+
 private val ColorPiedraCamino = Color(0xFFEDE2CE)
 private val ColorBordeCamino = Color(0xFF5A4B3A)
+private val ColorPiedraCaminoNoche = Color(0xFF2E344D)
+private val ColorBordeCaminoNoche = Color(0xFF545E85)
 
 private val ColorZonaAldea = Color(0xFFF6F1E5)
 private val ColorZonaBosque = Color(0xFFEAF2EC)
 private val ColorZonaPantano = Color(0xFFEEEAF4)
 private val ColorZonaCiudadela = Color(0xFFF5EAE8)
+
+private val ColorZonaAldeaNoche = Color(0xFF1D2132)
+private val ColorZonaBosqueNoche = Color(0xFF19242A)
+private val ColorZonaPantanoNoche = Color(0xFF221E33)
+private val ColorZonaCiudadelaNoche = Color(0xFF2A1D26)
 
 private val ALTO_HEADER_BIOMA = 116.dp
 private val ALTURA_TOTAL_TABLERO = 3030.dp
@@ -99,8 +110,10 @@ private data class GeometriaBioma(
     val bioma: BiomaTablero,
     val numeroZona: Int,
     val resBanner: Int,
-    val colorAcento: Color,
-    val colorSuperficie: Color,
+    val colorAcentoClaro: Color,
+    val colorAcentoNoche: Color,
+    val colorSuperficieClaro: Color,
+    val colorSuperficieNoche: Color,
     val yInicioZona: Dp,
     val yFinZona: Dp,
     val yHeader: Dp,
@@ -115,8 +128,10 @@ private val geometriaBiomas = listOf(
         bioma = BiomaTablero.ALDEA_INICIO,
         numeroZona = 1,
         resBanner = R.drawable.bioma_aldea_inicio,
-        colorAcento = ColorVerdeBosque,
-        colorSuperficie = ColorZonaAldea,
+        colorAcentoClaro = ColorVerdeBosque,
+        colorAcentoNoche = ColorVerdeBosqueNoche,
+        colorSuperficieClaro = ColorZonaAldea,
+        colorSuperficieNoche = ColorZonaAldeaNoche,
         yInicioZona = 0.dp,
         yFinZona = 786.dp,
         yHeader = 12.dp,
@@ -129,8 +144,10 @@ private val geometriaBiomas = listOf(
         bioma = BiomaTablero.BOSQUE_SUSURROS,
         numeroZona = 2,
         resBanner = R.drawable.bioma_bosque_susurros,
-        colorAcento = ColorVerdeBosque,
-        colorSuperficie = ColorZonaBosque,
+        colorAcentoClaro = ColorVerdeBosque,
+        colorAcentoNoche = ColorVerdeBosqueNoche,
+        colorSuperficieClaro = ColorZonaBosque,
+        colorSuperficieNoche = ColorZonaBosqueNoche,
         yInicioZona = 786.dp,
         yFinZona = 1506.dp,
         yHeader = 796.dp,
@@ -143,8 +160,10 @@ private val geometriaBiomas = listOf(
         bioma = BiomaTablero.PANTANO_MALDITO,
         numeroZona = 3,
         resBanner = R.drawable.bioma_pantano_maldito,
-        colorAcento = LorePurpuraReal,
-        colorSuperficie = ColorZonaPantano,
+        colorAcentoClaro = LorePurpuraReal,
+        colorAcentoNoche = LoreNochePurpura,
+        colorSuperficieClaro = ColorZonaPantano,
+        colorSuperficieNoche = ColorZonaPantanoNoche,
         yInicioZona = 1506.dp,
         yFinZona = 2326.dp,
         yHeader = 1516.dp,
@@ -157,8 +176,10 @@ private val geometriaBiomas = listOf(
         bioma = BiomaTablero.CIUDADELA_JEFE,
         numeroZona = 4,
         resBanner = R.drawable.bioma_ciudadela_jefe,
-        colorAcento = ColorRojoLacre,
-        colorSuperficie = ColorZonaCiudadela,
+        colorAcentoClaro = ColorRojoLacre,
+        colorAcentoNoche = ColorRojoLacreNoche,
+        colorSuperficieClaro = ColorZonaCiudadela,
+        colorSuperficieNoche = ColorZonaCiudadelaNoche,
         yInicioZona = 2326.dp,
         yFinZona = ALTURA_TOTAL_TABLERO,
         yHeader = 2336.dp,
@@ -200,6 +221,13 @@ fun TableroScreen(
     onReintentarSync: () -> Unit,
     onVolver: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+    val preferencias = LocalLorePreferencias.current
+    val esNocturno = preferencias.modoNocturno
+    val reducirAnimaciones = preferencias.reducirAnimaciones
+    val colorAzul = if (esNocturno) ColorAzulZafiroNoche else ColorAzulZafiro
+
     val estado = uiState.estado
     val casillaActual = uiState.casillaActual
     val jefeActual = uiState.jefeActual
@@ -209,10 +237,14 @@ fun TableroScreen(
     var casillaInspeccionada by remember { mutableStateOf<CasillaTablero?>(null) }
     var mostrarSelectorEnfoque by remember { mutableStateOf(false) }
 
-    LaunchedEffect(estado.casillaActualId) {
+    LaunchedEffect(estado.casillaActualId, reducirAnimaciones) {
         val centroCasillaPx = with(densidad) { calcularCentroYCasillaDp(casillaActual).toPx() }
         val objetivoPx = (centroCasillaPx - 360f).toInt().coerceAtLeast(0)
-        scrollMapa.animateScrollTo(objetivoPx)
+        if (reducirAnimaciones) {
+            scrollMapa.scrollTo(objetivoPx)
+        } else {
+            scrollMapa.animateScrollTo(objetivoPx)
+        }
     }
 
     FondoPergaminoLore {
@@ -222,30 +254,33 @@ fun TableroScreen(
                 Column {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = LoreMarfil,
-                            titleContentColor = LoreTintaNoche
+                            containerColor = colores.superficie,
+                            titleContentColor = colores.textoPrincipal
                         ),
                         navigationIcon = {
                             IconButton(onClick = onVolver) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Volver",
-                                    tint = LorePurpuraReal
+                                    contentDescription = loreTexto("Volver", "Back"),
+                                    tint = colores.primario
                                 )
                             }
                         },
                         title = {
                             Column {
                                 Text(
-                                    text = "Tablero Medieval",
+                                    text = loreTexto("Tablero Medieval", "Medieval Board"),
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = LoreTintaNoche
+                                    color = colores.textoPrincipal
                                 )
                                 Text(
-                                    text = "Tú: Nv. ${uiState.nivelJugador} • Jefe: Nv. ${jefeActual.nivelRequerido} (${jefeActual.nombre})",
+                                    text = loreTexto(
+                                        "Tú: Nv. ${uiState.nivelJugador} • Jefe: Nv. ${jefeActual.nivelRequerido} (${jefeActual.nombre})",
+                                        "You: Lv. ${uiState.nivelJugador} • Boss: Lv. ${jefeActual.nivelRequerido} (${jefeActual.nombre})"
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (uiState.esDerrotaAutomaticaPorNivel) ColorRojoLacre else LoreAceroPizarra,
+                                    color = if (uiState.esDerrotaAutomaticaPorNivel) colores.error else colores.textoSecundario,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -255,13 +290,13 @@ fun TableroScreen(
                             IconButton(onClick = onReintentarSync) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Sincronizar tablero",
-                                    tint = LorePurpuraReal
+                                    contentDescription = loreTexto("Sincronizar tablero", "Sync board"),
+                                    tint = colores.primario
                                 )
                             }
                         }
                     )
-                    HorizontalDivider(thickness = 1.5.dp, color = LoreBordePiedra)
+                    HorizontalDivider(thickness = grosorBorde, color = colores.borde)
                 }
             },
             bottomBar = {
@@ -290,8 +325,8 @@ fun TableroScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        color = StudyAmberSoft,
-                        border = BorderStroke(1.2.dp, LoreOroMedieval)
+                        color = colores.acentoOroSuave,
+                        border = BorderStroke(grosorBorde, colores.acentoOro)
                     ) {
                         Row(
                             modifier = Modifier
@@ -304,7 +339,7 @@ fun TableroScreen(
                                 text = uiState.mensajeBanner,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
-                                color = LoreTintaNoche,
+                                color = colores.textoPrincipal,
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(
@@ -313,8 +348,8 @@ fun TableroScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Cerrar aviso",
-                                    tint = LoreTintaNoche,
+                                    contentDescription = loreTexto("Cerrar aviso", "Close notice"),
+                                    tint = colores.textoPrincipal,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -326,8 +361,8 @@ fun TableroScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        color = StatusErrorSoft,
-                        border = BorderStroke(1.dp, StatusError.copy(alpha = 0.45f))
+                        color = colores.errorSuave,
+                        border = BorderStroke(grosorBorde, colores.error)
                     ) {
                         Row(
                             modifier = Modifier
@@ -339,11 +374,15 @@ fun TableroScreen(
                             Text(
                                 text = uiState.errorFirestore,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = StatusError,
+                                color = colores.error,
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(onClick = onReintentarSync) {
-                                Text("Reintentar", color = StatusError, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = loreTexto("Reintentar", "Retry"),
+                                    color = colores.error,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -373,8 +412,8 @@ fun TableroScreen(
                         .fillMaxWidth()
                         .weight(1f),
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-                    border = BorderStroke(2.dp, LoreBordePiedra),
+                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                    border = BorderStroke(grosorBorde + 0.5.dp, colores.borde),
                     elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
                 ) {
                     if (uiState.cargando) {
@@ -386,11 +425,14 @@ fun TableroScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                CircularProgressIndicator(color = LorePurpuraReal)
+                                CircularProgressIndicator(color = colores.primario)
                                 Text(
-                                    text = "Cargando mapa de campaña...",
+                                    text = loreTexto(
+                                        "Cargando mapa de campaña...",
+                                        "Loading campaign map..."
+                                    ),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = LoreTintaNoche
+                                    color = colores.textoPrincipal
                                 )
                             }
                         }
@@ -403,6 +445,7 @@ fun TableroScreen(
                             MapaGrafoInteractivo(
                                 casillaActualId = estado.casillaActualId,
                                 jefeActual = jefeActual,
+                                reducirAnimaciones = reducirAnimaciones,
                                 onTocarCasilla = { casillaInspeccionada = it }
                             )
                         }
@@ -419,7 +462,8 @@ fun TableroScreen(
             confirmado = uiState.dadoFinalConfirmado,
             esDadoCargado = uiState.dadoEsCargado,
             fueReducidoPorPantano = uiState.dadoFueReducidoPorPantano,
-            esAtaqueJefe = uiState.dadoEsAtaqueJefe
+            esAtaqueJefe = uiState.dadoEsAtaqueJefe,
+            reducirAnimaciones = reducirAnimaciones
         )
     }
 
@@ -477,7 +521,7 @@ fun TableroScreen(
         is EventoTablero.ResultadoCasilla -> {
             AlertDialog(
                 onDismissRequest = onCerrarEvento,
-                containerColor = LoreMarfil,
+                containerColor = colores.superficie,
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -486,12 +530,12 @@ fun TableroScreen(
                         Icon(
                             imageVector = if (evento.esPositivo) Icons.Default.CheckCircle else Icons.Default.Warning,
                             contentDescription = null,
-                            tint = if (evento.esPositivo) ColorVerdeBosque else ColorRojoLacre
+                            tint = if (evento.esPositivo) colores.exito else colores.error
                         )
                         Text(
                             text = evento.titulo,
                             fontWeight = FontWeight.ExtraBold,
-                            color = LoreTintaNoche
+                            color = colores.textoPrincipal
                         )
                     }
                 },
@@ -499,18 +543,21 @@ fun TableroScreen(
                     Text(
                         text = evento.detalle,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = LoreTintaNoche
+                        color = colores.textoPrincipal
                     )
                 },
                 confirmButton = {
                     Button(
                         onClick = onCerrarEvento,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = LorePurpuraReal,
-                            contentColor = Color.White
+                            containerColor = colores.primario,
+                            contentColor = colores.sobrePrimario
                         )
                     ) {
-                        Text("Continuar", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = loreTexto("Continuar", "Continue"),
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             )
@@ -518,21 +565,25 @@ fun TableroScreen(
     }
 
     casillaInspeccionada?.let { casilla ->
+        val colorCasilla = colorTipoCasilla(casilla.tipo)
         AlertDialog(
             onDismissRequest = { casillaInspeccionada = null },
-            containerColor = LoreMarfil,
+            containerColor = colores.superficie,
             title = {
                 Column {
                     Text(
-                        text = "Casilla #${casilla.id + 1} • ${casilla.bioma.titulo}",
+                        text = loreTexto(
+                            "Casilla #${casilla.id + 1} • ${casilla.bioma.titulo}",
+                            "Tile #${casilla.id + 1} • ${casilla.bioma.titulo}"
+                        ),
                         style = MaterialTheme.typography.labelSmall,
-                        color = LorePurpuraReal,
+                        color = colores.primario,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = casilla.nombre,
                         fontWeight = FontWeight.ExtraBold,
-                        color = LoreTintaNoche
+                        color = colores.textoPrincipal
                     )
                 }
             },
@@ -540,42 +591,52 @@ fun TableroScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = colorTipoCasilla(casilla.tipo).copy(alpha = 0.14f)
+                        color = colorCasilla.copy(alpha = 0.16f)
                     ) {
                         Text(
                             text = casilla.tipo.titulo,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = colorTipoCasilla(casilla.tipo),
+                            color = colorCasilla,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                     Text(
                         text = casilla.tipo.descripcion,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = LoreTintaNoche
+                        color = colores.textoPrincipal
                     )
                     if (casilla.tipo == TipoCasilla.CIUDADELA_JEFE) {
                         Text(
-                            text = "Jefe actual: ${jefeActual.nombre} (Nivel requerido: ${jefeActual.nivelRequerido} • Tú eres Nivel ${uiState.nivelJugador}).",
+                            text = loreTexto(
+                                "Jefe actual: ${jefeActual.nombre} (Nivel requerido: ${jefeActual.nivelRequerido} • Tú eres Nivel ${uiState.nivelJugador}).",
+                                "Current boss: ${jefeActual.nombre} (Required level: ${jefeActual.nivelRequerido} • Your level: ${uiState.nivelJugador})."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (uiState.esDerrotaAutomaticaPorNivel) ColorRojoLacre else LorePurpuraReal
+                            color = if (uiState.esDerrotaAutomaticaPorNivel) colores.error else colores.primario
                         )
                     }
                     if (casilla.requiereLlave) {
                         Text(
-                            text = "Requisito táctico: consume 1 Llave para habilitar este atajo.",
+                            text = loreTexto(
+                                "Requisito táctico: consume 1 Llave para habilitar este atajo.",
+                                "Tactical requirement: consumes 1 Key to unlock this shortcut."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
-                            color = ColorAzulZafiro
+                            color = colorAzul
                         )
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { casillaInspeccionada = null }) {
-                    Text("Entendido", color = LorePurpuraReal, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = loreTexto("Entendido", "Got it"),
+                        color = colores.primario,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         )
@@ -598,20 +659,31 @@ fun TableroScreen(
 private fun MapaGrafoInteractivo(
     casillaActualId: Int,
     jefeActual: JefeCiudadela,
+    reducirAnimaciones: Boolean,
     onTocarCasilla: (CasillaTablero) -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val esNocturno = LocalLorePreferencias.current.modoNocturno
+    val colorAzul = if (esNocturno) ColorAzulZafiroNoche else ColorAzulZafiro
+    val colorPiedra = if (esNocturno) ColorPiedraCaminoNoche else ColorPiedraCamino
+    val colorBordeCamino = if (esNocturno) ColorBordeCaminoNoche else ColorBordeCamino
+
     val casillas = MapaMedievalLore.casillas
     val reboteFicha = remember { Animatable(1f) }
 
-    LaunchedEffect(casillaActualId) {
-        reboteFicha.snapTo(0.80f)
-        reboteFicha.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMedium
+    LaunchedEffect(casillaActualId, reducirAnimaciones) {
+        if (reducirAnimaciones) {
+            reboteFicha.snapTo(1f)
+        } else {
+            reboteFicha.snapTo(0.80f)
+            reboteFicha.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
             )
-        )
+        }
     }
 
     BoxWithConstraints(
@@ -628,14 +700,14 @@ private fun MapaGrafoInteractivo(
                 val yIni = geo.yInicioZona.toPx()
                 val yFin = geo.yFinZona.toPx()
                 drawRect(
-                    color = geo.colorSuperficie,
+                    color = if (esNocturno) geo.colorSuperficieNoche else geo.colorSuperficieClaro,
                     topLeft = Offset(0f, yIni),
                     size = Size(w, yFin - yIni)
                 )
 
                 if (geo.numeroZona > 1) {
                     drawLine(
-                        color = LoreBordePiedra,
+                        color = colores.borde,
                         start = Offset(0f, yIni),
                         end = Offset(w, yIni),
                         strokeWidth = 3f
@@ -657,8 +729,8 @@ private fun MapaGrafoInteractivo(
                     val esAtajoLlave = destino.requiereLlave || origen.requiereLlave
 
                     drawLine(
-                        color = if (esAtajoLlave) ColorAzulZafiro.copy(alpha = 0.85f)
-                        else ColorBordeCamino.copy(alpha = 0.58f),
+                        color = if (esAtajoLlave) colorAzul.copy(alpha = 0.85f)
+                        else colorBordeCamino.copy(alpha = 0.65f),
                         start = pInicio,
                         end = pFin,
                         strokeWidth = 22f,
@@ -666,7 +738,7 @@ private fun MapaGrafoInteractivo(
                     )
 
                     drawLine(
-                        color = if (esAtajoLlave) StudyAmberSoft else ColorPiedraCamino,
+                        color = if (esAtajoLlave) colores.acentoOroSuave else colorPiedra,
                         start = pInicio,
                         end = pFin,
                         strokeWidth = 14f,
@@ -674,7 +746,7 @@ private fun MapaGrafoInteractivo(
                     )
 
                     drawLine(
-                        color = if (esAtajoLlave) LoreOroMedieval else LoreBordePiedra,
+                        color = if (esAtajoLlave) colores.acentoOro else colores.borde,
                         start = pInicio,
                         end = pFin,
                         strokeWidth = 3.5f,
@@ -687,7 +759,10 @@ private fun MapaGrafoInteractivo(
 
         geometriaBiomas.forEach { geo ->
             val subtituloPersonalizado = if (geo.bioma == BiomaTablero.CIUDADELA_JEFE) {
-                "${jefeActual.nombre} • Nivel requerido: ${jefeActual.nivelRequerido}"
+                loreTexto(
+                    "${jefeActual.nombre} • Nivel requerido: ${jefeActual.nivelRequerido}",
+                    "${jefeActual.nombre} • Required level: ${jefeActual.nivelRequerido}"
+                )
             } else {
                 geo.bioma.subtitulo
             }
@@ -720,7 +795,11 @@ private fun MapaGrafoInteractivo(
             LosetaJuegoMesa(
                 casilla = casilla,
                 esActual = esActual,
-                etiquetaPersonalizada = if (esCiudadela) "JEFE NV.${jefeActual.nivelRequerido}" else null,
+                etiquetaPersonalizada = if (esCiudadela) {
+                    loreTexto("JEFE NV.${jefeActual.nivelRequerido}", "BOSS LV.${jefeActual.nivelRequerido}")
+                } else {
+                    null
+                },
                 ancho = anchoLoseta,
                 alto = altoLoseta,
                 onClick = { onTocarCasilla(casilla) },
@@ -757,10 +836,14 @@ private fun EncabezadoBiomaMaterial(
     subtitulo: String,
     modifier: Modifier = Modifier
 ) {
+    val colores = LocalLoreColors.current
+    val esNocturno = LocalLorePreferencias.current.modoNocturno
+    val colorAcento = if (esNocturno) geometria.colorAcentoNoche else geometria.colorAcentoClaro
+
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.8.dp, geometria.colorAcento),
+        border = BorderStroke(colores.bordeGrosorDp.dp + 0.3.dp, colorAcento),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -779,7 +862,7 @@ private fun EncabezadoBiomaMaterial(
                             colors = listOf(
                                 Color.Black.copy(alpha = 0.08f),
                                 Color.Black.copy(alpha = 0.25f),
-                                LoreTintaNoche.copy(alpha = 0.86f)
+                                LoreTintaNoche.copy(alpha = 0.88f)
                             )
                         )
                     )
@@ -790,14 +873,14 @@ private fun EncabezadoBiomaMaterial(
                     .align(Alignment.TopStart)
                     .padding(10.dp),
                 shape = RoundedCornerShape(8.dp),
-                color = LoreMarfil.copy(alpha = 0.94f),
-                border = BorderStroke(1.dp, geometria.colorAcento)
+                color = colores.superficie.copy(alpha = 0.94f),
+                border = BorderStroke(1.dp, colorAcento)
             ) {
                 Text(
-                    text = "BIOMA ${geometria.numeroZona}",
+                    text = loreTexto("BIOMA ${geometria.numeroZona}", "BIOME ${geometria.numeroZona}"),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.ExtraBold,
-                    color = geometria.colorAcento,
+                    color = colorAcento,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
@@ -838,20 +921,22 @@ private fun LosetaJuegoMesa(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colores = LocalLoreColors.current
+    val esNocturno = LocalLorePreferencias.current.modoNocturno
     val colorTipo = colorTipoCasilla(casilla.tipo)
     val formaLoseta = RoundedCornerShape(14.dp)
 
-    val colorBaseVolumen = if (esActual) LoreOroMedieval else colorTipo
+    val colorBaseVolumen = if (esActual) colores.acentoOro else colorTipo
     val colorFondoCara = when {
-        esActual -> LorePurpuraReal
-        casilla.tipo == TipoCasilla.COFRE_GREMIO -> Color(0xFFFFF8E6)
-        casilla.tipo == TipoCasilla.CIUDADELA_JEFE -> Color(0xFFFFF0EE)
-        casilla.tipo == TipoCasilla.TABERNA_MERCADER -> Color(0xFFEFF6FC)
-        else -> LoreMarfil
+        esActual -> colores.primario
+        casilla.tipo == TipoCasilla.COFRE_GREMIO -> if (esNocturno) colores.acentoOroSuave else Color(0xFFFFF8E6)
+        casilla.tipo == TipoCasilla.CIUDADELA_JEFE -> if (esNocturno) colores.errorSuave else Color(0xFFFFF0EE)
+        casilla.tipo == TipoCasilla.TABERNA_MERCADER -> if (esNocturno) Color(0xFF1E2D40) else Color(0xFFEFF6FC)
+        else -> colores.superficie
     }
-    val colorBorde = if (esActual) LoreOroMedieval else colorTipo
-    val colorIcono = if (esActual) LoreOroMedieval else colorTipo
-    val colorTexto = if (esActual) Color.White else LoreTintaNoche
+    val colorBorde = if (esActual) colores.acentoOro else colorTipo
+    val colorIcono = if (esActual) colores.acentoOro else colorTipo
+    val colorTexto = if (esActual) colores.sobrePrimario else colores.textoPrincipal
 
     Box(
         modifier = modifier
@@ -867,7 +952,7 @@ private fun LosetaJuegoMesa(
                 .clip(formaLoseta)
                 .background(colorFondoCara)
                 .border(
-                    width = if (esActual) 2.5.dp else 1.8.dp,
+                    width = if (esActual) 2.5.dp else colores.bordeGrosorDp.dp + 0.3.dp,
                     color = colorBorde,
                     shape = formaLoseta
                 )
@@ -877,22 +962,26 @@ private fun LosetaJuegoMesa(
                     .align(Alignment.TopStart)
                     .padding(4.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(if (esActual) LoreOroMedieval else colorTipo)
+                    .background(if (esActual) colores.acentoOro else colorTipo)
                     .padding(horizontal = 5.dp, vertical = 1.dp)
             ) {
                 Text(
                     text = "${casilla.id + 1}",
                     fontSize = 9.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = if (esActual) LoreTintaNoche else Color.White
+                    color = when {
+                        esActual -> colores.sobreAcentoOro
+                        esNocturno -> colores.fondo
+                        else -> Color.White
+                    }
                 )
             }
 
             if (casilla.requiereLlave) {
                 Icon(
                     imageVector = Icons.Default.Key,
-                    contentDescription = "Requiere llave",
-                    tint = LoreOroMedieval,
+                    contentDescription = loreTexto("Requiere llave", "Requires key"),
+                    tint = colores.acentoOro,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(4.dp)
@@ -934,6 +1023,8 @@ private fun FichaJugadorTablero(
     escala: Float,
     modifier: Modifier = Modifier
 ) {
+    val colores = LocalLoreColors.current
+
     Column(
         modifier = modifier.scale(escala),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -943,14 +1034,14 @@ private fun FichaJugadorTablero(
             modifier = Modifier
                 .size(34.dp)
                 .clip(CircleShape)
-                .background(LorePurpuraReal)
-                .border(2.5.dp, LoreOroMedieval, CircleShape),
+                .background(colores.primario)
+                .border(2.5.dp, colores.acentoOro, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.Person,
-                contentDescription = "Tu ficha",
-                tint = Color.White,
+                contentDescription = loreTexto("Tu ficha", "Your pawn"),
+                tint = colores.sobrePrimario,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -959,10 +1050,10 @@ private fun FichaJugadorTablero(
                 .offset(y = (-2).dp)
                 .size(width = 12.dp, height = 7.dp)
                 .clip(RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp))
-                .background(LoreOroMedieval)
+                .background(colores.acentoOro)
                 .border(
                     width = 1.dp,
-                    color = LoreTintaNoche,
+                    color = colores.textoPrincipal,
                     shape = RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp)
                 )
         )
@@ -976,13 +1067,19 @@ private fun DialogoAnimacionDado(
     confirmado: Boolean,
     esDadoCargado: Boolean,
     fueReducidoPorPantano: Boolean,
-    esAtaqueJefe: Boolean
+    esAtaqueJefe: Boolean,
+    reducirAnimaciones: Boolean
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
     val rotacion = remember { Animatable(0f) }
-    val escala = remember { Animatable(0.88f) }
+    val escala = remember { Animatable(if (reducirAnimaciones) 1f else 0.88f) }
 
-    LaunchedEffect(valorMostrado, confirmado) {
-        if (!confirmado) {
+    LaunchedEffect(valorMostrado, confirmado, reducirAnimaciones) {
+        if (reducirAnimaciones) {
+            rotacion.snapTo(0f)
+            escala.snapTo(1f)
+        } else if (!confirmado) {
             val anguloDestino = if (valorMostrado % 2 == 0) 18f else -18f
             rotacion.animateTo(anguloDestino, animationSpec = tween(55))
             escala.snapTo(0.95f)
@@ -1005,9 +1102,9 @@ private fun DialogoAnimacionDado(
         }
     }
 
-    val colorMarco = if (esDadoCargado) LoreOroMedieval else LorePurpuraReal
-    val colorFondoDado = if (esDadoCargado) StudyAmberSoft else Color.White
-    val colorPuntos = if (esDadoCargado) LoreTintaNoche else LorePurpuraReal
+    val colorMarco = if (esDadoCargado) colores.acentoOro else colores.primario
+    val colorFondoDado = if (esDadoCargado) colores.acentoOroSuave else colores.fondo
+    val colorPuntos = if (esDadoCargado) colores.textoPrincipal else colores.primario
 
     Dialog(
         onDismissRequest = { /* Espera a que termine el tiro */ },
@@ -1019,8 +1116,8 @@ private fun DialogoAnimacionDado(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-            border = BorderStroke(2.dp, if (confirmado) LoreOroMedieval else colorMarco),
+            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+            border = BorderStroke(grosorBorde + 0.5.dp, if (confirmado) colores.acentoOro else colorMarco),
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
         ) {
             Column(
@@ -1032,19 +1129,22 @@ private fun DialogoAnimacionDado(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (esDadoCargado) StudyAmberSoft else StudyPurpleSoft,
+                    color = if (esDadoCargado) colores.acentoOroSuave else colores.primarioSuave,
                     border = BorderStroke(1.dp, colorMarco)
                 ) {
                     Text(
                         text = when {
-                            esAtaqueJefe && esDadoCargado -> "ASALTO CON DADO CARGADO"
-                            esAtaqueJefe -> "ASALTO AL JEFE"
-                            esDadoCargado -> "DADO CARGADO (4 - 6)"
-                            else -> "DADO DE AVENTURA"
+                            esAtaqueJefe && esDadoCargado -> loreTexto(
+                                "ASALTO CON DADO CARGADO",
+                                "LOADED DIE ASSAULT"
+                            )
+                            esAtaqueJefe -> loreTexto("ASALTO AL JEFE", "BOSS ASSAULT")
+                            esDadoCargado -> loreTexto("DADO CARGADO (4 - 6)", "LOADED DIE (4 - 6)")
+                            else -> loreTexto("DADO DE AVENTURA", "ADVENTURE DIE")
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (esDadoCargado) LoreTintaNoche else LorePurpuraReal,
+                        color = if (esDadoCargado) colores.textoPrincipal else colores.primario,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
@@ -1059,7 +1159,7 @@ private fun DialogoAnimacionDado(
                     DadoMedievalCanvas(
                         valor = valorMostrado,
                         colorFondo = colorFondoDado,
-                        colorBorde = if (confirmado) LoreOroMedieval else colorMarco,
+                        colorBorde = if (confirmado) colores.acentoOro else colorMarco,
                         colorPuntos = colorPuntos,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1067,47 +1167,62 @@ private fun DialogoAnimacionDado(
 
                 if (!confirmado) {
                     Text(
-                        text = "Lanzando dado...",
+                        text = loreTexto("Lanzando dado...", "Rolling die..."),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
-                        color = LoreTintaNoche,
+                        color = colores.textoPrincipal,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Preparando tu movimiento en el tablero",
+                        text = loreTexto(
+                            "Preparando tu movimiento en el tablero",
+                            "Preparing your move on the board"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
-                        color = LoreAceroPizarra,
+                        color = colores.textoSecundario,
                         textAlign = TextAlign.Center
                     )
                 } else {
                     Text(
-                        text = "¡Salió un $valorMostrado!",
+                        text = loreTexto("¡Salió un $valorMostrado!", "You rolled a $valorMostrado!"),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (esDadoCargado) LoreOroMedieval else LorePurpuraReal,
+                        color = if (esDadoCargado) colores.acentoOro else colores.primario,
                         textAlign = TextAlign.Center
                     )
 
                     val subtituloResultado = when {
-                        esAtaqueJefe -> "Resolviendo choque contra el Jefe..."
-                        fueReducidoPorPantano -> "Efecto Ralentizado: avanzas $pasosFinales casilla(s)"
-                        pasosFinales == 1 -> "Avanzas 1 casilla en el tablero"
-                        else -> "Avanzas $pasosFinales casillas en el tablero"
+                        esAtaqueJefe -> loreTexto(
+                            "Resolviendo choque contra el Jefe...",
+                            "Resolving clash against the Boss..."
+                        )
+                        fueReducidoPorPantano -> loreTexto(
+                            "Efecto Ralentizado: avanzas $pasosFinales casilla(s)",
+                            "Slowed effect: moving $pasosFinales tile(s)"
+                        )
+                        pasosFinales == 1 -> loreTexto(
+                            "Avanzas 1 casilla en el tablero",
+                            "Moving 1 tile on the board"
+                        )
+                        else -> loreTexto(
+                            "Avanzas $pasosFinales casillas en el tablero",
+                            "Moving $pasosFinales tiles on the board"
+                        )
                     }
 
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (fueReducidoPorPantano) StatusErrorSoft else StudyAmberSoft,
+                        color = if (fueReducidoPorPantano) colores.errorSuave else colores.acentoOroSuave,
                         border = BorderStroke(
                             1.dp,
-                            if (fueReducidoPorPantano) ColorRojoLacre.copy(alpha = 0.5f) else LoreOroMedieval
+                            if (fueReducidoPorPantano) colores.error else colores.acentoOro
                         )
                     ) {
                         Text(
                             text = subtituloResultado,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (fueReducidoPorPantano) ColorRojoLacre else LoreTintaNoche,
+                            color = if (fueReducidoPorPantano) colores.error else colores.textoPrincipal,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
@@ -1189,14 +1304,19 @@ private fun PanelEstadoTablero(
     uiState: TableroUiState,
     onUsarPocion: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+    val esNocturno = LocalLorePreferencias.current.modoNocturno
+    val colorAzul = if (esNocturno) ColorAzulZafiroNoche else ColorAzulZafiro
+
     val estado = uiState.estado
     val casilla = uiState.casillaActual
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-        border = BorderStroke(1.5.dp, LoreBordePiedra)
+        colors = CardDefaults.cardColors(containerColor = colores.superficie),
+        border = BorderStroke(grosorBorde, colores.borde)
     ) {
         Column(
             modifier = Modifier
@@ -1211,30 +1331,39 @@ private fun PanelEstadoTablero(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Casilla ${casilla.id + 1} / ${MapaMedievalLore.casillas.size} • ${casilla.nombre}",
+                        text = loreTexto(
+                            "Casilla ${casilla.id + 1} / ${MapaMedievalLore.casillas.size} • ${casilla.nombre}",
+                            "Tile ${casilla.id + 1} / ${MapaMedievalLore.casillas.size} • ${casilla.nombre}"
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = LoreTintaNoche
+                        color = colores.textoPrincipal
                     )
                     val detalleDado = when {
-                        uiState.ultimoDadoLanzado == null ->
-                            "Dados hoy: ${uiState.dadosGanadosHoyActualizados}/${MapaMedievalLore.TOPE_DADOS_DIARIOS} (completa misiones de tus ramos)"
-                        uiState.dadoFueReducidoPorPantano ->
-                            "Último tiro: ${uiState.dadoTiroOriginal ?: uiState.ultimoDadoLanzado} → ${uiState.ultimoDadoLanzado} (Pantano)"
-                        else ->
-                            "Último tiro: ${uiState.ultimoDadoLanzado} • Hoy: ${uiState.dadosGanadosHoyActualizados}/${MapaMedievalLore.TOPE_DADOS_DIARIOS} dados"
+                        uiState.ultimoDadoLanzado == null -> loreTexto(
+                            "Dados hoy: ${uiState.dadosGanadosHoyActualizados}/${MapaMedievalLore.TOPE_DADOS_DIARIOS} (completa misiones de tus ramos)",
+                            "Dice today: ${uiState.dadosGanadosHoyActualizados}/${MapaMedievalLore.TOPE_DADOS_DIARIOS} (complete course quests)"
+                        )
+                        uiState.dadoFueReducidoPorPantano -> loreTexto(
+                            "Último tiro: ${uiState.dadoTiroOriginal ?: uiState.ultimoDadoLanzado} → ${uiState.ultimoDadoLanzado} (Pantano)",
+                            "Last roll: ${uiState.dadoTiroOriginal ?: uiState.ultimoDadoLanzado} → ${uiState.ultimoDadoLanzado} (Swamp)"
+                        )
+                        else -> loreTexto(
+                            "Último tiro: ${uiState.ultimoDadoLanzado} • Hoy: ${uiState.dadosGanadosHoyActualizados}/${MapaMedievalLore.TOPE_DADOS_DIARIOS} dados",
+                            "Last roll: ${uiState.ultimoDadoLanzado} • Today: ${uiState.dadosGanadosHoyActualizados}/${MapaMedievalLore.TOPE_DADOS_DIARIOS} dice"
+                        )
                     }
                     Text(
                         text = detalleDado,
                         style = MaterialTheme.typography.labelSmall,
-                        color = LoreAceroPizarra
+                        color = colores.textoSecundario
                     )
                 }
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = StudyAmberSoft,
-                    border = BorderStroke(1.dp, LoreOroMedieval)
+                    color = colores.acentoOroSuave,
+                    border = BorderStroke(1.dp, colores.acentoOro)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1244,14 +1373,14 @@ private fun PanelEstadoTablero(
                         Icon(
                             imageVector = Icons.Default.MonetizationOn,
                             contentDescription = null,
-                            tint = LoreOroMedieval,
+                            tint = colores.acentoOro,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "${estado.monedas}",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.ExtraBold,
-                            color = LoreTintaNoche
+                            color = colores.textoPrincipal
                         )
                     }
                 }
@@ -1261,19 +1390,49 @@ private fun PanelEstadoTablero(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                ChipRecurso(Icons.Default.Casino, "${estado.dadosDisponibles}", "Dados", LorePurpuraReal, Modifier.weight(1f))
-                ChipRecurso(Icons.Default.Bolt, "${estado.dadosCargados}", "Carg.", LoreOroMedieval, Modifier.weight(1f))
-                ChipRecurso(Icons.Default.Shield, "${estado.escudos}", "Esc.", ColorAzulZafiro, Modifier.weight(1f))
-                ChipRecurso(Icons.Default.Science, "${estado.pociones}", "Poc.", ColorVerdeBosque, Modifier.weight(1f))
-                ChipRecurso(Icons.Default.Key, "${estado.llaves}", "Llave", LoreTintaNoche, Modifier.weight(1f))
+                ChipRecurso(
+                    Icons.Default.Casino,
+                    "${estado.dadosDisponibles}",
+                    loreTexto("Dados", "Dice"),
+                    colores.primario,
+                    Modifier.weight(1f)
+                )
+                ChipRecurso(
+                    Icons.Default.Bolt,
+                    "${estado.dadosCargados}",
+                    loreTexto("Carg.", "Load."),
+                    colores.acentoOro,
+                    Modifier.weight(1f)
+                )
+                ChipRecurso(
+                    Icons.Default.Shield,
+                    "${estado.escudos}",
+                    loreTexto("Esc.", "Shld."),
+                    colorAzul,
+                    Modifier.weight(1f)
+                )
+                ChipRecurso(
+                    Icons.Default.Science,
+                    "${estado.pociones}",
+                    loreTexto("Poc.", "Pot."),
+                    colores.exito,
+                    Modifier.weight(1f)
+                )
+                ChipRecurso(
+                    Icons.Default.Key,
+                    "${estado.llaves}",
+                    loreTexto("Llave", "Key"),
+                    colores.textoPrincipal,
+                    Modifier.weight(1f)
+                )
             }
 
             if (estado.ralentizado) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
-                    color = StatusErrorSoft,
-                    border = BorderStroke(1.dp, ColorRojoLacre.copy(alpha = 0.5f))
+                    color = colores.errorSuave,
+                    border = BorderStroke(grosorBorde, colores.error)
                 ) {
                     Row(
                         modifier = Modifier
@@ -1283,10 +1442,13 @@ private fun PanelEstadoTablero(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Ralentizado: próximo dado a la mitad",
+                            text = loreTexto(
+                                "Ralentizado: próximo dado a la mitad",
+                                "Slowed: next die roll is halved"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = ColorRojoLacre,
+                            color = colores.error,
                             modifier = Modifier.weight(1f)
                         )
                         if (estado.pociones > 0) {
@@ -1295,10 +1457,10 @@ private fun PanelEstadoTablero(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                             ) {
                                 Text(
-                                    text = "Usar Poción",
+                                    text = loreTexto("Usar Poción", "Use Potion"),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = ColorVerdeBosque
+                                    color = colores.exito
                                 )
                             }
                         }
@@ -1317,11 +1479,12 @@ private fun ChipRecurso(
     color: Color,
     modifier: Modifier = Modifier
 ) {
+    val colores = LocalLoreColors.current
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, LoreBordePiedra)
+        color = colores.fondo,
+        border = BorderStroke(1.dp, colores.borde)
     ) {
         Column(
             modifier = Modifier.padding(vertical = 5.dp, horizontal = 4.dp),
@@ -1341,13 +1504,13 @@ private fun ChipRecurso(
                     text = cantidad,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = LoreTintaNoche
+                    color = colores.textoPrincipal
                 )
             }
             Text(
                 text = etiqueta,
                 fontSize = 10.sp,
-                color = LoreAceroPizarra
+                color = colores.textoSecundario
             )
         }
     }
@@ -1361,6 +1524,8 @@ private fun BarraControlesTablero(
     onAbrirEnfoque: () -> Unit,
     onAbrirTaberna: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
     val estado = uiState.estado
     val enTaberna = uiState.casillaActual.tipo == TipoCasilla.TABERNA_MERCADER
     val bloqueado = uiState.eventoActivo !is EventoTablero.Ninguno ||
@@ -1369,11 +1534,11 @@ private fun BarraControlesTablero(
             uiState.moviendoFicha
 
     Surface(
-        color = LoreMarfil,
+        color = colores.superficie,
         shadowElevation = 8.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(thickness = 1.5.dp, color = LoreBordePiedra)
+            HorizontalDivider(thickness = grosorBorde, color = colores.borde)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1385,19 +1550,16 @@ private fun BarraControlesTablero(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val esPeligroCiudadela = uiState.estaEnCiudadela && uiState.esDerrotaAutomaticaPorNivel
                     Button(
                         onClick = onLanzarDadoNormal,
                         enabled = !bloqueado && estado.dadosDisponibles > 0,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (uiState.estaEnCiudadela && uiState.esDerrotaAutomaticaPorNivel) {
-                                ColorRojoLacre
-                            } else {
-                                LorePurpuraReal
-                            },
-                            contentColor = Color.White
+                            containerColor = if (esPeligroCiudadela) colores.error else colores.primario,
+                            contentColor = if (esPeligroCiudadela) colores.fondo else colores.sobrePrimario
                         ),
-                        border = BorderStroke(1.5.dp, LoreOroMedieval),
+                        border = BorderStroke(grosorBorde, colores.acentoOro),
                         modifier = Modifier
                             .weight(1.3f)
                             .height(48.dp)
@@ -1406,10 +1568,16 @@ private fun BarraControlesTablero(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = when {
-                                uiState.animacionDadoActiva -> "Lanzando..."
-                                uiState.moviendoFicha -> "Avanzando..."
-                                uiState.estaEnCiudadela -> "Atacar (${estado.dadosDisponibles})"
-                                else -> "Lanzar (${estado.dadosDisponibles})"
+                                uiState.animacionDadoActiva -> loreTexto("Lanzando...", "Rolling...")
+                                uiState.moviendoFicha -> loreTexto("Avanzando...", "Moving...")
+                                uiState.estaEnCiudadela -> loreTexto(
+                                    "Atacar (${estado.dadosDisponibles})",
+                                    "Attack (${estado.dadosDisponibles})"
+                                )
+                                else -> loreTexto(
+                                    "Lanzar (${estado.dadosDisponibles})",
+                                    "Roll (${estado.dadosDisponibles})"
+                                )
                             },
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -1420,17 +1588,20 @@ private fun BarraControlesTablero(
                         enabled = !uiState.enfoqueActivo && !uiState.animacionDadoActiva && !uiState.moviendoFicha,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = StudyAmberSoft,
-                            contentColor = LoreTintaNoche
+                            containerColor = colores.acentoOroSuave,
+                            contentColor = colores.textoPrincipal
                         ),
-                        border = BorderStroke(1.5.dp, LoreOroMedieval),
+                        border = BorderStroke(grosorBorde, colores.acentoOro),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
                     ) {
                         Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Enfoque", fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            text = loreTexto("Enfoque", "Focus"),
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     }
                 }
 
@@ -1444,19 +1615,22 @@ private fun BarraControlesTablero(
                                 onClick = onLanzarDadoCargado,
                                 enabled = !bloqueado,
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.2.dp, LoreOroMedieval),
+                                border = BorderStroke(grosorBorde, colores.acentoOro),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Bolt,
                                     contentDescription = null,
-                                    tint = LoreOroMedieval,
+                                    tint = colores.acentoOro,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Dado Cargado (${estado.dadosCargados})",
-                                    color = LoreTintaNoche,
+                                    text = loreTexto(
+                                        "Dado Cargado (${estado.dadosCargados})",
+                                        "Loaded Die (${estado.dadosCargados})"
+                                    ),
+                                    color = colores.textoPrincipal,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -1467,19 +1641,19 @@ private fun BarraControlesTablero(
                                 onClick = onAbrirTaberna,
                                 enabled = !bloqueado,
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.2.dp, LorePurpuraReal),
+                                border = BorderStroke(grosorBorde, colores.primario),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Storefront,
                                     contentDescription = null,
-                                    tint = LorePurpuraReal,
+                                    tint = colores.primario,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Abrir Taberna",
-                                    color = LorePurpuraReal,
+                                    text = loreTexto("Abrir Taberna", "Open Tavern"),
+                                    color = colores.primario,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -1498,6 +1672,8 @@ private fun TarjetaEnfoqueActivo(
     segundosTotales: Int,
     onCancelar: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
     val minutos = segundosRestantes / 60
     val segundos = segundosRestantes % 60
     val tiempoFormateado = String.format(Locale.US, "%02d:%02d", minutos, segundos)
@@ -1510,8 +1686,8 @@ private fun TarjetaEnfoqueActivo(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = LorePurpuraReal),
-        border = BorderStroke(1.5.dp, LoreOroMedieval)
+        colors = CardDefaults.cardColors(containerColor = colores.primario),
+        border = BorderStroke(grosorBorde, colores.acentoOro)
     ) {
         Column(
             modifier = Modifier
@@ -1526,22 +1702,22 @@ private fun TarjetaEnfoqueActivo(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "SESIÓN DE ENFOQUE ACTIVA",
+                        text = loreTexto("SESIÓN DE ENFOQUE ACTIVA", "ACTIVE FOCUS SESSION"),
                         style = MaterialTheme.typography.labelSmall,
-                        color = StudyAmberSoft,
+                        color = colores.acentoOro,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
                         text = titulo,
                         style = MaterialTheme.typography.titleSmall,
-                        color = Color.White,
+                        color = colores.sobrePrimario,
                         fontWeight = FontWeight.Bold
                     )
                 }
                 Text(
                     text = tiempoFormateado,
                     style = MaterialTheme.typography.headlineSmall,
-                    color = LoreOroMedieval,
+                    color = colores.acentoOro,
                     fontWeight = FontWeight.ExtraBold
                 )
             }
@@ -1552,8 +1728,8 @@ private fun TarjetaEnfoqueActivo(
                     .fillMaxWidth()
                     .height(8.dp)
                     .clip(RoundedCornerShape(6.dp)),
-                color = LoreOroMedieval,
-                trackColor = Color.White.copy(alpha = 0.25f)
+                color = colores.acentoOro,
+                trackColor = colores.sobrePrimario.copy(alpha = 0.25f)
             )
 
             Row(
@@ -1562,8 +1738,8 @@ private fun TarjetaEnfoqueActivo(
             ) {
                 TextButton(onClick = onCancelar) {
                     Text(
-                        text = "Abandonar bloque",
-                        color = StudyAmberSoft,
+                        text = loreTexto("Abandonar bloque", "Abandon block"),
+                        color = colores.acentoOro,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -1580,14 +1756,16 @@ private fun TarjetaJefeCiudadela(
     esDerrotaAutomatica: Boolean,
     esCombateDificil: Boolean
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
     val vidaSegura = vidaActual.coerceIn(0, jefe.vidaMaxima)
     val progresoVida = if (jefe.vidaMaxima > 0) vidaSegura.toFloat() / jefe.vidaMaxima.toFloat() else 0f
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = StatusErrorSoft),
-        border = BorderStroke(1.5.dp, ColorRojoLacre)
+        colors = CardDefaults.cardColors(containerColor = colores.errorSuave),
+        border = BorderStroke(grosorBorde, colores.error)
     ) {
         Column(
             modifier = Modifier
@@ -1608,19 +1786,22 @@ private fun TarjetaJefeCiudadela(
                     Icon(
                         imageVector = Icons.Default.LocalFireDepartment,
                         contentDescription = null,
-                        tint = ColorRojoLacre
+                        tint = colores.error
                     )
                     Column {
                         Text(
-                            text = "${jefe.nombre} (Nv. ${jefe.nivelRequerido})",
+                            text = loreTexto(
+                                "${jefe.nombre} (Nv. ${jefe.nivelRequerido})",
+                                "${jefe.nombre} (Lv. ${jefe.nivelRequerido})"
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = ColorRojoLacre
+                            color = colores.error
                         )
                         Text(
                             text = jefe.titulo,
                             style = MaterialTheme.typography.labelSmall,
-                            color = LoreTintaNoche
+                            color = colores.textoPrincipal
                         )
                     }
                 }
@@ -1628,7 +1809,7 @@ private fun TarjetaJefeCiudadela(
                     text = "$vidaSegura / ${jefe.vidaMaxima} HP",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = LoreTintaNoche
+                    color = colores.textoPrincipal
                 )
             }
 
@@ -1638,17 +1819,23 @@ private fun TarjetaJefeCiudadela(
                     .fillMaxWidth()
                     .height(10.dp)
                     .clip(RoundedCornerShape(6.dp)),
-                color = ColorRojoLacre,
-                trackColor = LoreBordePiedra
+                color = colores.error,
+                trackColor = colores.borde
             )
 
             val (textoEstadoNivel, colorEstadoNivel) = when {
-                esDerrotaAutomatica ->
-                    "Peligro: eres Nivel $nivelJugador frente a Nivel ${jefe.nivelRequerido}. Si atacas ahora, te derrotará con facilidad. Completa misiones de tus asignaturas para subir de nivel." to ColorRojoLacre
-                esCombateDificil ->
-                    "Combate difícil (Nivel $nivelJugador vs. Nivel ${jefe.nivelRequerido}): el Jefe resiste 40% de tu daño." to LoreOroMedieval
-                else ->
-                    "Nivel adecuado (Nivel $nivelJugador vs. Nivel ${jefe.nivelRequerido}): lanza Dados o completa bloques para derrotarlo." to ColorVerdeBosque
+                esDerrotaAutomatica -> loreTexto(
+                    "Peligro: eres Nivel $nivelJugador frente a Nivel ${jefe.nivelRequerido}. Si atacas ahora, te derrotará con facilidad. Completa misiones de tus asignaturas para subir de nivel.",
+                    "Danger: you are Level $nivelJugador vs. Level ${jefe.nivelRequerido}. Attacking now will result in an easy defeat. Complete course quests to level up."
+                ) to colores.error
+                esCombateDificil -> loreTexto(
+                    "Combate difícil (Nivel $nivelJugador vs. Nivel ${jefe.nivelRequerido}): el Jefe resiste 40% de tu daño.",
+                    "Hard battle (Level $nivelJugador vs. Level ${jefe.nivelRequerido}): the Boss resists 40% of your damage."
+                ) to colores.acentoOro
+                else -> loreTexto(
+                    "Nivel adecuado (Nivel $nivelJugador vs. Nivel ${jefe.nivelRequerido}): lanza Dados o completa bloques para derrotarlo.",
+                    "Recommended level (Level $nivelJugador vs. Level ${jefe.nivelRequerido}): roll Dice or complete focus blocks to defeat it."
+                ) to colores.exito
             }
 
             Text(
@@ -1667,6 +1854,11 @@ private fun DialogoBifurcacion(
     llavesDisponibles: Int,
     onElegirRuta: (Int) -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+    val esNocturno = LocalLorePreferencias.current.modoNocturno
+    val colorAzul = if (esNocturno) ColorAzulZafiroNoche else ColorAzulZafiro
+
     Dialog(
         onDismissRequest = { /* Debe elegir una ruta */ },
         properties = DialogProperties(
@@ -1677,8 +1869,8 @@ private fun DialogoBifurcacion(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-            border = BorderStroke(2.dp, LorePurpuraReal)
+            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+            border = BorderStroke(grosorBorde + 0.5.dp, colores.primario)
         ) {
             Column(
                 modifier = Modifier
@@ -1693,20 +1885,23 @@ private fun DialogoBifurcacion(
                     Icon(
                         imageVector = Icons.Default.ForkRight,
                         contentDescription = null,
-                        tint = LorePurpuraReal
+                        tint = colores.primario
                     )
                     Text(
-                        text = "Elige tu Ruta",
+                        text = loreTexto("Elige tu Ruta", "Choose Your Path"),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
-                        color = LoreTintaNoche
+                        color = colores.textoPrincipal
                     )
                 }
 
                 Text(
-                    text = "Llegaste a una bifurcación con ${evento.pasosRestantes} paso(s) restante(s). Decide qué sendero tomar:",
+                    text = loreTexto(
+                        "Llegaste a una bifurcación con ${evento.pasosRestantes} paso(s) restante(s). Decide qué sendero tomar:",
+                        "You reached a fork with ${evento.pasosRestantes} step(s) left. Choose which path to take:"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
-                    color = LoreAceroPizarra
+                    color = colores.textoSecundario
                 )
 
                 evento.opcionesIds.forEach { destinoId ->
@@ -1720,10 +1915,10 @@ private fun DialogoBifurcacion(
                                 onElegirRuta(destinoId)
                             },
                         shape = RoundedCornerShape(14.dp),
-                        color = if (bloqueadaPorLlave) LoreBordePiedra.copy(alpha = 0.35f) else Color.White,
+                        color = if (bloqueadaPorLlave) colores.borde.copy(alpha = 0.35f) else colores.fondo,
                         border = BorderStroke(
-                            width = 1.5.dp,
-                            color = if (destino.requiereLlave) ColorAzulZafiro else LorePurpuraReal
+                            width = grosorBorde,
+                            color = if (destino.requiereLlave) colorAzul else colores.primario
                         )
                     ) {
                         Column(
@@ -1744,24 +1939,30 @@ private fun DialogoBifurcacion(
                                     text = destino.nombre,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = LoreTintaNoche
+                                    color = colores.textoPrincipal
                                 )
                             }
                             Text(
                                 text = destino.tipo.descripcion,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = LoreAceroPizarra
+                                color = colores.textoSecundario
                             )
                             if (destino.requiereLlave) {
                                 Text(
                                     text = if (bloqueadaPorLlave) {
-                                        "Bloqueada: necesitas 1 Llave (tienes 0)"
+                                        loreTexto(
+                                            "Bloqueada: necesitas 1 Llave (tienes 0)",
+                                            "Locked: requires 1 Key (you have 0)"
+                                        )
                                     } else {
-                                        "Atajo disponible: consume 1 Llave (tienes $llavesDisponibles)"
+                                        loreTexto(
+                                            "Atajo disponible: consume 1 Llave (tienes $llavesDisponibles)",
+                                            "Shortcut available: uses 1 Key (you have $llavesDisponibles)"
+                                        )
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (bloqueadaPorLlave) ColorRojoLacre else ColorAzulZafiro
+                                    color = if (bloqueadaPorLlave) colores.error else colorAzul
                                 )
                             }
                         }
@@ -1783,12 +1984,15 @@ private fun DialogoTaberna(
     onComprar: (ItemTaberna) -> Unit,
     onCerrar: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+
     Dialog(onDismissRequest = onCerrar) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-            border = BorderStroke(2.dp, LoreOroMedieval)
+            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+            border = BorderStroke(grosorBorde + 0.5.dp, colores.acentoOro)
         ) {
             Column(
                 modifier = Modifier
@@ -1803,30 +2007,31 @@ private fun DialogoTaberna(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Storefront,
                             contentDescription = null,
-                            tint = LorePurpuraReal
+                            tint = colores.primario
                         )
                         Text(
                             text = nombreTaberna,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
-                            color = LoreTintaNoche
+                            color = colores.textoPrincipal
                         )
                     }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = StudyAmberSoft,
-                        border = BorderStroke(1.dp, LoreOroMedieval)
+                        color = colores.acentoOroSuave,
+                        border = BorderStroke(1.dp, colores.acentoOro)
                     ) {
                         Text(
-                            text = "$monedasActuales mon.",
+                            text = loreTexto("$monedasActuales mon.", "$monedasActuales coins"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
-                            color = LoreTintaNoche,
+                            color = colores.textoPrincipal,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
@@ -1844,8 +2049,8 @@ private fun DialogoTaberna(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, LoreBordePiedra)
+                        color = colores.fondo,
+                        border = BorderStroke(1.dp, colores.borde)
                     ) {
                         Row(
                             modifier = Modifier
@@ -1856,15 +2061,18 @@ private fun DialogoTaberna(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${item.nombre} (Tienes: $cantidadActual)",
+                                    text = loreTexto(
+                                        "${item.nombre} (Tienes: $cantidadActual)",
+                                        "${item.nombre} (Owned: $cantidadActual)"
+                                    ),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = LoreTintaNoche
+                                    color = colores.textoPrincipal
                                 )
                                 Text(
                                     text = item.descripcion,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = LoreAceroPizarra
+                                    color = colores.textoSecundario
                                 )
                             }
                             Button(
@@ -1872,8 +2080,8 @@ private fun DialogoTaberna(
                                 enabled = puedeComprar,
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = LorePurpuraReal,
-                                    contentColor = Color.White
+                                    containerColor = colores.primario,
+                                    contentColor = colores.sobrePrimario
                                 ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             ) {
@@ -1886,10 +2094,14 @@ private fun DialogoTaberna(
                 OutlinedButton(
                     onClick = onCerrar,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, LoreBordePiedra),
+                    border = BorderStroke(grosorBorde, colores.borde),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Salir de la Taberna", color = LoreTintaNoche, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = loreTexto("Salir de la Taberna", "Leave Tavern"),
+                        color = colores.textoPrincipal,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -1901,12 +2113,13 @@ private fun DialogoEncuentroJefe(
     evento: EventoTablero.EncuentroJefe,
     onCerrar: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
     val diferencia = (evento.jefe.nivelRequerido - evento.nivelJugador).coerceAtLeast(0)
     val esPeligro = diferencia >= CatalogoJefesCiudadela.MARGEN_DERROTA_AUTOMATICA
 
     AlertDialog(
         onDismissRequest = onCerrar,
-        containerColor = LoreMarfil,
+        containerColor = colores.superficie,
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1915,12 +2128,15 @@ private fun DialogoEncuentroJefe(
                 Icon(
                     imageVector = Icons.Default.LocalFireDepartment,
                     contentDescription = null,
-                    tint = ColorRojoLacre
+                    tint = colores.error
                 )
                 Text(
-                    text = "${evento.jefe.nombre} • Nv. ${evento.jefe.nivelRequerido}",
+                    text = loreTexto(
+                        "${evento.jefe.nombre} • Nv. ${evento.jefe.nivelRequerido}",
+                        "${evento.jefe.nombre} • Lv. ${evento.jefe.nivelRequerido}"
+                    ),
                     fontWeight = FontWeight.ExtraBold,
-                    color = ColorRojoLacre
+                    color = colores.error
                 )
             }
         },
@@ -1929,25 +2145,31 @@ private fun DialogoEncuentroJefe(
                 evento.ultimoGolpeDetalle?.let { golpe ->
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = StudyAmberSoft,
-                        border = BorderStroke(1.dp, LoreOroMedieval)
+                        color = colores.acentoOroSuave,
+                        border = BorderStroke(1.dp, colores.acentoOro)
                     ) {
                         Text(
                             text = golpe,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
-                            color = LoreTintaNoche,
+                            color = colores.textoPrincipal,
                             modifier = Modifier.padding(10.dp)
                         )
                     }
                 }
                 Text(
                     text = if (esPeligro) {
-                        "Vida del Jefe: ${evento.vidaActual}/${evento.jefe.vidaMaxima} HP.\n\nEstás en Nivel ${evento.nivelJugador}, muy por debajo de Nivel ${evento.jefe.nivelRequerido}. Si lo atacas ahora te derrotará fácilmente. Completa misiones de tus asignaturas para subir de nivel antes del asalto."
+                        loreTexto(
+                            "Vida del Jefe: ${evento.vidaActual}/${evento.jefe.vidaMaxima} HP.\n\nEstás en Nivel ${evento.nivelJugador}, muy por debajo de Nivel ${evento.jefe.nivelRequerido}. Si lo atacas ahora te derrotará fácilmente. Completa misiones de tus asignaturas para subir de nivel antes del asalto.",
+                            "Boss HP: ${evento.vidaActual}/${evento.jefe.vidaMaxima} HP.\n\nYou are Level ${evento.nivelJugador}, far below Level ${evento.jefe.nivelRequerido}. Attacking now will lead to an easy defeat. Complete course quests to level up before assaulting."
+                        )
                     } else {
-                        "Vida del Jefe: ${evento.vidaActual}/${evento.jefe.vidaMaxima} HP (Campaña #${evento.jefe.campanaNumero}).\n\nTu nivel actual es ${evento.nivelJugador}. Lanza tus Dados para agotar su barra de vida y conquistar la Ciudadela."
+                        loreTexto(
+                            "Vida del Jefe: ${evento.vidaActual}/${evento.jefe.vidaMaxima} HP (Campaña #${evento.jefe.campanaNumero}).\n\nTu nivel actual es ${evento.nivelJugador}. Lanza tus Dados para agotar su barra de vida y conquistar la Ciudadela.",
+                            "Boss HP: ${evento.vidaActual}/${evento.jefe.vidaMaxima} HP (Campaign #${evento.jefe.campanaNumero}).\n\nYour current level is ${evento.nivelJugador}. Roll your Dice to deplete its HP bar and conquer the Citadel."
+                        )
                     },
-                    color = LoreTintaNoche
+                    color = colores.textoPrincipal
                 )
             }
         },
@@ -1955,11 +2177,18 @@ private fun DialogoEncuentroJefe(
             Button(
                 onClick = onCerrar,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ColorRojoLacre,
-                    contentColor = Color.White
+                    containerColor = colores.error,
+                    contentColor = colores.fondo
                 )
             ) {
-                Text(if (esPeligro) "Entendido" else "Preparar Asalto", fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (esPeligro) {
+                        loreTexto("Entendido", "Understood")
+                    } else {
+                        loreTexto("Preparar Asalto", "Prepare Assault")
+                    },
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     )
@@ -1970,9 +2199,11 @@ private fun DialogoDerrotaPorNivel(
     evento: EventoTablero.DerrotaPorNivel,
     onCerrar: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+
     AlertDialog(
         onDismissRequest = onCerrar,
-        containerColor = LoreMarfil,
+        containerColor = colores.superficie,
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1981,27 +2212,30 @@ private fun DialogoDerrotaPorNivel(
                 Icon(
                     imageVector = Icons.Default.Warning,
                     contentDescription = null,
-                    tint = ColorRojoLacre
+                    tint = colores.error
                 )
                 Text(
-                    text = "Superado por Nivel",
+                    text = loreTexto("Superado por Nivel", "Outleveled"),
                     fontWeight = FontWeight.ExtraBold,
-                    color = ColorRojoLacre
+                    color = colores.error
                 )
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "${evento.jefe.nombre} (Nivel ${evento.jefe.nivelRequerido}) bloqueó tu ataque y te derrotó con facilidad porque estás en Nivel ${evento.nivelJugador}.",
+                    text = loreTexto(
+                        "${evento.jefe.nombre} (Nivel ${evento.jefe.nivelRequerido}) bloqueó tu ataque y te derrotó con facilidad porque estás en Nivel ${evento.nivelJugador}.",
+                        "${evento.jefe.nombre} (Level ${evento.jefe.nivelRequerido}) blocked your attack and defeated you easily because you are Level ${evento.nivelJugador}."
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
-                    color = LoreTintaNoche
+                    color = colores.textoPrincipal
                 )
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = StudyPurpleSoft,
-                    border = BorderStroke(1.dp, LorePurpuraReal.copy(alpha = 0.4f))
+                    color = colores.primarioSuave,
+                    border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.5f))
                 ) {
                     Row(
                         modifier = Modifier.padding(10.dp),
@@ -2011,12 +2245,15 @@ private fun DialogoDerrotaPorNivel(
                         Icon(
                             imageVector = Icons.Default.School,
                             contentDescription = null,
-                            tint = LorePurpuraReal
+                            tint = colores.primario
                         )
                         Text(
-                            text = "Retrocedes a ${evento.casillaRetiradaNombre} (-${evento.monedasPerdidas} monedas). Tu XP y entregas siguen intactas: completa misiones de tus asignaturas para subir de nivel y volver más fuerte.",
+                            text = loreTexto(
+                                "Retrocedes a ${evento.casillaRetiradaNombre} (-${evento.monedasPerdidas} monedas). Tu XP y entregas siguen intactas: completa misiones de tus asignaturas para subir de nivel y volver más fuerte.",
+                                "You fall back to ${evento.casillaRetiradaNombre} (-${evento.monedasPerdidas} coins). Your XP and assignments remain safe: complete course quests to level up and return stronger."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
-                            color = LoreTintaNoche
+                            color = colores.textoPrincipal
                         )
                     }
                 }
@@ -2026,11 +2263,14 @@ private fun DialogoDerrotaPorNivel(
             Button(
                 onClick = onCerrar,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = LorePurpuraReal,
-                    contentColor = Color.White
+                    containerColor = colores.primario,
+                    contentColor = colores.sobrePrimario
                 )
             ) {
-                Text("Volver a Prepararme", fontWeight = FontWeight.Bold)
+                Text(
+                    text = loreTexto("Volver a Prepararme", "Return & Prepare"),
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     )
@@ -2050,12 +2290,21 @@ private fun DialogoSelectorBloqueEnfoque(
     ) -> Unit,
     onCerrar: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+    val esNocturno = LocalLorePreferencias.current.modoNocturno
+    val colorAzul = if (esNocturno) ColorAzulZafiroNoche else ColorAzulZafiro
+
+    val tituloEstandar = loreTexto("Bloque Estándar (25 min)", "Standard Block (25 min)")
+    val tituloProfundo = loreTexto("Bloque Profundo (50 min)", "Deep Block (50 min)")
+    val tituloDemo = loreTexto("Bloque Demo (10 seg)", "Demo Block (10 sec)")
+
     Dialog(onDismissRequest = onCerrar) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-            border = BorderStroke(2.dp, LoreOroMedieval)
+            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+            border = BorderStroke(grosorBorde + 0.5.dp, colores.acentoOro)
         ) {
             Column(
                 modifier = Modifier
@@ -2064,51 +2313,70 @@ private fun DialogoSelectorBloqueEnfoque(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = if (estaEnCiudadela) "Estudio Libre en Ciudadela" else "Estudio Libre (Complemento)",
+                    text = if (estaEnCiudadela) {
+                        loreTexto("Estudio Libre en Ciudadela", "Free Study in Citadel")
+                    } else {
+                        loreTexto("Estudio Libre (Complemento)", "Free Study (Bonus)")
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
-                    color = LoreTintaNoche
+                    color = colores.textoPrincipal
                 )
                 Text(
-                    text = "Recuerda que completar misiones de tus asignaturas también entrega dados. Hoy llevas $dadosGanadosHoy / ${MapaMedievalLore.TOPE_DADOS_DIARIOS} dados diarios.",
+                    text = loreTexto(
+                        "Recuerda que completar misiones de tus asignaturas también entrega dados. Hoy llevas $dadosGanadosHoy / ${MapaMedievalLore.TOPE_DADOS_DIARIOS} dados diarios.",
+                        "Remember that completing course quests also grants dice. Today you have earned $dadosGanadosHoy / ${MapaMedievalLore.TOPE_DADOS_DIARIOS} daily dice."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
-                    color = LoreAceroPizarra
+                    color = colores.textoSecundario
                 )
 
                 OpcionBloqueEnfoque(
-                    titulo = "Bloque Estándar (25 min)",
-                    detalle = "+1 Dado • +25 monedas • 35 daño al Jefe",
-                    colorBorde = LorePurpuraReal,
+                    titulo = tituloEstandar,
+                    detalle = loreTexto(
+                        "+1 Dado • +25 monedas • 35 daño al Jefe",
+                        "+1 Die • +25 coins • 35 Boss damage"
+                    ),
+                    colorBorde = colores.primario,
                     onClick = {
-                        onSeleccionarBloque("Bloque Estándar (25 min)", 25 * 60, 1, 25, false, 35)
+                        onSeleccionarBloque(tituloEstandar, 25 * 60, 1, 25, false, 35)
                     }
                 )
 
                 OpcionBloqueEnfoque(
-                    titulo = "Bloque Profundo (50 min)",
-                    detalle = "+2 Dados • +60 monedas • +1 Escudo • 75 daño al Jefe",
-                    colorBorde = LoreOroMedieval,
+                    titulo = tituloProfundo,
+                    detalle = loreTexto(
+                        "+2 Dados • +60 monedas • +1 Escudo • 75 daño al Jefe",
+                        "+2 Dice • +60 coins • +1 Shield • 75 Boss damage"
+                    ),
+                    colorBorde = colores.acentoOro,
                     onClick = {
-                        onSeleccionarBloque("Bloque Profundo (50 min)", 50 * 60, 2, 60, true, 75)
+                        onSeleccionarBloque(tituloProfundo, 50 * 60, 2, 60, true, 75)
                     }
                 )
 
                 OpcionBloqueEnfoque(
-                    titulo = "Demo de Evaluación (10 seg)",
-                    detalle = "Solo para demostración en vivo: +1 Dado • +15 monedas • 30 daño",
-                    colorBorde = ColorAzulZafiro,
+                    titulo = loreTexto("Demo de Evaluación (10 seg)", "Evaluation Demo (10 sec)"),
+                    detalle = loreTexto(
+                        "Solo para demostración en vivo: +1 Dado • +15 monedas • 30 daño",
+                        "Live demo only: +1 Die • +15 coins • 30 damage"
+                    ),
+                    colorBorde = colorAzul,
                     onClick = {
-                        onSeleccionarBloque("Bloque Demo (10 seg)", 10, 1, 15, false, 30)
+                        onSeleccionarBloque(tituloDemo, 10, 1, 15, false, 30)
                     }
                 )
 
                 OutlinedButton(
                     onClick = onCerrar,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, LoreBordePiedra),
+                    border = BorderStroke(grosorBorde, colores.borde),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Cancelar", color = LoreTintaNoche)
+                    Text(
+                        text = loreTexto("Cancelar", "Cancel"),
+                        color = colores.textoPrincipal
+                    )
                 }
             }
         }
@@ -2122,13 +2390,14 @@ private fun OpcionBloqueEnfoque(
     colorBorde: Color,
     onClick: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() },
         shape = RoundedCornerShape(12.dp),
-        color = Color.White,
-        border = BorderStroke(1.5.dp, colorBorde)
+        color = colores.fondo,
+        border = BorderStroke(colores.bordeGrosorDp.dp, colorBorde)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -2138,39 +2407,47 @@ private fun OpcionBloqueEnfoque(
                 text = titulo,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.ExtraBold,
-                color = LoreTintaNoche
+                color = colores.textoPrincipal
             )
             Text(
                 text = detalle,
                 style = MaterialTheme.typography.labelSmall,
-                color = LoreAceroPizarra
+                color = colores.textoSecundario
             )
         }
     }
 }
 
+@Composable
 private fun etiquetaCortaCasilla(tipo: TipoCasilla): String = when (tipo) {
-    TipoCasilla.CAMINO_REAL -> "Camino"
-    TipoCasilla.COFRE_GREMIO -> "Cofre"
-    TipoCasilla.PUERTA_SELLADA -> "Puerta"
-    TipoCasilla.TRAMPA_FOSO -> "Trampa"
-    TipoCasilla.PANTANO_MALDICION -> "Pantano"
-    TipoCasilla.EMBOSCADA_BANDIDOS -> "Bandidos"
-    TipoCasilla.TABERNA_MERCADER -> "Taberna"
-    TipoCasilla.CASILLA_DUELO -> "Duelo"
-    TipoCasilla.CIUDADELA_JEFE -> "JEFE"
+    TipoCasilla.CAMINO_REAL -> loreTexto("Camino", "Road")
+    TipoCasilla.COFRE_GREMIO -> loreTexto("Cofre", "Chest")
+    TipoCasilla.PUERTA_SELLADA -> loreTexto("Puerta", "Gate")
+    TipoCasilla.TRAMPA_FOSO -> loreTexto("Trampa", "Trap")
+    TipoCasilla.PANTANO_MALDICION -> loreTexto("Pantano", "Swamp")
+    TipoCasilla.EMBOSCADA_BANDIDOS -> loreTexto("Bandidos", "Bandits")
+    TipoCasilla.TABERNA_MERCADER -> loreTexto("Taberna", "Tavern")
+    TipoCasilla.CASILLA_DUELO -> loreTexto("Duelo", "Duel")
+    TipoCasilla.CIUDADELA_JEFE -> loreTexto("JEFE", "BOSS")
 }
 
-private fun colorTipoCasilla(tipo: TipoCasilla): Color = when (tipo) {
-    TipoCasilla.CAMINO_REAL -> ColorVerdeBosque
-    TipoCasilla.COFRE_GREMIO -> LoreOroMedieval
-    TipoCasilla.PUERTA_SELLADA -> ColorAzulZafiro
-    TipoCasilla.TRAMPA_FOSO -> ColorRojoLacre
-    TipoCasilla.PANTANO_MALDICION -> LorePurpuraReal
-    TipoCasilla.EMBOSCADA_BANDIDOS -> ColorRojoLacre
-    TipoCasilla.TABERNA_MERCADER -> ColorAzulZafiro
-    TipoCasilla.CASILLA_DUELO -> LorePurpuraReal
-    TipoCasilla.CIUDADELA_JEFE -> ColorRojoLacre
+@Composable
+private fun colorTipoCasilla(tipo: TipoCasilla): Color {
+    val colores = LocalLoreColors.current
+    val esNocturno = LocalLorePreferencias.current.modoNocturno
+    val colorAzul = if (esNocturno) ColorAzulZafiroNoche else ColorAzulZafiro
+
+    return when (tipo) {
+        TipoCasilla.CAMINO_REAL -> colores.exito
+        TipoCasilla.COFRE_GREMIO -> colores.acentoOro
+        TipoCasilla.PUERTA_SELLADA -> colorAzul
+        TipoCasilla.TRAMPA_FOSO -> colores.error
+        TipoCasilla.PANTANO_MALDICION -> colores.primario
+        TipoCasilla.EMBOSCADA_BANDIDOS -> colores.error
+        TipoCasilla.TABERNA_MERCADER -> colorAzul
+        TipoCasilla.CASILLA_DUELO -> colores.primario
+        TipoCasilla.CIUDADELA_JEFE -> colores.error
+    }
 }
 
 private fun iconoTipoCasilla(tipo: TipoCasilla): ImageVector = when (tipo) {

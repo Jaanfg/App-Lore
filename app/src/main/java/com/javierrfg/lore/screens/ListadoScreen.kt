@@ -13,12 +13,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.javierrfg.lore.components.ItemCard
 import com.javierrfg.lore.ui.theme.*
 import com.javierrfg.lore.viewmodel.AppUiState
+
+private data class OpcionFiltroMision(
+    val clave: String,
+    val es: String,
+    val en: String
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,37 +35,57 @@ fun ListadoScreen(
     onIrAFormulario: () -> Unit,
     onVolver: () -> Unit
 ) {
-    val filtros = listOf("Todas", "Pendientes", "Completadas", "Oro", "Plata", "Bronce")
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+
+    val filtros = listOf(
+        OpcionFiltroMision("Todas", "Todas", "All"),
+        OpcionFiltroMision("Pendientes", "Pendientes", "Pending"),
+        OpcionFiltroMision("Completadas", "Completadas", "Completed"),
+        OpcionFiltroMision("Oro", "Oro", "Gold"),
+        OpcionFiltroMision("Plata", "Plata", "Silver"),
+        OpcionFiltroMision("Bronce", "Bronce", "Bronze")
+    )
 
     Scaffold(
-        containerColor = SurfaceBackground,
+        containerColor = colores.fondo,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = CardWhite),
-                navigationIcon = {
-                    IconButton(onClick = onVolver) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver"
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = colores.superficie,
+                        titleContentColor = colores.textoPrincipal
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = onVolver) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = loreTexto("Volver", "Back"),
+                                tint = colores.primario
+                            )
+                        }
+                    },
+                    title = {
+                        Text(
+                            text = loreTexto("Tablero de Misiones", "Quests Board"),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = colores.textoPrincipal
                         )
                     }
-                },
-                title = {
-                    Text(
-                        text = "Tablero de Misiones",
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
-                }
-            )
+                )
+                HorizontalDivider(thickness = grosorBorde, color = colores.borde)
+            }
         },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onIrAFormulario,
-                containerColor = StudyPurplePrimary,
-                contentColor = Color.White
+                containerColor = colores.primario,
+                contentColor = colores.sobrePrimario
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Nueva Misión")
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = loreTexto("Nueva Misión", "New Quest")
+                )
             }
         }
     ) { paddingValues ->
@@ -74,33 +99,66 @@ fun ListadoScreen(
             OutlinedTextField(
                 value = uiState.textoBusqueda,
                 onValueChange = onBuscarCambio,
-                placeholder = { Text("Buscar por título o asignatura...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                placeholder = {
+                    Text(
+                        text = loreTexto(
+                            "Buscar por título o asignatura...",
+                            "Search by title or subject..."
+                        ),
+                        color = colores.textoSecundario
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = colores.primario
+                    )
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = CardWhite,
-                    unfocusedContainerColor = CardWhite
+                    focusedContainerColor = colores.superficie,
+                    unfocusedContainerColor = colores.superficie,
+                    focusedBorderColor = colores.primario,
+                    unfocusedBorderColor = colores.borde,
+                    focusedTextColor = colores.textoPrincipal,
+                    unfocusedTextColor = colores.textoPrincipal,
+                    cursorColor = colores.primario
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(10.dp))
-
-            // Chips de filtro
+            // Filtros
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 items(filtros) { filtro ->
-                    val seleccionado = uiState.filtroSeleccionado == filtro
+                    val seleccionado = uiState.filtroSeleccionado == filtro.clave
                     FilterChip(
                         selected = seleccionado,
-                        onClick = { onFiltroSeleccionado(filtro) },
-                        label = { Text(filtro) },
+                        onClick = { onFiltroSeleccionado(filtro.clave) },
+                        label = {
+                            Text(
+                                text = loreTexto(filtro.es, filtro.en),
+                                fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StudyPurplePrimary,
-                            selectedLabelColor = Color.White
+                            containerColor = colores.superficie,
+                            labelColor = colores.textoPrincipal,
+                            selectedContainerColor = colores.primario,
+                            selectedLabelColor = colores.sobrePrimario
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = seleccionado,
+                            borderColor = colores.borde,
+                            selectedBorderColor = colores.acentoOro,
+                            borderWidth = grosorBorde,
+                            selectedBorderWidth = grosorBorde
                         )
                     )
                 }
@@ -114,9 +172,12 @@ fun ListadoScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No hay misiones que coincidan",
+                        text = loreTexto(
+                            "No hay misiones que coincidan",
+                            "No matching quests found"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
+                        color = colores.textoSecundario
                     )
                 }
             } else {

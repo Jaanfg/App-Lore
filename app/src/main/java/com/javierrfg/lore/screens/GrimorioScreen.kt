@@ -42,6 +42,9 @@ fun GrimorioScreen(
     onLimpiarFeedback: () -> Unit,
     onVolver: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+
     var cronicaAEliminar by remember { mutableStateOf<CronicaGrimorio?>(null) }
 
     FondoPergaminoLore {
@@ -51,30 +54,33 @@ fun GrimorioScreen(
                 Column {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = LoreMarfil,
-                            titleContentColor = LoreTintaNoche
+                            containerColor = colores.superficie,
+                            titleContentColor = colores.textoPrincipal
                         ),
                         navigationIcon = {
                             IconButton(onClick = onVolver) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Volver",
-                                    tint = LorePurpuraReal
+                                    contentDescription = loreTexto("Volver", "Back"),
+                                    tint = colores.primario
                                 )
                             }
                         },
                         title = {
                             Column {
                                 Text(
-                                    text = "Grimorio de Estudio",
+                                    text = loreTexto("Grimorio de Estudio", "Study Grimoire"),
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = LoreTintaNoche
+                                    color = colores.textoPrincipal
                                 )
                                 Text(
-                                    text = "Bibliografía real, GPS y respaldo en la nube",
+                                    text = loreTexto(
+                                        "Bibliografía real, GPS y respaldo en la nube",
+                                        "Real bibliography, GPS, and cloud backup"
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = LoreAceroPizarra
+                                    color = colores.textoSecundario
                                 )
                             }
                         },
@@ -82,23 +88,28 @@ fun GrimorioScreen(
                             IconButton(onClick = onReintentarCarga) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Actualizar crónicas",
-                                    tint = LorePurpuraReal
+                                    contentDescription = loreTexto("Actualizar crónicas", "Refresh chronicles"),
+                                    tint = colores.primario
                                 )
                             }
                         }
                     )
-                    HorizontalDivider(thickness = 1.5.dp, color = LoreBordePiedra)
+                    HorizontalDivider(thickness = grosorBorde, color = colores.borde)
                 }
             },
             floatingActionButton = {
                 ExtendedFloatingActionButton(
                     onClick = onNuevaCronica,
-                    containerColor = LorePurpuraReal,
-                    contentColor = Color.White,
+                    containerColor = colores.primario,
+                    contentColor = colores.sobrePrimario,
                     shape = RoundedCornerShape(14.dp),
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("Nueva Crónica", fontWeight = FontWeight.Bold) }
+                    text = {
+                        Text(
+                            text = loreTexto("Nueva Crónica", "New Chronicle"),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 )
             }
         ) { paddingValues ->
@@ -113,8 +124,8 @@ fun GrimorioScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-                    border = BorderStroke(1.5.dp, LoreBordePiedra)
+                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                    border = BorderStroke(grosorBorde, colores.borde)
                 ) {
                     Row(
                         modifier = Modifier
@@ -126,20 +137,26 @@ fun GrimorioScreen(
                         Icon(
                             imageVector = Icons.Default.CloudDone,
                             contentDescription = null,
-                            tint = LorePurpuraReal,
+                            tint = colores.primario,
                             modifier = Modifier.size(26.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Archivo personal en Cloud Firestore",
+                                text = loreTexto(
+                                    "Archivo personal en Cloud Firestore",
+                                    "Personal archive in Cloud Firestore"
+                                ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = LoreTintaNoche
+                                color = colores.textoPrincipal
                             )
                             Text(
-                                text = "${uiState.cronicas.size} crónica(s) sincronizada(s) con tu cuenta",
+                                text = loreTexto(
+                                    "${uiState.cronicas.size} crónica(s) sincronizada(s) con tu cuenta",
+                                    "${uiState.cronicas.size} chronicle(s) synced with your account"
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = LoreAceroPizarra
+                                color = colores.textoSecundario
                             )
                         }
                     }
@@ -150,8 +167,8 @@ fun GrimorioScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        color = StudyAmberSoft,
-                        border = BorderStroke(1.5.dp, LoreOroMedieval)
+                        color = colores.acentoOroSuave,
+                        border = BorderStroke(grosorBorde, colores.acentoOro)
                     ) {
                         Row(
                             modifier = Modifier
@@ -164,7 +181,7 @@ fun GrimorioScreen(
                                 text = uiState.mensajeFeedback,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
-                                color = LoreTintaNoche,
+                                color = colores.textoPrincipal,
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(
@@ -173,8 +190,8 @@ fun GrimorioScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Cerrar aviso",
-                                    tint = LoreTintaNoche,
+                                    contentDescription = loreTexto("Cerrar aviso", "Close notice"),
+                                    tint = colores.textoPrincipal,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -187,8 +204,8 @@ fun GrimorioScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = StatusErrorSoft),
-                        border = BorderStroke(1.5.dp, StatusError.copy(alpha = 0.45f))
+                        colors = CardDefaults.cardColors(containerColor = colores.errorSuave),
+                        border = BorderStroke(grosorBorde, colores.error)
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
@@ -201,30 +218,36 @@ fun GrimorioScreen(
                                 Icon(
                                     imageVector = Icons.Default.CloudOff,
                                     contentDescription = null,
-                                    tint = StatusError
+                                    tint = colores.error
                                 )
                                 Text(
-                                    text = "Error de conexión con la nube",
+                                    text = loreTexto(
+                                        "Error de conexión con la nube",
+                                        "Cloud connection error"
+                                    ),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = StatusError
+                                    color = colores.error
                                 )
                             }
                             Text(
                                 text = uiState.errorFirestore,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = LoreTintaNoche
+                                color = colores.textoPrincipal
                             )
                             OutlinedButton(
                                 onClick = onReintentarCarga,
-                                border = BorderStroke(1.dp, StatusError),
+                                border = BorderStroke(grosorBorde, colores.error),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = StatusError
+                                    contentColor = colores.error
                                 )
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Reintentar conexión", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = loreTexto("Reintentar conexión", "Retry connection"),
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -243,11 +266,14 @@ fun GrimorioScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                CircularProgressIndicator(color = LorePurpuraReal)
+                                CircularProgressIndicator(color = colores.primario)
                                 Text(
-                                    text = "Consultando tu Grimorio en la nube...",
+                                    text = loreTexto(
+                                        "Consultando tu Grimorio en la nube...",
+                                        "Loading your Grimoire from the cloud..."
+                                    ),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = LoreTintaNoche,
+                                    color = colores.textoPrincipal,
                                     fontWeight = FontWeight.Medium
                                 )
                             }
@@ -258,8 +284,8 @@ fun GrimorioScreen(
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-                            border = BorderStroke(1.5.dp, LoreBordePiedra)
+                            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                            border = BorderStroke(grosorBorde, colores.borde)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -271,33 +297,42 @@ fun GrimorioScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.MenuBook,
                                     contentDescription = null,
-                                    tint = LoreOroMedieval,
+                                    tint = colores.acentoOro,
                                     modifier = Modifier.size(48.dp)
                                 )
                                 Text(
-                                    text = "Tu Grimorio aún está vacío",
+                                    text = loreTexto(
+                                        "Tu Grimorio aún está vacío",
+                                        "Your Grimoire is still empty"
+                                    ),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = LoreTintaNoche
+                                    color = colores.textoPrincipal
                                 )
                                 Text(
-                                    text = "Crea tu primera crónica vinculando un libro real desde Open Library y registrando tu santuario de estudio con GPS.",
+                                    text = loreTexto(
+                                        "Crea tu primera crónica vinculando un libro real desde Open Library y registrando tu santuario de estudio con GPS.",
+                                        "Create your first chronicle by linking a real book from Open Library and logging your study sanctuary with GPS."
+                                    ),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = LoreAceroPizarra
+                                    color = colores.textoSecundario
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Button(
                                     onClick = onNuevaCronica,
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = LorePurpuraReal,
-                                        contentColor = Color.White
+                                        containerColor = colores.primario,
+                                        contentColor = colores.sobrePrimario
                                     ),
-                                    border = BorderStroke(1.5.dp, LoreOroMedieval)
+                                    border = BorderStroke(grosorBorde, colores.acentoOro)
                                 ) {
                                     Icon(Icons.Default.Add, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Crear primera crónica", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = loreTexto("Crear primera crónica", "Create first chronicle"),
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }
@@ -330,18 +365,23 @@ fun GrimorioScreen(
     cronicaAEliminar?.let { seleccionada ->
         AlertDialog(
             onDismissRequest = { cronicaAEliminar = null },
-            containerColor = LoreMarfil,
+            containerColor = colores.superficie,
+            titleContentColor = colores.textoPrincipal,
+            textContentColor = colores.textoSecundario,
             title = {
                 Text(
-                    text = "Eliminar crónica",
+                    text = loreTexto("Eliminar crónica", "Delete chronicle"),
                     fontWeight = FontWeight.ExtraBold,
-                    color = LoreTintaNoche
+                    color = colores.textoPrincipal
                 )
             },
             text = {
                 Text(
-                    text = "¿Seguro que deseas eliminar \"${seleccionada.titulo}\" de Cloud Firestore? Esta acción no se puede deshacer.",
-                    color = LoreTintaNoche
+                    text = loreTexto(
+                        "¿Seguro que deseas eliminar \"${seleccionada.titulo}\" de Cloud Firestore? Esta acción no se puede deshacer.",
+                        "Are you sure you want to delete \"${seleccionada.titulo}\" from Cloud Firestore? This action cannot be undone."
+                    ),
+                    color = colores.textoSecundario
                 )
             },
             confirmButton = {
@@ -351,19 +391,25 @@ fun GrimorioScreen(
                         cronicaAEliminar = null
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = StatusError,
-                        contentColor = Color.White
+                        containerColor = colores.error,
+                        contentColor = colores.fondo
                     )
                 ) {
-                    Text("Eliminar", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = loreTexto("Eliminar", "Delete"),
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 OutlinedButton(
                     onClick = { cronicaAEliminar = null },
-                    border = BorderStroke(1.dp, LoreBordePiedra)
+                    border = BorderStroke(grosorBorde, colores.borde)
                 ) {
-                    Text("Cancelar", color = LoreTintaNoche)
+                    Text(
+                        text = loreTexto("Cancelar", "Cancel"),
+                        color = colores.textoPrincipal
+                    )
                 }
             }
         )
@@ -376,20 +422,27 @@ private fun TarjetaCronicaGrimorio(
     onEditar: () -> Unit,
     onSolicitarEliminar: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+
     val formatoFecha = remember {
         SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.forLanguageTag("es-CL"))
     }
+    val textoReciente = loreTexto("Reciente", "Recent")
     val textoFecha = if (cronica.fechaActualizacion > 0L) {
         formatoFecha.format(Date(cronica.fechaActualizacion))
     } else {
-        "Reciente"
+        textoReciente
     }
+    val etiquetaGeneral = loreTexto("General", "General")
+    val autorDesconocido = loreTexto("Autor desconocido", "Unknown author")
+    val santuarioPorDefecto = loreTexto("Santuario de estudio registrado", "Study sanctuary logged")
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-        border = BorderStroke(1.5.dp, LoreBordePiedra),
+        colors = CardDefaults.cardColors(containerColor = colores.superficie),
+        border = BorderStroke(grosorBorde, colores.borde),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
@@ -405,20 +458,20 @@ private fun TarjetaCronicaGrimorio(
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = StudyPurpleSoft
+                    color = colores.primarioSuave
                 ) {
                     Text(
-                        text = cronica.asignatura.ifBlank { "General" },
+                        text = cronica.asignatura.ifBlank { etiquetaGeneral },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = LorePurpuraReal,
+                        color = colores.primario,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
                 Text(
                     text = textoFecha,
                     style = MaterialTheme.typography.labelSmall,
-                    color = LoreAceroPizarra
+                    color = colores.textoSecundario
                 )
             }
 
@@ -426,24 +479,24 @@ private fun TarjetaCronicaGrimorio(
                 text = cronica.titulo,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.ExtraBold,
-                color = LoreTintaNoche
+                color = colores.textoPrincipal
             )
 
             Text(
                 text = cronica.notas,
                 style = MaterialTheme.typography.bodyMedium,
-                color = LoreTintaNoche.copy(alpha = 0.85f),
+                color = colores.textoSecundario,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
 
-            // Libro vinculado desde la API externa
+            // Libro desde la API externa
             if (cronica.libroTitulo.isNotBlank()) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
-                    color = StudyAmberSoft,
-                    border = BorderStroke(1.dp, LoreOroMedieval)
+                    color = colores.acentoOroSuave,
+                    border = BorderStroke(1.dp, colores.acentoOro)
                 ) {
                     Row(
                         modifier = Modifier.padding(10.dp),
@@ -453,7 +506,7 @@ private fun TarjetaCronicaGrimorio(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = null,
-                            tint = LorePurpuraReal,
+                            tint = colores.primario,
                             modifier = Modifier.size(20.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -461,12 +514,12 @@ private fun TarjetaCronicaGrimorio(
                                 text = cronica.libroTitulo,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = LoreTintaNoche,
+                                color = colores.textoPrincipal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             val detalleAutor = buildString {
-                                append(cronica.libroAutor.ifBlank { "Autor desconocido" })
+                                append(cronica.libroAutor.ifBlank { autorDesconocido })
                                 if (cronica.libroAnio != null) {
                                     append(" • ${cronica.libroAnio}")
                                 }
@@ -474,14 +527,14 @@ private fun TarjetaCronicaGrimorio(
                             Text(
                                 text = detalleAutor,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = LoreAceroPizarra
+                                color = colores.textoSecundario
                             )
                         }
                     }
                 }
             }
 
-            // Coordenadas GPS vinculadas desde hardware
+            // Coordenadas GPS desde hardware
             if (cronica.latitud != null && cronica.longitud != null) {
                 val coordenadasTexto = String.format(
                     Locale.US,
@@ -492,8 +545,8 @@ private fun TarjetaCronicaGrimorio(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
-                    color = LorePurpuraReal.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, LorePurpuraReal.copy(alpha = 0.3f))
+                    color = colores.primarioSuave,
+                    border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.4f))
                 ) {
                     Row(
                         modifier = Modifier.padding(10.dp),
@@ -503,27 +556,27 @@ private fun TarjetaCronicaGrimorio(
                         Icon(
                             imageVector = Icons.Default.LocationOn,
                             contentDescription = null,
-                            tint = StatusSuccess,
+                            tint = colores.exito,
                             modifier = Modifier.size(20.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = cronica.nombreSantuario.ifBlank { "Santuario de estudio registrado" },
+                                text = cronica.nombreSantuario.ifBlank { santuarioPorDefecto },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = LoreTintaNoche
+                                color = colores.textoPrincipal
                             )
                             Text(
                                 text = coordenadasTexto,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = LoreAceroPizarra
+                                color = colores.textoSecundario
                             )
                         }
                     }
                 }
             }
 
-            HorizontalDivider(color = LoreBordePiedra)
+            HorizontalDivider(color = colores.borde)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -532,7 +585,7 @@ private fun TarjetaCronicaGrimorio(
             ) {
                 TextButton(
                     onClick = onSolicitarEliminar,
-                    colors = ButtonDefaults.textButtonColors(contentColor = StatusError)
+                    colors = ButtonDefaults.textButtonColors(contentColor = colores.error)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
@@ -540,7 +593,10 @@ private fun TarjetaCronicaGrimorio(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Eliminar", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = loreTexto("Eliminar", "Delete"),
+                        fontWeight = FontWeight.Bold
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -548,8 +604,8 @@ private fun TarjetaCronicaGrimorio(
                 OutlinedButton(
                     onClick = onEditar,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.2.dp, LorePurpuraReal),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = LorePurpuraReal)
+                    border = BorderStroke(grosorBorde, colores.primario),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colores.primario)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Edit,
@@ -557,7 +613,10 @@ private fun TarjetaCronicaGrimorio(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Editar", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = loreTexto("Editar", "Edit"),
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

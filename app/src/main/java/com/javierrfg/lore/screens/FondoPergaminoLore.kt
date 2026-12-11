@@ -23,10 +23,12 @@ import com.javierrfg.lore.ui.theme.*
 fun FondoPergaminoLore(
     content: @Composable BoxScope.() -> Unit
 ) {
+    val colores = LocalLoreColors.current
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(LorePergamino)
+            .background(colores.fondo)
     ) {
         Canvas(
             modifier = Modifier
@@ -37,14 +39,14 @@ fun FondoPergaminoLore(
             val margenInterno = 18.dp.toPx()
 
             drawRoundRect(
-                color = LoreBordePiedra,
+                color = colores.borde,
                 topLeft = Offset(margenExterno, margenExterno),
                 size = Size(size.width - margenExterno * 2, size.height - margenExterno * 2),
                 cornerRadius = CornerRadius(18.dp.toPx()),
-                style = Stroke(width = 1.5.dp.toPx())
+                style = Stroke(width = colores.bordeGrosorDp.dp.toPx())
             )
             drawRoundRect(
-                color = LoreOroMedieval.copy(alpha = 0.4f),
+                color = colores.acentoOro.copy(alpha = 0.4f),
                 topLeft = Offset(margenInterno, margenInterno),
                 size = Size(size.width - margenInterno * 2, size.height - margenInterno * 2),
                 cornerRadius = CornerRadius(14.dp.toPx()),
@@ -58,6 +60,8 @@ fun FondoPergaminoLore(
 
 @Composable
 fun DivisorMedieval() {
+    val colores = LocalLoreColors.current
+
     Row(
         modifier = Modifier.fillMaxWidth(0.68f),
         verticalAlignment = Alignment.CenterVertically,
@@ -66,7 +70,7 @@ fun DivisorMedieval() {
         HorizontalDivider(
             modifier = Modifier.weight(1f),
             thickness = 1.2.dp,
-            color = LoreOroMedieval.copy(alpha = 0.65f)
+            color = colores.acentoOro.copy(alpha = 0.65f)
         )
         Canvas(
             modifier = Modifier
@@ -80,26 +84,28 @@ fun DivisorMedieval() {
                 lineTo(0f, size.height / 2f)
                 close()
             }
-            drawPath(path = path, color = LoreOroMedieval)
+            drawPath(path = path, color = colores.acentoOro)
         }
         HorizontalDivider(
             modifier = Modifier.weight(1f),
             thickness = 1.2.dp,
-            color = LoreOroMedieval.copy(alpha = 0.65f)
+            color = colores.acentoOro.copy(alpha = 0.65f)
         )
     }
 }
 
 @Composable
 fun EtiquetaPilar(texto: String) {
+    val colores = LocalLoreColors.current
+
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = LoreMarfil,
-        border = BorderStroke(1.dp, LoreBordePiedra)
+        color = colores.superficie,
+        border = BorderStroke(colores.bordeGrosorDp.dp, colores.borde)
     ) {
         Text(
             text = texto,
-            color = LoreAceroPizarra,
+            color = colores.textoSecundario,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -108,12 +114,15 @@ fun EtiquetaPilar(texto: String) {
 }
 
 @Composable
-fun loreTextFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = LorePurpuraReal,
-    unfocusedBorderColor = LoreBordePiedra,
-    focusedLabelColor = LorePurpuraReal,
-    unfocusedLabelColor = LoreAceroPizarra,
-    focusedTextColor = LoreTintaNoche,
-    unfocusedTextColor = LoreTintaNoche,
-    cursorColor = LorePurpuraReal
-)
+fun loreTextFieldColors(): TextFieldColors {
+    val colores = LocalLoreColors.current
+    return OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = colores.primario,
+        unfocusedBorderColor = colores.borde,
+        focusedLabelColor = colores.primario,
+        unfocusedLabelColor = colores.textoSecundario,
+        focusedTextColor = colores.textoPrincipal,
+        unfocusedTextColor = colores.textoPrincipal,
+        cursorColor = colores.primario
+    )
+}

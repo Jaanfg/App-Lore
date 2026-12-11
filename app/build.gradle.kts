@@ -58,6 +58,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    // Persistencia reactiva de preferencias (Accesibilidad, Modo Nocturno e Idioma)
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
 
     // Room
     val roomVersion = "2.7.1"

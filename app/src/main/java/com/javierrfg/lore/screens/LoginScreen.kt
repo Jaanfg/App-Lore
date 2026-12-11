@@ -14,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +33,9 @@ fun LoginScreen(
     onIrARegistro: () -> Unit,
     onLimpiarError: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+
     var correo by remember { mutableStateOf("") }
     var contrasena by remember { mutableStateOf("") }
 
@@ -49,7 +51,7 @@ fun LoginScreen(
         ) {
             Image(
                 painter = painterResource(id = R.drawable.logo_lore),
-                contentDescription = "Logotipo Lore",
+                contentDescription = loreTexto("Logotipo Lore", "Lore Logo"),
                 modifier = Modifier
                     .fillMaxWidth(0.82f)
                     .height(92.dp),
@@ -59,10 +61,13 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Gestiona tus estudios como una aventura",
+                text = loreTexto(
+                    "Gestiona tus estudios como una aventura",
+                    "Turn your studies into an adventure"
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
-                color = LoreTintaNoche,
+                color = colores.textoPrincipal,
                 textAlign = TextAlign.Center
             )
 
@@ -75,8 +80,8 @@ fun LoginScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-                border = BorderStroke(1.5.dp, LoreBordePiedra),
+                colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                border = BorderStroke(grosorBorde, colores.borde),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(
@@ -86,10 +91,10 @@ fun LoginScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = "Iniciar Sesión",
+                        text = loreTexto("Iniciar Sesión", "Sign In"),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = LoreTintaNoche
+                        color = colores.textoPrincipal
                     )
 
                     OutlinedTextField(
@@ -98,9 +103,13 @@ fun LoginScreen(
                             correo = it
                             onLimpiarError()
                         },
-                        label = { Text("Correo electrónico") },
+                        label = { Text(loreTexto("Correo electrónico", "Email address")) },
                         leadingIcon = {
-                            Icon(Icons.Default.Email, contentDescription = null, tint = LorePurpuraReal)
+                            Icon(
+                                imageVector = Icons.Default.Email,
+                                contentDescription = null,
+                                tint = colores.primario
+                            )
                         },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -115,9 +124,13 @@ fun LoginScreen(
                             contrasena = it
                             onLimpiarError()
                         },
-                        label = { Text("Contraseña") },
+                        label = { Text(loreTexto("Contraseña", "Password")) },
                         leadingIcon = {
-                            Icon(Icons.Default.Lock, contentDescription = null, tint = LorePurpuraReal)
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = colores.primario
+                            )
                         },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
@@ -129,14 +142,14 @@ fun LoginScreen(
 
                     if (authState.mensajeError != null) {
                         Surface(
-                            color = StatusErrorSoft,
+                            color = colores.errorSuave,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, StatusError.copy(alpha = 0.35f)),
+                            border = BorderStroke(grosorBorde, colores.error),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = authState.mensajeError,
-                                color = StatusError,
+                                color = colores.error,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(12.dp)
@@ -149,23 +162,23 @@ fun LoginScreen(
                         enabled = !authState.cargando,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = LorePurpuraReal,
-                            contentColor = Color.White
+                            containerColor = colores.primario,
+                            contentColor = colores.sobrePrimario
                         ),
-                        border = BorderStroke(1.5.dp, LoreOroMedieval),
+                        border = BorderStroke(grosorBorde, colores.acentoOro),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
                     ) {
                         if (authState.cargando) {
                             CircularProgressIndicator(
-                                color = LoreOroMedieval,
+                                color = colores.acentoOro,
                                 strokeWidth = 2.5.dp,
                                 modifier = Modifier.size(22.dp)
                             )
                         } else {
                             Text(
-                                text = "Ingresar",
+                                text = loreTexto("Ingresar", "Sign In"),
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 0.5.sp
                             )
@@ -177,8 +190,11 @@ fun LoginScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "¿No tienes cuenta? Regístrate aquí",
-                            color = LorePurpuraReal,
+                            text = loreTexto(
+                                "¿No tienes cuenta? Regístrate aquí",
+                                "Don't have an account? Register here"
+                            ),
+                            color = colores.primario,
                             fontWeight = FontWeight.Bold
                         )
                     }

@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.javierrfg.lore.model.EventoTablero
+import com.javierrfg.lore.model.IdiomaLore
 import com.javierrfg.lore.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -33,6 +34,12 @@ fun DueloDadosDialog(
     evento: EventoTablero.MinijuegoDuelo,
     onResultado: (ganoJugador: Boolean) -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+    val preferencias = LocalLorePreferencias.current
+    val esInglesActual by rememberUpdatedState(preferencias.idioma == IdiomaLore.INGLES)
+    val reducirAnimacionesActual by rememberUpdatedState(preferencias.reducirAnimaciones)
+
     val scope = rememberCoroutineScope()
     val sacudida = remember { Animatable(0f) }
 
@@ -41,9 +48,7 @@ fun DueloDadosDialog(
     var dadoJugador by remember { mutableIntStateOf(0) }
     var dadoRival by remember { mutableIntStateOf(0) }
     var lanzando by remember { mutableStateOf(false) }
-    var mensajeRonda by remember {
-        mutableStateOf("Gana 2 rondas antes que el rival para llevarte el botín.")
-    }
+    var mensajeRonda by remember { mutableStateOf<String?>(null) }
 
     val dueloTerminado = victoriasJugador >= 2 || victoriasRival >= 2
     val ganoJugador = victoriasJugador >= 2
@@ -52,16 +57,21 @@ fun DueloDadosDialog(
         if (lanzando || dueloTerminado) return
         scope.launch {
             lanzando = true
-            mensajeRonda = "Lanzando dados..."
+            mensajeRonda = if (esInglesActual) "Rolling dice..." else "Lanzando dados..."
 
-            repeat(5) {
-                dadoJugador = Random.nextInt(1, 7)
-                dadoRival = Random.nextInt(1, 7)
-                sacudida.animateTo(8f, tween(45))
-                sacudida.animateTo(-8f, tween(45))
+            if (reducirAnimacionesActual) {
+                sacudida.snapTo(0f)
+                delay(120L)
+            } else {
+                repeat(5) {
+                    dadoJugador = Random.nextInt(1, 7)
+                    dadoRival = Random.nextInt(1, 7)
+                    sacudida.animateTo(8f, tween(45))
+                    sacudida.animateTo(-8f, tween(45))
+                }
+                sacudida.animateTo(0f, tween(40))
+                delay(80L)
             }
-            sacudida.animateTo(0f, tween(40))
-            delay(80L)
 
             val tiroJugador = Random.nextInt(1, 7)
             val tiroRival = Random.nextInt(1, 7)
@@ -71,14 +81,26 @@ fun DueloDadosDialog(
             when {
                 tiroJugador > tiroRival -> {
                     victoriasJugador++
-                    mensajeRonda = "Ganaste la ronda ($tiroJugador contra $tiroRival)."
+                    mensajeRonda = if (esInglesActual) {
+                        "You won the round ($tiroJugador vs. $tiroRival)."
+                    } else {
+                        "Ganaste la ronda ($tiroJugador contra $tiroRival)."
+                    }
                 }
                 tiroRival > tiroJugador -> {
                     victoriasRival++
-                    mensajeRonda = "${evento.nombreRival} ganó la ronda ($tiroRival contra $tiroJugador)."
+                    mensajeRonda = if (esInglesActual) {
+                        "${evento.nombreRival} won the round ($tiroRival vs. $tiroJugador)."
+                    } else {
+                        "${evento.nombreRival} ganó la ronda ($tiroRival contra $tiroJugador)."
+                    }
                 }
                 else -> {
-                    mensajeRonda = "Empate en $tiroJugador. Vuelve a lanzar sin perder turno."
+                    mensajeRonda = if (esInglesActual) {
+                        "Tied at $tiroJugador. Roll again without losing your turn."
+                    } else {
+                        "Empate en $tiroJugador. Vuelve a lanzar sin perder turno."
+                    }
                 }
             }
             lanzando = false
@@ -95,10 +117,10 @@ fun DueloDadosDialog(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = LoreMarfil),
+            colors = CardDefaults.cardColors(containerColor = colores.superficie),
             border = BorderStroke(
-                width = 2.dp,
-                color = if (evento.esDueloEspecial) LoreOroMedieval else StatusError
+                width = grosorBorde + 0.5.dp,
+                color = if (evento.esDueloEspecial) colores.acentoOro else colores.error
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
         ) {
@@ -111,18 +133,27 @@ fun DueloDadosDialog(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (evento.esDueloEspecial) StudyAmberSoft else StatusErrorSoft,
+                    color = if (evento.esDueloEspecial) colores.acentoOroSuave else colores.errorSuave,
                     border = BorderStroke(
                         1.dp,
-                        if (evento.esDueloEspecial) LoreOroMedieval else StatusError.copy(alpha = 0.5f)
+                        if (evento.esDueloEspecial) colores.acentoOro else colores.error
                     )
                 ) {
                     Text(
-                        text = if (evento.esDueloEspecial) "DUELO DE ARENA • +${evento.monedasEnJuego} MONEDAS Y +1 DADO"
-                        else "EMBOSCADA • ${evento.monedasEnJuego} MONEDAS EN JUEGO",
+                        text = if (evento.esDueloEspecial) {
+                            loreTexto(
+                                "DUELO DE ARENA • +${evento.monedasEnJuego} MONEDAS Y +1 DADO",
+                                "ARENA DUEL • +${evento.monedasEnJuego} COINS & +1 DIE"
+                            )
+                        } else {
+                            loreTexto(
+                                "EMBOSCADA • ${evento.monedasEnJuego} MONEDAS EN JUEGO",
+                                "AMBUSH • ${evento.monedasEnJuego} COINS AT STAKE"
+                            )
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (evento.esDueloEspecial) LoreTintaNoche else StatusError,
+                        color = if (evento.esDueloEspecial) colores.textoPrincipal else colores.error,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         textAlign = TextAlign.Center
                     )
@@ -132,7 +163,7 @@ fun DueloDadosDialog(
                     text = evento.titulo,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = LoreTintaNoche,
+                    color = colores.textoPrincipal,
                     textAlign = TextAlign.Center
                 )
 
@@ -142,10 +173,10 @@ fun DueloDadosDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     CajaDadoDuelo(
-                        etiqueta = "Tú",
+                        etiqueta = loreTexto("Tú", "You"),
                         valor = dadoJugador,
                         victorias = victoriasJugador,
-                        colorAcento = LorePurpuraReal,
+                        colorAcento = colores.primario,
                         desplazamientoX = sacudida.value,
                         modifier = Modifier.weight(1f)
                     )
@@ -153,7 +184,7 @@ fun DueloDadosDialog(
                         etiqueta = evento.nombreRival,
                         valor = dadoRival,
                         victorias = victoriasRival,
-                        colorAcento = StatusError,
+                        colorAcento = colores.error,
                         desplazamientoX = -sacudida.value,
                         modifier = Modifier.weight(1f)
                     )
@@ -163,23 +194,30 @@ fun DueloDadosDialog(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     color = when {
-                        dueloTerminado && ganoJugador -> StatusSuccess.copy(alpha = 0.14f)
-                        dueloTerminado && !ganoJugador -> StatusErrorSoft
-                        else -> StudyPurpleSoft
+                        dueloTerminado && ganoJugador -> colores.exitoSuave
+                        dueloTerminado && !ganoJugador -> colores.errorSuave
+                        else -> colores.primarioSuave
                     },
-                    border = BorderStroke(1.dp, LoreBordePiedra)
+                    border = BorderStroke(grosorBorde, colores.borde)
                 ) {
                     Text(
                         text = when {
-                            dueloTerminado && ganoJugador ->
-                                "¡Victoria! Superaste a ${evento.nombreRival} ($victoriasJugador - $victoriasRival)."
-                            dueloTerminado && !ganoJugador ->
-                                "${evento.nombreRival} ganó el duelo ($victoriasRival - $victoriasJugador)."
-                            else -> mensajeRonda
+                            dueloTerminado && ganoJugador -> loreTexto(
+                                "¡Victoria! Superaste a ${evento.nombreRival} ($victoriasJugador - $victoriasRival).",
+                                "Victory! You defeated ${evento.nombreRival} ($victoriasJugador - $victoriasRival)."
+                            )
+                            dueloTerminado && !ganoJugador -> loreTexto(
+                                "${evento.nombreRival} ganó el duelo ($victoriasRival - $victoriasJugador).",
+                                "${evento.nombreRival} won the duel ($victoriasRival - $victoriasJugador)."
+                            )
+                            else -> mensajeRonda ?: loreTexto(
+                                "Gana 2 rondas antes que el rival para llevarte el botín.",
+                                "Win 2 rounds before your rival to claim the loot."
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold,
-                        color = LoreTintaNoche,
+                        color = colores.textoPrincipal,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(12.dp)
                     )
@@ -191,10 +229,10 @@ fun DueloDadosDialog(
                         enabled = !lanzando,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = LorePurpuraReal,
-                            contentColor = Color.White
+                            containerColor = colores.primario,
+                            contentColor = colores.sobrePrimario
                         ),
-                        border = BorderStroke(1.5.dp, LoreOroMedieval),
+                        border = BorderStroke(grosorBorde, colores.acentoOro),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
@@ -202,7 +240,11 @@ fun DueloDadosDialog(
                         Icon(Icons.Default.Casino, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (lanzando) "Lanzando..." else "Lanzar Dado de Duelo",
+                            text = if (lanzando) {
+                                loreTexto("Lanzando...", "Rolling...")
+                            } else {
+                                loreTexto("Lanzar Dado de Duelo", "Roll Duel Die")
+                            },
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
@@ -211,8 +253,8 @@ fun DueloDadosDialog(
                         onClick = { onResultado(ganoJugador) },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (ganoJugador) LoreOroMedieval else LorePurpuraReal,
-                            contentColor = if (ganoJugador) LoreTintaNoche else Color.White
+                            containerColor = if (ganoJugador) colores.acentoOro else colores.primario,
+                            contentColor = if (ganoJugador) colores.sobreAcentoOro else colores.sobrePrimario
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -224,7 +266,11 @@ fun DueloDadosDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (ganoJugador) "Reclamar Recompensa" else "Continuar Campaña",
+                            text = if (ganoJugador) {
+                                loreTexto("Reclamar Recompensa", "Claim Reward")
+                            } else {
+                                loreTexto("Continuar Campaña", "Continue Campaign")
+                            },
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
@@ -243,11 +289,14 @@ private fun CajaDadoDuelo(
     desplazamientoX: Float,
     modifier: Modifier = Modifier
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        color = Color.White,
-        border = BorderStroke(1.5.dp, colorAcento.copy(alpha = 0.55f))
+        color = colores.fondo,
+        border = BorderStroke(grosorBorde, colorAcento.copy(alpha = 0.65f))
     ) {
         Column(
             modifier = Modifier
@@ -260,7 +309,7 @@ private fun CajaDadoDuelo(
                 text = etiqueta,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = LoreTintaNoche,
+                color = colores.textoPrincipal,
                 maxLines = 1,
                 textAlign = TextAlign.Center
             )
@@ -270,7 +319,7 @@ private fun CajaDadoDuelo(
                     .size(58.dp)
                     .offset(x = desplazamientoX.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(colorAcento.copy(alpha = 0.14f)),
+                    .background(colorAcento.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -289,7 +338,7 @@ private fun CajaDadoDuelo(
                         modifier = Modifier
                             .size(12.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (ganado) colorAcento else LoreBordePiedra)
+                            .background(if (ganado) colorAcento else colores.borde)
                     )
                 }
             }

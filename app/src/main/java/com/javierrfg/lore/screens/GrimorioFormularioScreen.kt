@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.javierrfg.lore.model.CronicaGrimorio
+import com.javierrfg.lore.model.IdiomaLore
 import com.javierrfg.lore.model.LibroReferencia
 import com.javierrfg.lore.ui.theme.*
 import com.javierrfg.lore.viewmodel.GrimorioUiState
@@ -66,6 +67,10 @@ fun GrimorioFormularioScreen(
     onLimpiarEstadoFormulario: () -> Unit,
     onVolver: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+    val esIngles = LocalLorePreferencias.current.idioma == IdiomaLore.INGLES
+
     val context = LocalContext.current
     val esEdicion = cronicaAEditar != null
 
@@ -100,12 +105,12 @@ fun GrimorioFormularioScreen(
         )
     }
 
-    // Errores de validacion local
+    // Errores de validacion
     var errorTitulo by remember { mutableStateOf<String?>(null) }
     var errorAsignatura by remember { mutableStateOf<String?>(null) }
     var errorNotas by remember { mutableStateOf<String?>(null) }
 
-    // Precarga coordenadas existentes cuando estamos editando
+    // Precarga coordenadas cuando estamos editando
     LaunchedEffect(cronicaAEditar?.id) {
         onPrecargarGps(cronicaAEditar?.latitud, cronicaAEditar?.longitud)
     }
@@ -122,7 +127,7 @@ fun GrimorioFormularioScreen(
         onDispose { onLimpiarEstadoFormulario() }
     }
 
-    // Lanzador oficial de permisos de ubicacion
+    // Permisos de ubicacion
     val lanzadorPermisoGps = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permisos ->
@@ -144,28 +149,32 @@ fun GrimorioFormularioScreen(
                 Column {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = LoreMarfil,
-                            titleContentColor = LoreTintaNoche
+                            containerColor = colores.superficie,
+                            titleContentColor = colores.textoPrincipal
                         ),
                         navigationIcon = {
                             IconButton(onClick = onVolver) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Volver",
-                                    tint = LorePurpuraReal
+                                    contentDescription = loreTexto("Volver", "Back"),
+                                    tint = colores.primario
                                 )
                             }
                         },
                         title = {
                             Text(
-                                text = if (esEdicion) "Editar Crónica" else "Nueva Crónica",
+                                text = if (esEdicion) {
+                                    loreTexto("Editar Crónica", "Edit Chronicle")
+                                } else {
+                                    loreTexto("Nueva Crónica", "New Chronicle")
+                                },
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = LoreTintaNoche
+                                color = colores.textoPrincipal
                             )
                         }
                     )
-                    HorizontalDivider(thickness = 1.5.dp, color = LoreBordePiedra)
+                    HorizontalDivider(thickness = grosorBorde, color = colores.borde)
                 }
             }
         ) { paddingValues ->
@@ -178,13 +187,12 @@ fun GrimorioFormularioScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
 
-                // BLOQUE 1: BUSQUEDA REAL EN API EXTERNA (Open Library)
-
+                // BUSQUEDA REAL EN API EXTERNA
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-                    border = BorderStroke(1.5.dp, LoreBordePiedra)
+                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                    border = BorderStroke(grosorBorde, colores.borde)
                 ) {
                     Column(
                         modifier = Modifier
@@ -199,20 +207,26 @@ fun GrimorioFormularioScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.MenuBook,
                                 contentDescription = null,
-                                tint = LorePurpuraReal
+                                tint = colores.primario
                             )
                             Text(
-                                text = "1. Bibliografía Real (Open Library)",
+                                text = loreTexto(
+                                    "1. Bibliografía Real (Open Library)",
+                                    "1. Real Bibliography (Open Library)"
+                                ),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = LoreTintaNoche
+                                color = colores.textoPrincipal
                             )
                         }
 
                         Text(
-                            text = "Busca un libro real sobre tu asignatura y vincúlalo a esta crónica.",
+                            text = loreTexto(
+                                "Busca un libro real sobre tu asignatura y vincúlalo a esta crónica.",
+                                "Search for a real book about your subject and link it to this chronicle."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
-                            color = LoreAceroPizarra
+                            color = colores.textoSecundario
                         )
 
                         Row(
@@ -223,7 +237,14 @@ fun GrimorioFormularioScreen(
                             OutlinedTextField(
                                 value = consultaLibro,
                                 onValueChange = { consultaLibro = it },
-                                label = { Text("Ej: Kotlin, Cálculo, Bases de datos") },
+                                label = {
+                                    Text(
+                                        loreTexto(
+                                            "Ej: Kotlin, Cálculo, Bases de datos",
+                                            "E.g.: Kotlin, Calculus, Databases"
+                                        )
+                                    )
+                                },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(
@@ -239,14 +260,14 @@ fun GrimorioFormularioScreen(
                                 enabled = !uiState.buscandoLibros,
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = LorePurpuraReal,
-                                    contentColor = Color.White
+                                    containerColor = colores.primario,
+                                    contentColor = colores.sobrePrimario
                                 ),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Search,
-                                    contentDescription = "Buscar libros"
+                                    contentDescription = loreTexto("Buscar libros", "Search books")
                                 )
                             }
                         }
@@ -256,8 +277,8 @@ fun GrimorioFormularioScreen(
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),
-                                color = StudyAmberSoft,
-                                border = BorderStroke(1.5.dp, LoreOroMedieval)
+                                color = colores.acentoOroSuave,
+                                border = BorderStroke(grosorBorde, colores.acentoOro)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
@@ -267,20 +288,20 @@ fun GrimorioFormularioScreen(
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
                                         contentDescription = null,
-                                        tint = StatusSuccess
+                                        tint = colores.exito
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Libro vinculado",
+                                            text = loreTexto("Libro vinculado", "Linked book"),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = LorePurpuraReal
+                                            color = colores.primario
                                         )
                                         Text(
                                             text = libro.titulo,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = LoreTintaNoche
+                                            color = colores.textoPrincipal
                                         )
                                         val infoLibro = buildString {
                                             append(libro.autor)
@@ -294,14 +315,14 @@ fun GrimorioFormularioScreen(
                                         Text(
                                             text = infoLibro,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = LoreAceroPizarra
+                                            color = colores.textoSecundario
                                         )
                                     }
                                     IconButton(onClick = { libroSeleccionado = null }) {
                                         Icon(
                                             imageVector = Icons.Default.Close,
-                                            contentDescription = "Quitar libro",
-                                            tint = LoreTintaNoche
+                                            contentDescription = loreTexto("Quitar libro", "Remove book"),
+                                            tint = colores.textoPrincipal
                                         )
                                     }
                                 }
@@ -321,12 +342,15 @@ fun GrimorioFormularioScreen(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(22.dp),
                                         strokeWidth = 2.5.dp,
-                                        color = LorePurpuraReal
+                                        color = colores.primario
                                     )
                                     Text(
-                                        text = "Consultando catálogo de Open Library...",
+                                        text = loreTexto(
+                                            "Consultando catálogo de Open Library...",
+                                            "Searching Open Library catalog..."
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = LoreTintaNoche
+                                        color = colores.textoPrincipal
                                     )
                                 }
                             }
@@ -335,8 +359,8 @@ fun GrimorioFormularioScreen(
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp),
-                                    color = StatusErrorSoft,
-                                    border = BorderStroke(1.dp, StatusError.copy(alpha = 0.4f))
+                                    color = colores.errorSuave,
+                                    border = BorderStroke(grosorBorde, colores.error)
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(12.dp),
@@ -345,15 +369,15 @@ fun GrimorioFormularioScreen(
                                         Text(
                                             text = uiState.errorApi,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = StatusError,
+                                            color = colores.error,
                                             fontWeight = FontWeight.Medium
                                         )
                                         if (uiState.ultimaConsultaApi.isNotBlank()) {
                                             OutlinedButton(
                                                 onClick = onReintentarBusqueda,
-                                                border = BorderStroke(1.dp, StatusError),
+                                                border = BorderStroke(grosorBorde, colores.error),
                                                 colors = ButtonDefaults.outlinedButtonColors(
-                                                    contentColor = StatusError
+                                                    contentColor = colores.error
                                                 )
                                             ) {
                                                 Icon(
@@ -362,7 +386,10 @@ fun GrimorioFormularioScreen(
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Reintentar", fontWeight = FontWeight.Bold)
+                                                Text(
+                                                    text = loreTexto("Reintentar", "Retry"),
+                                                    fontWeight = FontWeight.Bold
+                                                )
                                             }
                                         }
                                     }
@@ -373,13 +400,16 @@ fun GrimorioFormularioScreen(
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp),
-                                    color = LorePurpuraReal.copy(alpha = 0.06f),
-                                    border = BorderStroke(1.dp, LoreBordePiedra)
+                                    color = colores.primarioSuave,
+                                    border = BorderStroke(1.dp, colores.borde)
                                 ) {
                                     Text(
-                                        text = "No se encontraron libros para \"${uiState.ultimaConsultaApi}\". Prueba con otra palabra clave.",
+                                        text = loreTexto(
+                                            "No se encontraron libros para \"${uiState.ultimaConsultaApi}\". Prueba con otra palabra clave.",
+                                            "No books found for \"${uiState.ultimaConsultaApi}\". Try another keyword."
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = LoreAceroPizarra,
+                                        color = colores.textoSecundario,
                                         modifier = Modifier.padding(12.dp)
                                     )
                                 }
@@ -387,10 +417,13 @@ fun GrimorioFormularioScreen(
 
                             uiState.resultadosLibros.isNotEmpty() -> {
                                 Text(
-                                    text = "Toca un resultado para vincularlo (${uiState.resultadosLibros.size} encontrados):",
+                                    text = loreTexto(
+                                        "Toca un resultado para vincularlo (${uiState.resultadosLibros.size} encontrados):",
+                                        "Tap a result to link it (${uiState.resultadosLibros.size} found):"
+                                    ),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = LorePurpuraReal
+                                    color = colores.primario
                                 )
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     uiState.resultadosLibros.take(6).forEach { libro ->
@@ -403,15 +436,19 @@ fun GrimorioFormularioScreen(
                                                 .clickable {
                                                     libroSeleccionado = libro
                                                     if (titulo.isBlank()) {
-                                                        titulo = "Apuntes: ${libro.titulo}"
+                                                        titulo = if (esIngles) {
+                                                            "Notes: ${libro.titulo}"
+                                                        } else {
+                                                            "Apuntes: ${libro.titulo}"
+                                                        }
                                                         errorTitulo = null
                                                     }
                                                 },
                                             shape = RoundedCornerShape(10.dp),
-                                            color = if (seleccionado) StudyAmberSoft else Color.White,
+                                            color = if (seleccionado) colores.acentoOroSuave else colores.fondo,
                                             border = BorderStroke(
-                                                width = if (seleccionado) 1.5.dp else 1.dp,
-                                                color = if (seleccionado) LoreOroMedieval else LoreBordePiedra
+                                                width = if (seleccionado) grosorBorde else 1.dp,
+                                                color = if (seleccionado) colores.acentoOro else colores.borde
                                             )
                                         ) {
                                             Column(
@@ -422,7 +459,7 @@ fun GrimorioFormularioScreen(
                                                     text = libro.titulo,
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = LoreTintaNoche,
+                                                    color = colores.textoPrincipal,
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -435,7 +472,7 @@ fun GrimorioFormularioScreen(
                                                 Text(
                                                     text = subtitulo,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = LoreAceroPizarra
+                                                    color = colores.textoSecundario
                                                 )
                                             }
                                         }
@@ -446,13 +483,12 @@ fun GrimorioFormularioScreen(
                     }
                 }
 
-                // BLOQUE 2: HARDWARE GPS (Ubicacion del Santuario)
-
+                // HARDWARE GPS (Ubicacion del Santuario)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-                    border = BorderStroke(1.5.dp, LoreBordePiedra)
+                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                    border = BorderStroke(grosorBorde, colores.borde)
                 ) {
                     Column(
                         modifier = Modifier
@@ -467,20 +503,30 @@ fun GrimorioFormularioScreen(
                             Icon(
                                 imageVector = Icons.Default.LocationOn,
                                 contentDescription = null,
-                                tint = LorePurpuraReal
+                                tint = colores.primario
                             )
                             Text(
-                                text = "2. Santuario de Estudio (GPS)",
+                                text = loreTexto(
+                                    "2. Santuario de Estudio (GPS)",
+                                    "2. Study Sanctuary (GPS)"
+                                ),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = LoreTintaNoche
+                                color = colores.textoPrincipal
                             )
                         }
 
                         OutlinedTextField(
                             value = nombreSantuario,
                             onValueChange = { nombreSantuario = it },
-                            label = { Text("Nombre del lugar (Ej: Biblioteca, Escritorio)") },
+                            label = {
+                                Text(
+                                    loreTexto(
+                                        "Nombre del lugar (Ej: Biblioteca, Escritorio)",
+                                        "Place name (E.g.: Library, Desk)"
+                                    )
+                                )
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             colors = loreTextFieldColors(),
@@ -499,28 +545,34 @@ fun GrimorioFormularioScreen(
                             enabled = !uiState.capturandoGps,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = LorePurpuraReal,
-                                contentColor = Color.White
+                                containerColor = colores.primario,
+                                contentColor = colores.sobrePrimario
                             ),
-                            border = BorderStroke(1.2.dp, LoreOroMedieval),
+                            border = BorderStroke(grosorBorde, colores.acentoOro),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             if (uiState.capturandoGps) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = LoreOroMedieval
+                                    color = colores.acentoOro
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Obteniendo coordenadas GPS...", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = loreTexto(
+                                        "Obteniendo coordenadas GPS...",
+                                        "Getting GPS coordinates..."
+                                    ),
+                                    fontWeight = FontWeight.Bold
+                                )
                             } else {
                                 Icon(Icons.Default.MyLocation, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (uiState.latitudCapturada != null) {
-                                        "Actualizar ubicación GPS"
+                                        loreTexto("Actualizar ubicación GPS", "Update GPS location")
                                     } else {
-                                        "Capturar ubicación GPS actual"
+                                        loreTexto("Capturar ubicación GPS actual", "Capture current GPS location")
                                     },
                                     fontWeight = FontWeight.Bold
                                 )
@@ -531,15 +583,15 @@ fun GrimorioFormularioScreen(
                         if (uiState.latitudCapturada != null && uiState.longitudCapturada != null) {
                             val textoCoord = String.format(
                                 Locale.US,
-                                "Latitud: %.5f  |  Longitud: %.5f",
+                                if (esIngles) "Latitude: %.5f  |  Longitude: %.5f" else "Latitud: %.5f  |  Longitud: %.5f",
                                 uiState.latitudCapturada,
                                 uiState.longitudCapturada
                             )
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
-                                color = StatusSuccess.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, StatusSuccess.copy(alpha = 0.45f))
+                                color = colores.exitoSuave,
+                                border = BorderStroke(grosorBorde, colores.exito)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
@@ -549,19 +601,22 @@ fun GrimorioFormularioScreen(
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
                                         contentDescription = null,
-                                        tint = StatusSuccess
+                                        tint = colores.exito
                                     )
                                     Column {
                                         Text(
-                                            text = "Coordenadas GPS vinculadas",
+                                            text = loreTexto(
+                                                "Coordenadas GPS vinculadas",
+                                                "GPS coordinates linked"
+                                            ),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = LoreTintaNoche
+                                            color = colores.textoPrincipal
                                         )
                                         Text(
                                             text = textoCoord,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = LoreTintaNoche
+                                            color = colores.textoPrincipal
                                         )
                                     }
                                 }
@@ -573,8 +628,8 @@ fun GrimorioFormularioScreen(
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
-                                color = StatusErrorSoft,
-                                border = BorderStroke(1.dp, StatusError.copy(alpha = 0.4f))
+                                color = colores.errorSuave,
+                                border = BorderStroke(grosorBorde, colores.error)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(12.dp),
@@ -587,13 +642,13 @@ fun GrimorioFormularioScreen(
                                         Icon(
                                             imageVector = Icons.Default.LocationOff,
                                             contentDescription = null,
-                                            tint = StatusError,
+                                            tint = colores.error,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
                                             text = uiState.errorGps,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = StatusError,
+                                            color = colores.error,
                                             fontWeight = FontWeight.Medium
                                         )
                                     }
@@ -609,9 +664,9 @@ fun GrimorioFormularioScreen(
                                                     // Evita cierre inesperado si el dispositivo bloquea ajustes
                                                 }
                                             },
-                                            border = BorderStroke(1.dp, StatusError),
+                                            border = BorderStroke(grosorBorde, colores.error),
                                             colors = ButtonDefaults.outlinedButtonColors(
-                                                contentColor = StatusError
+                                                contentColor = colores.error
                                             )
                                         ) {
                                             Icon(
@@ -620,7 +675,13 @@ fun GrimorioFormularioScreen(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Abrir ajustes de ubicación", fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = loreTexto(
+                                                    "Abrir ajustes de ubicación",
+                                                    "Open location settings"
+                                                ),
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
                                     }
                                 }
@@ -629,13 +690,12 @@ fun GrimorioFormularioScreen(
                     }
                 }
 
-                // BLOQUE 3: DATOS DE LA CRONICA (Guardado en Cloud Firestore)
-
+                // DATOS DE LA CRONICA (Guardado en Cloud Firestore)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-                    border = BorderStroke(1.5.dp, LoreBordePiedra)
+                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                    border = BorderStroke(grosorBorde, colores.borde)
                 ) {
                     Column(
                         modifier = Modifier
@@ -644,10 +704,10 @@ fun GrimorioFormularioScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "3. Datos de la Crónica",
+                            text = loreTexto("3. Datos de la Crónica", "3. Chronicle Details"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
-                            color = LoreTintaNoche
+                            color = colores.textoPrincipal
                         )
 
                         OutlinedTextField(
@@ -656,7 +716,7 @@ fun GrimorioFormularioScreen(
                                 titulo = it
                                 errorTitulo = null
                             },
-                            label = { Text("Título de la crónica *") },
+                            label = { Text(loreTexto("Título de la crónica *", "Chronicle title *")) },
                             isError = errorTitulo != null,
                             supportingText = errorTitulo?.let { msg -> { Text(msg) } },
                             singleLine = true,
@@ -671,7 +731,7 @@ fun GrimorioFormularioScreen(
                                 asignatura = it
                                 errorAsignatura = null
                             },
-                            label = { Text("Asignatura *") },
+                            label = { Text(loreTexto("Asignatura *", "Subject *")) },
                             isError = errorAsignatura != null,
                             supportingText = errorAsignatura?.let { msg -> { Text(msg) } },
                             singleLine = true,
@@ -686,7 +746,7 @@ fun GrimorioFormularioScreen(
                                 notas = it
                                 errorNotas = null
                             },
-                            label = { Text("Resumen o apuntes clave *") },
+                            label = { Text(loreTexto("Resumen o apuntes clave *", "Summary or key notes *")) },
                             isError = errorNotas != null,
                             supportingText = errorNotas?.let { msg -> { Text(msg) } },
                             minLines = 3,
@@ -700,8 +760,8 @@ fun GrimorioFormularioScreen(
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
-                                color = StatusErrorSoft,
-                                border = BorderStroke(1.dp, StatusError.copy(alpha = 0.4f))
+                                color = colores.errorSuave,
+                                border = BorderStroke(grosorBorde, colores.error)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
@@ -711,12 +771,12 @@ fun GrimorioFormularioScreen(
                                     Icon(
                                         imageVector = Icons.Default.Warning,
                                         contentDescription = null,
-                                        tint = StatusError
+                                        tint = colores.error
                                     )
                                     Text(
                                         text = uiState.errorGuardado,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = StatusError,
+                                        color = colores.error,
                                         fontWeight = FontWeight.Medium
                                     )
                                 }
@@ -730,17 +790,25 @@ fun GrimorioFormularioScreen(
                                 val notasLimpias = notas.trim()
 
                                 errorTitulo = when {
-                                    tituloLimpio.isBlank() -> "El título es obligatorio."
-                                    tituloLimpio.length < 3 -> "Ingresa al menos 3 caracteres."
+                                    tituloLimpio.isBlank() -> if (esIngles) {
+                                        "Title is required."
+                                    } else {
+                                        "El título es obligatorio."
+                                    }
+                                    tituloLimpio.length < 3 -> if (esIngles) {
+                                        "Enter at least 3 characters."
+                                    } else {
+                                        "Ingresa al menos 3 caracteres."
+                                    }
                                     else -> null
                                 }
                                 errorAsignatura = if (asignaturaLimpia.isBlank()) {
-                                    "Indica la asignatura."
+                                    if (esIngles) "Enter the subject." else "Indica la asignatura."
                                 } else {
                                     null
                                 }
                                 errorNotas = if (notasLimpias.isBlank()) {
-                                    "Agrega tus apuntes o resumen."
+                                    if (esIngles) "Add your notes or summary." else "Agrega tus apuntes o resumen."
                                 } else {
                                     null
                                 }
@@ -762,10 +830,10 @@ fun GrimorioFormularioScreen(
                             enabled = !uiState.guardando,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = LorePurpuraReal,
-                                contentColor = Color.White
+                                containerColor = colores.primario,
+                                contentColor = colores.sobrePrimario
                             ),
-                            border = BorderStroke(1.5.dp, LoreOroMedieval),
+                            border = BorderStroke(grosorBorde, colores.acentoOro),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp)
@@ -774,18 +842,27 @@ fun GrimorioFormularioScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
                                     strokeWidth = 2.5.dp,
-                                    color = LoreOroMedieval
+                                    color = colores.acentoOro
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Text("Guardando en la nube...", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = loreTexto("Guardando en la nube...", "Saving to the cloud..."),
+                                    fontWeight = FontWeight.Bold
+                                )
                             } else {
                                 Icon(Icons.Default.Save, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (esEdicion) {
-                                        "Actualizar Crónica en Firestore"
+                                        loreTexto(
+                                            "Actualizar Crónica en Firestore",
+                                            "Update Chronicle in Firestore"
+                                        )
                                     } else {
-                                        "Guardar Crónica en Firestore"
+                                        loreTexto(
+                                            "Guardar Crónica en Firestore",
+                                            "Save Chronicle in Firestore"
+                                        )
                                     },
                                     fontWeight = FontWeight.ExtraBold
                                 )

@@ -1,6 +1,8 @@
 package com.javierrfg.lore.navigation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -47,6 +49,7 @@ import com.javierrfg.lore.viewmodel.AppViewModel
 import com.javierrfg.lore.viewmodel.AuthViewModel
 import com.javierrfg.lore.viewmodel.GrimorioViewModel
 import com.javierrfg.lore.viewmodel.LogroTrofeo
+import com.javierrfg.lore.viewmodel.PreferenciasViewModel
 import com.javierrfg.lore.viewmodel.RangoTrofeo
 import com.javierrfg.lore.viewmodel.TableroViewModel
 import kotlinx.coroutines.delay
@@ -56,13 +59,16 @@ fun AppNavigation(
     appViewModel: AppViewModel,
     authViewModel: AuthViewModel,
     grimorioViewModel: GrimorioViewModel,
-    tableroViewModel: TableroViewModel
+    tableroViewModel: TableroViewModel,
+    preferenciasViewModel: PreferenciasViewModel
 ) {
     val navController = rememberNavController()
     val uiState by appViewModel.uiState.collectAsState()
     val authState by authViewModel.authState.collectAsState()
     val grimorioState by grimorioViewModel.uiState.collectAsState()
     val tableroState by tableroViewModel.uiState.collectAsState()
+    val preferencias by preferenciasViewModel.preferencias.collectAsState()
+    val reducirAnimaciones = preferencias.reducirAnimaciones
 
     val destinoInicial = if (authState.estaAutenticado) Rutas.INICIO else Rutas.LOGIN
 
@@ -72,12 +78,10 @@ fun AppNavigation(
         tableroViewModel.establecerUsuario(authState.uid)
     }
 
-    // Sincroniza el nivel academico hacia los Jefes de la Ciudadela
     LaunchedEffect(uiState.nivelActual) {
         tableroViewModel.actualizarNivelJugador(uiState.nivelActual)
     }
 
-    // Sincroniza hazañas del Tablero hacia la vitrina de trofeos
     LaunchedEffect(
         tableroState.cargando,
         tableroState.estado.uidUsuario,
@@ -413,6 +417,13 @@ fun AppNavigation(
                 PerfilScreen(
                     uiState = uiState,
                     correoUsuario = authState.correoUsuario,
+                    preferencias = preferencias,
+                    onCambiarModoNocturno = { preferenciasViewModel.cambiarModoNocturno(it) },
+                    onCambiarAltoContraste = { preferenciasViewModel.cambiarAltoContraste(it) },
+                    onCambiarReducirAnimaciones = { preferenciasViewModel.cambiarReducirAnimaciones(it) },
+                    onCambiarEscalaTexto = { preferenciasViewModel.cambiarEscalaTexto(it) },
+                    onCambiarIdioma = { preferenciasViewModel.cambiarIdioma(it) },
+                    onRestablecerPreferencias = { preferenciasViewModel.restablecerTodo() },
                     onAbrirCofre = { appViewModel.abrirCofre() },
                     onComprarEscudo = { appViewModel.comprarEscudoRacha() },
                     onComprarTitulo = { appViewModel.comprarTituloMaestro() },
@@ -439,8 +450,8 @@ fun AppNavigation(
         ) {
             AnimatedVisibility(
                 visible = authState.estaAutenticado && uiState.notificacionNivel != null,
-                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+                enter = if (reducirAnimaciones) EnterTransition.None else slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                exit = if (reducirAnimaciones) ExitTransition.None else slideOutVertically(targetOffsetY = { -it }) + fadeOut()
             ) {
                 uiState.notificacionNivel?.let { nivelAlcanzado ->
                     NotificacionNivelBanner(
@@ -452,8 +463,8 @@ fun AppNavigation(
 
             AnimatedVisibility(
                 visible = authState.estaAutenticado && uiState.notificacionLogro != null,
-                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+                enter = if (reducirAnimaciones) EnterTransition.None else slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                exit = if (reducirAnimaciones) ExitTransition.None else slideOutVertically(targetOffsetY = { -it }) + fadeOut()
             ) {
                 uiState.notificacionLogro?.let { logro ->
                     NotificacionTrofeoBanner(
@@ -470,6 +481,7 @@ fun AppNavigation(
 
         if (uiState.animacionLlaveActiva) {
             DialogoAnimacionLlave(
+                reducirAnimaciones = reducirAnimaciones,
                 onCerrar = { appViewModel.cerrarAnimacionLlave() }
             )
         }
@@ -477,6 +489,7 @@ fun AppNavigation(
         if (uiState.resultadoCofreAnimado != null) {
             DialogoAnimacionCofre(
                 mensajeRecompensa = uiState.resultadoCofreAnimado ?: "",
+                reducirAnimaciones = reducirAnimaciones,
                 onCerrar = { appViewModel.cerrarAnimacionCofre() }
             )
         }
@@ -511,7 +524,7 @@ private fun NotificacionNivelBanner(
             ) {
                 Icon(
                     imageVector = Icons.Default.Stars,
-                    contentDescription = "Nivel alcanzado",
+                    contentDescription = loreTexto("Nivel alcanzado", "Level reached"),
                     tint = LoreOroMedieval,
                     modifier = Modifier.size(28.dp)
                 )
@@ -519,19 +532,22 @@ private fun NotificacionNivelBanner(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "ASCENSO DE NIVEL",
+                    text = loreTexto("ASCENSO DE NIVEL", "LEVEL UP"),
                     style = MaterialTheme.typography.labelSmall,
                     color = StudyAmberSoft,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "Has alcanzado el Nivel $nivel",
+                    text = loreTexto("Has alcanzado el Nivel $nivel", "You reached Level $nivel"),
                     style = MaterialTheme.typography.titleSmall,
                     color = Color.White,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Tu poder también sube frente a los Jefes de la Ciudadela",
+                    text = loreTexto(
+                        "Tu poder también sube frente a los Jefes de la Ciudadela",
+                        "Your strength against Citadel Bosses also grows"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.85f)
                 )
@@ -540,7 +556,7 @@ private fun NotificacionNivelBanner(
             IconButton(onClick = onCerrar) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Cerrar notificación",
+                    contentDescription = loreTexto("Cerrar notificación", "Close notification"),
                     tint = Color.White.copy(alpha = 0.8f)
                 )
             }
@@ -585,7 +601,7 @@ private fun NotificacionTrofeoBanner(
             ) {
                 Icon(
                     imageVector = Icons.Default.EmojiEvents,
-                    contentDescription = "Trofeo desbloqueado",
+                    contentDescription = loreTexto("Trofeo desbloqueado", "Trophy unlocked"),
                     tint = colorTrofeo,
                     modifier = Modifier.size(28.dp)
                 )
@@ -593,7 +609,10 @@ private fun NotificacionTrofeoBanner(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "LOGRO CUMPLIDO • TROFEO DE ${logro.rango.etiqueta.uppercase()}",
+                    text = loreTexto(
+                        "LOGRO CUMPLIDO • TROFEO DE ${logro.rango.etiqueta.uppercase()}",
+                        "ACHIEVEMENT UNLOCKED • ${logro.rango.etiqueta.uppercase()} TROPHY"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = colorTrofeo,
                     fontWeight = FontWeight.ExtraBold
@@ -605,7 +624,10 @@ private fun NotificacionTrofeoBanner(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Toca para ver tu vitrina de trofeos",
+                    text = loreTexto(
+                        "Toca para ver tu vitrina de trofeos",
+                        "Tap to open your trophy showcase"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.75f)
                 )
@@ -614,7 +636,7 @@ private fun NotificacionTrofeoBanner(
             IconButton(onClick = onCerrar) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Cerrar notificación",
+                    contentDescription = loreTexto("Cerrar notificación", "Close notification"),
                     tint = Color.White.copy(alpha = 0.8f)
                 )
             }
@@ -624,34 +646,40 @@ private fun NotificacionTrofeoBanner(
 
 @Composable
 private fun DialogoAnimacionLlave(
+    reducirAnimaciones: Boolean,
     onCerrar: () -> Unit
 ) {
-    val escala = remember { Animatable(0.3f) }
-    val rotacion = remember { Animatable(-25f) }
+    val colores = LocalLoreColors.current
+    val escala = remember { Animatable(if (reducirAnimaciones) 1f else 0.3f) }
+    val rotacion = remember { Animatable(if (reducirAnimaciones) 0f else -25f) }
 
-    LaunchedEffect(Unit) {
-        escala.animateTo(
-            targetValue = 1.15f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow
+    LaunchedEffect(reducirAnimaciones) {
+        if (!reducirAnimaciones) {
+            escala.animateTo(
+                targetValue = 1.15f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessLow
+                )
             )
-        )
-        escala.animateTo(1f, animationSpec = tween(200))
+            escala.animateTo(1f, animationSpec = tween(200))
+        }
     }
 
-    LaunchedEffect(Unit) {
-        rotacion.animateTo(22f, animationSpec = tween(260))
-        rotacion.animateTo(-16f, animationSpec = tween(220))
-        rotacion.animateTo(10f, animationSpec = tween(180))
-        rotacion.animateTo(0f, animationSpec = tween(160))
+    LaunchedEffect(reducirAnimaciones) {
+        if (!reducirAnimaciones) {
+            rotacion.animateTo(22f, animationSpec = tween(260))
+            rotacion.animateTo(-16f, animationSpec = tween(220))
+            rotacion.animateTo(10f, animationSpec = tween(180))
+            rotacion.animateTo(0f, animationSpec = tween(160))
+        }
     }
 
     Dialog(onDismissRequest = onCerrar) {
         Card(
             shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-            border = BorderStroke(2.dp, LoreOroMedieval),
+            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+            border = BorderStroke(2.dp, colores.acentoOro),
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
         ) {
             Column(
@@ -666,13 +694,13 @@ private fun DialogoAnimacionLlave(
                         .size(92.dp)
                         .scale(escala.value)
                         .clip(CircleShape)
-                        .background(StudyAmberSoft),
+                        .background(colores.acentoOroSuave),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Key,
-                        contentDescription = "Llave obtenida",
-                        tint = LoreOroMedieval,
+                        contentDescription = loreTexto("Llave obtenida", "Key obtained"),
+                        tint = colores.acentoOro,
                         modifier = Modifier
                             .size(54.dp)
                             .rotate(rotacion.value)
@@ -680,17 +708,20 @@ private fun DialogoAnimacionLlave(
                 }
 
                 Text(
-                    text = "Botín de Misión Obtenido",
+                    text = loreTexto("Botín de Misión Obtenido", "Quest Loot Earned"),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = LoreTintaNoche,
+                    color = colores.textoPrincipal,
                     textAlign = TextAlign.Center
                 )
 
                 Text(
-                    text = "Derrotaste al jefe y sumaste +1 Llave para el Santuario del Héroe, además de Dados y monedas para avanzar en tu Tablero Medieval.",
+                    text = loreTexto(
+                        "Derrotaste al jefe y sumaste +1 Llave para el Santuario del Héroe, además de Dados y monedas para avanzar en tu Tablero Medieval.",
+                        "You defeated the boss and earned +1 Key for the Hero's Sanctuary, plus Dice and coins for your Medieval Board."
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = LoreAceroPizarra,
+                    color = colores.textoSecundario,
                     textAlign = TextAlign.Center
                 )
 
@@ -700,12 +731,15 @@ private fun DialogoAnimacionLlave(
                     onClick = onCerrar,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = LorePurpuraReal,
-                        contentColor = Color.White
+                        containerColor = colores.primario,
+                        contentColor = colores.sobrePrimario
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Guardar en Inventario", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = loreTexto("Guardar en Inventario", "Store in Inventory"),
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -715,13 +749,15 @@ private fun DialogoAnimacionLlave(
 @Composable
 private fun DialogoAnimacionCofre(
     mensajeRecompensa: String,
+    reducirAnimaciones: Boolean,
     onCerrar: () -> Unit
 ) {
-    var cofreAbierto by remember { mutableStateOf(false) }
+    val colores = LocalLoreColors.current
+    var cofreAbierto by remember { mutableStateOf(reducirAnimaciones) }
     val sacudidaX = remember { Animatable(0f) }
 
     val escalaCofre by animateFloatAsState(
-        targetValue = if (cofreAbierto) 1.15f else 1f,
+        targetValue = if (cofreAbierto && !reducirAnimaciones) 1.15f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -729,22 +765,24 @@ private fun DialogoAnimacionCofre(
         label = "escalaCofre"
     )
 
-    LaunchedEffect(Unit) {
-        repeat(4) {
-            sacudidaX.animateTo(12f, animationSpec = tween(75))
-            sacudidaX.animateTo(-12f, animationSpec = tween(75))
+    LaunchedEffect(reducirAnimaciones) {
+        if (!reducirAnimaciones) {
+            repeat(4) {
+                sacudidaX.animateTo(12f, animationSpec = tween(75))
+                sacudidaX.animateTo(-12f, animationSpec = tween(75))
+            }
+            sacudidaX.animateTo(0f, animationSpec = tween(60))
+            cofreAbierto = true
         }
-        sacudidaX.animateTo(0f, animationSpec = tween(60))
-        cofreAbierto = true
     }
 
     Dialog(onDismissRequest = { if (cofreAbierto) onCerrar() }) {
         Card(
             shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = LoreMarfil),
+            colors = CardDefaults.cardColors(containerColor = colores.superficie),
             border = BorderStroke(
                 width = 2.dp,
-                color = if (cofreAbierto) LoreOroMedieval else LorePurpuraReal
+                color = if (cofreAbierto) colores.acentoOro else colores.primario
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
         ) {
@@ -761,20 +799,20 @@ private fun DialogoAnimacionCofre(
                         .offset(x = sacudidaX.value.dp)
                         .scale(escalaCofre)
                         .clip(CircleShape)
-                        .background(if (cofreAbierto) StudyAmberSoft else StudyPurpleSoft),
+                        .background(if (cofreAbierto) colores.acentoOroSuave else colores.primarioSuave),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (cofreAbierto) Icons.Default.LockOpen else Icons.Default.CardGiftcard,
-                        contentDescription = "Cofre del Gremio",
-                        tint = if (cofreAbierto) LoreOroMedieval else LorePurpuraReal,
+                        contentDescription = loreTexto("Cofre del Gremio", "Guild Chest"),
+                        tint = if (cofreAbierto) colores.acentoOro else colores.primario,
                         modifier = Modifier.size(54.dp)
                     )
                     if (cofreAbierto) {
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
                             contentDescription = null,
-                            tint = LorePurpuraReal,
+                            tint = colores.primario,
                             modifier = Modifier
                                 .size(24.dp)
                                 .align(Alignment.TopEnd)
@@ -784,17 +822,28 @@ private fun DialogoAnimacionCofre(
                 }
 
                 Text(
-                    text = if (cofreAbierto) "Cofre Desbloqueado" else "Abriendo Cofre...",
+                    text = if (cofreAbierto) {
+                        loreTexto("Cofre Desbloqueado", "Chest Unlocked")
+                    } else {
+                        loreTexto("Abriendo Cofre...", "Opening Chest...")
+                    },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = LoreTintaNoche,
+                    color = colores.textoPrincipal,
                     textAlign = TextAlign.Center
                 )
 
                 Text(
-                    text = if (cofreAbierto) mensajeRecompensa else "Usando tu llave del gremio para abrir el botín...",
+                    text = if (cofreAbierto) {
+                        mensajeRecompensa
+                    } else {
+                        loreTexto(
+                            "Usando tu llave del gremio para abrir el botín...",
+                            "Using your guild key to open the loot..."
+                        )
+                    },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = LoreAceroPizarra,
+                    color = colores.textoSecundario,
                     textAlign = TextAlign.Center
                 )
 
@@ -804,12 +853,15 @@ private fun DialogoAnimacionCofre(
                         onClick = onCerrar,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = LoreOroMedieval,
-                            contentColor = LoreTintaNoche
+                            containerColor = colores.acentoOro,
+                            contentColor = colores.sobreAcentoOro
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Reclamar Recompensa", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = loreTexto("Reclamar Recompensa", "Claim Reward"),
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

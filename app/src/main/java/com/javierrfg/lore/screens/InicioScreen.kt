@@ -45,6 +45,9 @@ fun InicioScreen(
     onIrARecompensas: () -> Unit,
     onCerrarSesion: () -> Unit
 ) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+
     FondoPergaminoLore {
         Scaffold(
             containerColor = Color.Transparent,
@@ -52,7 +55,7 @@ fun InicioScreen(
                 Column {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = LoreMarfil
+                            containerColor = colores.superficie
                         ),
                         title = {
                             Image(
@@ -66,13 +69,13 @@ fun InicioScreen(
                             IconButton(onClick = onCerrarSesion) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                                    contentDescription = "Cerrar sesión",
-                                    tint = StatusError
+                                    contentDescription = loreTexto("Cerrar sesión", "Sign out"),
+                                    tint = colores.error
                                 )
                             }
                         }
                     )
-                    HorizontalDivider(thickness = 1.5.dp, color = LoreBordePiedra)
+                    HorizontalDivider(thickness = grosorBorde, color = colores.borde)
                 }
             }
         ) { paddingValues ->
@@ -88,30 +91,36 @@ fun InicioScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = LorePurpuraReal),
-                    border = BorderStroke(1.5.dp, LoreOroMedieval),
+                    colors = CardDefaults.cardColors(containerColor = colores.primario),
+                    border = BorderStroke(grosorBorde, colores.acentoOro),
                     elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Text(
-                            text = "Bienvenido, Aventurero",
+                            text = loreTexto("Bienvenido, Aventurero", "Welcome, Adventurer"),
                             style = MaterialTheme.typography.headlineSmall,
-                            color = Color.White,
+                            color = colores.sobrePrimario,
                             fontWeight = FontWeight.ExtraBold
                         )
                         if (correoUsuario.isNotBlank()) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Sesión activa: $correoUsuario",
+                                text = loreTexto(
+                                    "Sesión activa: $correoUsuario",
+                                    "Active session: $correoUsuario"
+                                ),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = StudyAmberSoft
+                                color = colores.acentoOro
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Organiza tus entregas, registra tus crónicas de estudio en la nube y avanza por el tablero medieval.",
+                            text = loreTexto(
+                                "Organiza tus entregas, registra tus crónicas de estudio en la nube y avanza por el tablero medieval.",
+                                "Organize your assignments, log your study chronicles in the cloud, and advance across the medieval board."
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.92f)
+                            color = colores.sobrePrimario.copy(alpha = 0.92f)
                         )
                     }
                 }
@@ -120,8 +129,8 @@ fun InicioScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-                    border = BorderStroke(1.5.dp, LoreBordePiedra),
+                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                    border = BorderStroke(grosorBorde, colores.borde),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -132,27 +141,30 @@ fun InicioScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Nivel Actual",
+                                    text = loreTexto("Nivel Actual", "Current Level"),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = LoreAceroPizarra
+                                    color = colores.textoSecundario
                                 )
                                 Text(
-                                    text = "Nivel ${uiState.nivelActual} - ${uiState.tituloHeroe}",
+                                    text = loreTexto(
+                                        "Nivel ${uiState.nivelActual} - ${uiState.tituloHeroe}",
+                                        "Level ${uiState.nivelActual} - ${uiState.tituloHeroe}"
+                                    ),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = LoreTintaNoche
+                                    color = colores.textoPrincipal
                                 )
                             }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = StudyAmberSoft,
-                                border = BorderStroke(1.dp, LoreOroMedieval)
+                                color = colores.acentoOroSuave,
+                                border = BorderStroke(1.dp, colores.acentoOro)
                             ) {
                                 Text(
                                     text = "${uiState.xpTotal} XP",
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = LoreTintaNoche,
+                                    color = colores.textoPrincipal,
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             }
@@ -166,16 +178,19 @@ fun InicioScreen(
                                 .fillMaxWidth()
                                 .height(10.dp)
                                 .clip(RoundedCornerShape(8.dp)),
-                            color = LoreOroMedieval,
-                            trackColor = LoreBordePiedra
+                            color = colores.acentoOro,
+                            trackColor = colores.borde
                         )
 
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = "${uiState.xpEnNivelActual} / ${uiState.xpParaSiguienteNivel} XP para el siguiente nivel",
+                            text = loreTexto(
+                                "${uiState.xpEnNivelActual} / ${uiState.xpParaSiguienteNivel} XP para el siguiente nivel",
+                                "${uiState.xpEnNivelActual} / ${uiState.xpParaSiguienteNivel} XP to next level"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
-                            color = LoreAceroPizarra
+                            color = colores.textoSecundario
                         )
                     }
                 }
@@ -187,20 +202,20 @@ fun InicioScreen(
                 ) {
                     TarjetaMetricaInicio(
                         valor = "${uiState.totalPendientes}",
-                        etiqueta = "Pendientes",
-                        colorValor = LorePurpuraReal,
+                        etiqueta = loreTexto("Pendientes", "Pending"),
+                        colorValor = colores.primario,
                         modifier = Modifier.weight(1f)
                     )
                     TarjetaMetricaInicio(
                         valor = "${uiState.totalCompletadas}",
-                        etiqueta = "Completadas",
-                        colorValor = StatusSuccess,
+                        etiqueta = loreTexto("Completadas", "Completed"),
+                        colorValor = colores.exito,
                         modifier = Modifier.weight(1f)
                     )
                     TarjetaMetricaInicio(
                         valor = "$totalCronicasNube",
-                        etiqueta = "Crónicas",
-                        colorValor = LoreOroMedieval,
+                        etiqueta = loreTexto("Crónicas", "Chronicles"),
+                        colorValor = colores.acentoOro,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -210,10 +225,10 @@ fun InicioScreen(
                     onClick = onIrATablero,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = LorePurpuraReal,
-                        contentColor = Color.White
+                        containerColor = colores.primario,
+                        contentColor = colores.sobrePrimario
                     ),
-                    border = BorderStroke(1.5.dp, LoreOroMedieval),
+                    border = BorderStroke(grosorBorde, colores.acentoOro),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp)
@@ -221,7 +236,10 @@ fun InicioScreen(
                     Icon(Icons.Default.Map, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Tablero Medieval ($dadosDisponiblesTablero dados)",
+                        text = loreTexto(
+                            "Tablero Medieval ($dadosDisponiblesTablero dados)",
+                            "Medieval Board ($dadosDisponiblesTablero dice)"
+                        ),
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
@@ -231,8 +249,8 @@ fun InicioScreen(
                     onClick = onIrAGrimorio,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = LoreOroMedieval,
-                        contentColor = LoreTintaNoche
+                        containerColor = colores.acentoOro,
+                        contentColor = colores.sobreAcentoOro
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -241,7 +259,10 @@ fun InicioScreen(
                     Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Grimorio de Estudio (Nube y GPS)",
+                        text = loreTexto(
+                            "Grimorio de Estudio (Nube y GPS)",
+                            "Study Grimoire (Cloud & GPS)"
+                        ),
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
@@ -251,53 +272,60 @@ fun InicioScreen(
                     onClick = onIrAListado,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = LoreMarfil,
-                        contentColor = LorePurpuraReal
+                        containerColor = colores.superficie,
+                        contentColor = colores.primario
                     ),
-                    border = BorderStroke(1.5.dp, LorePurpuraReal),
+                    border = BorderStroke(grosorBorde, colores.primario),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.List, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Tablero de Misiones Activas", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = loreTexto("Tablero de Misiones Activas", "Active Quests Board"),
+                        fontWeight = FontWeight.Bold
+                    )
                 }
 
                 OutlinedButton(
                     onClick = onIrAFormulario,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = LoreMarfil,
-                        contentColor = LoreTintaNoche
+                        containerColor = colores.superficie,
+                        contentColor = colores.textoPrincipal
                     ),
-                    border = BorderStroke(1.5.dp, LoreOroMedieval),
+                    border = BorderStroke(grosorBorde, colores.acentoOro),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                 ) {
-                    Icon(Icons.Default.AddCircle, contentDescription = null, tint = LoreOroMedieval)
+                    Icon(Icons.Default.AddCircle, contentDescription = null, tint = colores.acentoOro)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Crear Nueva Misión", fontWeight = FontWeight.Bold, color = LoreTintaNoche)
+                    Text(
+                        text = loreTexto("Crear Nueva Misión", "Create New Quest"),
+                        fontWeight = FontWeight.Bold,
+                        color = colores.textoPrincipal
+                    )
                 }
 
                 OutlinedButton(
                     onClick = onIrACalendario,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = LoreMarfil,
-                        contentColor = LorePurpuraReal
+                        containerColor = colores.superficie,
+                        contentColor = colores.primario
                     ),
-                    border = BorderStroke(1.5.dp, LoreBordePiedra),
+                    border = BorderStroke(grosorBorde, colores.borde),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                 ) {
-                    Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = LorePurpuraReal)
+                    Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = colores.primario)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Calendario de Misiones",
-                        color = LoreTintaNoche,
+                        text = loreTexto("Calendario de Misiones", "Quests Calendar"),
+                        color = colores.textoPrincipal,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -306,19 +334,19 @@ fun InicioScreen(
                     onClick = onIrAPerfil,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = LoreMarfil,
-                        contentColor = LorePurpuraReal
+                        containerColor = colores.superficie,
+                        contentColor = colores.primario
                     ),
-                    border = BorderStroke(1.5.dp, LoreBordePiedra),
+                    border = BorderStroke(grosorBorde, colores.borde),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                 ) {
-                    Icon(Icons.Default.Person, contentDescription = null, tint = LorePurpuraReal)
+                    Icon(Icons.Default.Person, contentDescription = null, tint = colores.primario)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Santuario del Héroe",
-                        color = LoreTintaNoche,
+                        text = loreTexto("Santuario del Héroe", "Hero's Sanctuary"),
+                        color = colores.textoPrincipal,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -327,19 +355,19 @@ fun InicioScreen(
                     onClick = onIrARecompensas,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = LoreMarfil,
-                        contentColor = LoreTintaNoche
+                        containerColor = colores.superficie,
+                        contentColor = colores.textoPrincipal
                     ),
-                    border = BorderStroke(1.5.dp, LoreOroMedieval),
+                    border = BorderStroke(grosorBorde, colores.acentoOro),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                 ) {
-                    Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = LoreOroMedieval)
+                    Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = colores.acentoOro)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Recompensas y Logros",
-                        color = LoreTintaNoche,
+                        text = loreTexto("Recompensas y Logros", "Rewards & Trophies"),
+                        color = colores.textoPrincipal,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -355,11 +383,13 @@ private fun TarjetaMetricaInicio(
     colorValor: Color,
     modifier: Modifier = Modifier
 ) {
+    val colores = LocalLoreColors.current
+
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = LoreMarfil),
-        border = BorderStroke(1.5.dp, LoreBordePiedra)
+        colors = CardDefaults.cardColors(containerColor = colores.superficie),
+        border = BorderStroke(colores.bordeGrosorDp.dp, colores.borde)
     ) {
         Column(
             modifier = Modifier
@@ -376,7 +406,7 @@ private fun TarjetaMetricaInicio(
             Text(
                 text = etiqueta,
                 style = MaterialTheme.typography.labelSmall,
-                color = LoreAceroPizarra,
+                color = colores.textoSecundario,
                 fontWeight = FontWeight.Medium
             )
         }
