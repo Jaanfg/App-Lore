@@ -68,6 +68,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import com.javierrfg.lore.R
+import com.javierrfg.lore.audio.EfectoSonidoLore
+import com.javierrfg.lore.audio.LocalLoreFeedback
+import com.javierrfg.lore.audio.PatronHapticoLore
 import com.javierrfg.lore.components.DueloDadosDialog
 import com.javierrfg.lore.model.BiomaTablero
 import com.javierrfg.lore.model.CasillaTablero
@@ -227,6 +230,7 @@ fun TableroScreen(
     val esNocturno = preferencias.modoNocturno
     val reducirAnimaciones = preferencias.reducirAnimaciones
     val colorAzul = if (esNocturno) ColorAzulZafiroNoche else ColorAzulZafiro
+    val feedback = LocalLoreFeedback.current
 
     val estado = uiState.estado
     val casillaActual = uiState.casillaActual
@@ -236,14 +240,61 @@ fun TableroScreen(
 
     var casillaInspeccionada by remember { mutableStateOf<CasillaTablero?>(null) }
     var mostrarSelectorEnfoque by remember { mutableStateOf(false) }
+    var casillaAnteriorId by remember { mutableIntStateOf(estado.casillaActualId) }
 
+    // Scroll suave + pulso haptico ligero en cada paso de la ficha
     LaunchedEffect(estado.casillaActualId, reducirAnimaciones) {
+        if (estado.casillaActualId != casillaAnteriorId) {
+            casillaAnteriorId = estado.casillaActualId
+            feedback.vibrar(PatronHapticoLore.LIGERO)
+        }
         val centroCasillaPx = with(densidad) { calcularCentroYCasillaDp(casillaActual).toPx() }
         val objetivoPx = (centroCasillaPx - 360f).toInt().coerceAtLeast(0)
         if (reducirAnimaciones) {
             scrollMapa.scrollTo(objetivoPx)
         } else {
             scrollMapa.animateScrollTo(objetivoPx)
+        }
+    }
+
+    // Audio y haptica reactivos segun el evento que dispare el tablero
+    LaunchedEffect(uiState.eventoActivo) {
+        when (val evento = uiState.eventoActivo) {
+            EventoTablero.Ninguno -> Unit
+
+            is EventoTablero.ElegirBifurcacion -> {
+                feedback.vibrar(PatronHapticoLore.LIGERO)
+            }
+
+            is EventoTablero.MinijuegoDuelo -> {
+                feedback.vibrar(PatronHapticoLore.IMPACTO)
+            }
+
+            is EventoTablero.TabernaAbierta -> {
+                feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.7f)
+            }
+
+            is EventoTablero.EncuentroJefe -> {
+                feedback.feedbackEvento(EfectoSonidoLore.GOLPE_JEFE, PatronHapticoLore.IMPACTO)
+            }
+
+            is EventoTablero.DerrotaPorNivel -> {
+                feedback.feedbackEvento(EfectoSonidoLore.DERROTA, PatronHapticoLore.ERROR)
+            }
+
+            is EventoTablero.ResultadoCasilla -> {
+                when {
+                    evento.titulo.contains("Cofre", ignoreCase = true) -> {
+                        feedback.feedbackEvento(EfectoSonidoLore.COFRE_ABRIR, PatronHapticoLore.EXITO)
+                    }
+                    evento.esPositivo -> {
+                        feedback.feedbackEvento(EfectoSonidoLore.VICTORIA, PatronHapticoLore.EXITO, 0.8f)
+                    }
+                    else -> {
+                        feedback.feedbackEvento(EfectoSonidoLore.DERROTA, PatronHapticoLore.ERROR)
+                    }
+                }
+            }
         }
     }
 
@@ -304,7 +355,10 @@ fun TableroScreen(
                     uiState = uiState,
                     onLanzarDadoNormal = { onLanzarDado(false) },
                     onLanzarDadoCargado = { onLanzarDado(true) },
-                    onAbrirEnfoque = { mostrarSelectorEnfoque = true },
+                    onAbrirEnfoque = {
+                        feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
+                        mostrarSelectorEnfoque = true
+                    },
                     onAbrirTaberna = onAbrirTaberna
                 )
             }
@@ -318,7 +372,10 @@ fun TableroScreen(
             ) {
                 PanelEstadoTablero(
                     uiState = uiState,
-                    onUsarPocion = onUsarPocion
+                    onUsarPocion = {
+                        feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.EXITO, 0.75f)
+                        onUsarPocion()
+                    }
                 )
 
                 if (uiState.mensajeBanner != null) {
@@ -393,7 +450,10 @@ fun TableroScreen(
                         titulo = uiState.tituloBloqueActivo,
                         segundosRestantes = uiState.segundosRestantesEnfoque,
                         segundosTotales = uiState.segundosTotalesEnfoque,
-                        onCancelar = onCancelarEnfoque
+                        onCancelar = {
+                            feedback.vibrar(PatronHapticoLore.ERROR)
+                            onCancelarEnfoque()
+                        }
                     )
                 }
 
@@ -446,7 +506,10 @@ fun TableroScreen(
                                 casillaActualId = estado.casillaActualId,
                                 jefeActual = jefeActual,
                                 reducirAnimaciones = reducirAnimaciones,
-                                onTocarCasilla = { casillaInspeccionada = it }
+                                onTocarCasilla = {
+                                    feedback.vibrar(PatronHapticoLore.LIGERO)
+                                    casillaInspeccionada = it
+                                }
                             )
                         }
                     }
@@ -474,7 +537,10 @@ fun TableroScreen(
             DialogoBifurcacion(
                 evento = evento,
                 llavesDisponibles = estado.llaves,
-                onElegirRuta = onSeleccionarBifurcacion
+                onElegirRuta = { destinoId ->
+                    feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO)
+                    onSeleccionarBifurcacion(destinoId)
+                }
             )
         }
 
@@ -499,7 +565,10 @@ fun TableroScreen(
                 pociones = estado.pociones,
                 llaves = estado.llaves,
                 dadosCargados = estado.dadosCargados,
-                onComprar = onComprarEnTaberna,
+                onComprar = { item ->
+                    feedback.feedbackEvento(EfectoSonidoLore.COFRE_ABRIR, PatronHapticoLore.EXITO, 0.75f)
+                    onComprarEnTaberna(item)
+                },
                 onCerrar = onCerrarEvento
             )
         }
@@ -648,6 +717,7 @@ fun TableroScreen(
             estaEnCiudadela = uiState.estaEnCiudadela,
             onSeleccionarBloque = { titulo, segundos, dados, monedas, escudo, danoJefe ->
                 mostrarSelectorEnfoque = false
+                feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.IMPACTO, 0.7f)
                 onIniciarBloqueEnfoque(titulo, segundos, dados, monedas, escudo, danoJefe)
             },
             onCerrar = { mostrarSelectorEnfoque = false }
@@ -1072,8 +1142,27 @@ private fun DialogoAnimacionDado(
 ) {
     val colores = LocalLoreColors.current
     val grosorBorde = colores.bordeGrosorDp.dp
+    val feedback = LocalLoreFeedback.current
     val rotacion = remember { Animatable(0f) }
     val escala = remember { Animatable(if (reducirAnimaciones) 1f else 0.88f) }
+
+    LaunchedEffect(confirmado) {
+        if (!confirmado) {
+            feedback.feedbackEvento(EfectoSonidoLore.DADO_LANZAR, PatronHapticoLore.LIGERO)
+        } else {
+            when {
+                esAtaqueJefe -> {
+                    feedback.feedbackEvento(EfectoSonidoLore.GOLPE_JEFE, PatronHapticoLore.IMPACTO)
+                }
+                fueReducidoPorPantano -> {
+                    feedback.feedbackEvento(EfectoSonidoLore.DERROTA, PatronHapticoLore.ERROR, 0.75f)
+                }
+                else -> {
+                    feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.IMPACTO, 0.8f)
+                }
+            }
+        }
+    }
 
     LaunchedEffect(valorMostrado, confirmado, reducirAnimaciones) {
         if (reducirAnimaciones) {

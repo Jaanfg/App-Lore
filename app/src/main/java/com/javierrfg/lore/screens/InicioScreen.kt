@@ -1,7 +1,23 @@
 package com.javierrfg.lore.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,11 +32,13 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +65,52 @@ fun InicioScreen(
 ) {
     val colores = LocalLoreColors.current
     val grosorBorde = colores.bordeGrosorDp.dp
+    val reducirAnimaciones = LocalLorePreferencias.current.reducirAnimaciones
+
+    var contenidoVisible by remember { mutableStateOf(reducirAnimaciones) }
+    LaunchedEffect(Unit) {
+        contenidoVisible = true
+    }
+
+    val alfaEntrada by animateFloatAsState(
+        targetValue = if (contenidoVisible || reducirAnimaciones) 1f else 0f,
+        animationSpec = if (reducirAnimaciones) snap() else tween(340, easing = FastOutSlowInEasing),
+        label = "alfaEntradaInicio"
+    )
+    val desplazamientoEntrada by animateFloatAsState(
+        targetValue = if (contenidoVisible || reducirAnimaciones) 0f else 18f,
+        animationSpec = if (reducirAnimaciones) snap() else tween(360, easing = FastOutSlowInEasing),
+        label = "desplazamientoEntradaInicio"
+    )
+    val progresoXpAnimado by animateFloatAsState(
+        targetValue = if (contenidoVisible || reducirAnimaciones) uiState.progresoNivel.coerceIn(0f, 1f) else 0f,
+        animationSpec = if (reducirAnimaciones) snap() else tween(700, easing = FastOutSlowInEasing),
+        label = "progresoXpInicio"
+    )
+
+    val interaccionTablero = remember { MutableInteractionSource() }
+    val tableroPresionado by interaccionTablero.collectIsPressedAsState()
+    val escalaTablero by animateFloatAsState(
+        targetValue = if (tableroPresionado && !reducirAnimaciones) 0.97f else 1f,
+        animationSpec = if (reducirAnimaciones) {
+            snap()
+        } else {
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+        },
+        label = "escalaBtnTablero"
+    )
+
+    val interaccionGrimorio = remember { MutableInteractionSource() }
+    val grimorioPresionado by interaccionGrimorio.collectIsPressedAsState()
+    val escalaGrimorio by animateFloatAsState(
+        targetValue = if (grimorioPresionado && !reducirAnimaciones) 0.97f else 1f,
+        animationSpec = if (reducirAnimaciones) {
+            snap()
+        } else {
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+        },
+        label = "escalaBtnGrimorio"
+    )
 
     FondoPergaminoLore {
         Scaffold(
@@ -89,7 +153,12 @@ fun InicioScreen(
             ) {
                 // Tarjeta de bienvenida
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = alfaEntrada
+                            translationY = desplazamientoEntrada
+                        },
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = colores.primario),
                     border = BorderStroke(grosorBorde, colores.acentoOro),
@@ -127,7 +196,12 @@ fun InicioScreen(
 
                 // Tarjeta de Nivel y Barra de Experiencia
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = alfaEntrada
+                            translationY = desplazamientoEntrada * 1.15f
+                        },
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = colores.superficie),
                     border = BorderStroke(grosorBorde, colores.borde),
@@ -160,20 +234,33 @@ fun InicioScreen(
                                 color = colores.acentoOroSuave,
                                 border = BorderStroke(1.dp, colores.acentoOro)
                             ) {
-                                Text(
-                                    text = "${uiState.xpTotal} XP",
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colores.textoPrincipal,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
+                                AnimatedContent(
+                                    targetState = uiState.xpTotal,
+                                    transitionSpec = {
+                                        if (reducirAnimaciones) {
+                                            EnterTransition.None togetherWith ExitTransition.None
+                                        } else {
+                                            (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 3 }) togetherWith
+                                                    (fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 3 })
+                                        }
+                                    },
+                                    label = "xpTotalInicioAnim"
+                                ) { xp ->
+                                    Text(
+                                        text = "$xp XP",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = colores.textoPrincipal,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
                             }
                         }
 
                         Spacer(modifier = Modifier.height(14.dp))
 
                         LinearProgressIndicator(
-                            progress = { uiState.progresoNivel },
+                            progress = { progresoXpAnimado },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(10.dp)
@@ -204,18 +291,21 @@ fun InicioScreen(
                         valor = "${uiState.totalPendientes}",
                         etiqueta = loreTexto("Pendientes", "Pending"),
                         colorValor = colores.primario,
+                        reducirAnimaciones = reducirAnimaciones,
                         modifier = Modifier.weight(1f)
                     )
                     TarjetaMetricaInicio(
                         valor = "${uiState.totalCompletadas}",
                         etiqueta = loreTexto("Completadas", "Completed"),
                         colorValor = colores.exito,
+                        reducirAnimaciones = reducirAnimaciones,
                         modifier = Modifier.weight(1f)
                     )
                     TarjetaMetricaInicio(
                         valor = "$totalCronicasNube",
                         etiqueta = loreTexto("Crónicas", "Chronicles"),
                         colorValor = colores.acentoOro,
+                        reducirAnimaciones = reducirAnimaciones,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -223,6 +313,7 @@ fun InicioScreen(
                 // Tablero Medieval
                 Button(
                     onClick = onIrATablero,
+                    interactionSource = interaccionTablero,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colores.primario,
@@ -232,6 +323,7 @@ fun InicioScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp)
+                        .scale(escalaTablero)
                 ) {
                     Icon(Icons.Default.Map, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
@@ -247,6 +339,7 @@ fun InicioScreen(
                 // Grimorio de Estudio
                 Button(
                     onClick = onIrAGrimorio,
+                    interactionSource = interaccionGrimorio,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colores.acentoOro,
@@ -255,6 +348,7 @@ fun InicioScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
+                        .scale(escalaGrimorio)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
@@ -381,6 +475,7 @@ private fun TarjetaMetricaInicio(
     valor: String,
     etiqueta: String,
     colorValor: Color,
+    reducirAnimaciones: Boolean,
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
@@ -397,12 +492,25 @@ private fun TarjetaMetricaInicio(
                 .padding(vertical = 14.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = valor,
-                style = MaterialTheme.typography.headlineSmall,
-                color = colorValor,
-                fontWeight = FontWeight.ExtraBold
-            )
+            AnimatedContent(
+                targetState = valor,
+                transitionSpec = {
+                    if (reducirAnimaciones) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 3 }) togetherWith
+                                (fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 3 })
+                    }
+                },
+                label = "metricaInicioAnim"
+            ) { numero ->
+                Text(
+                    text = numero,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colorValor,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
             Text(
                 text = etiqueta,
                 style = MaterialTheme.typography.labelSmall,

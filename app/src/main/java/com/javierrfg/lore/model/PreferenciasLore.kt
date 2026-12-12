@@ -39,6 +39,8 @@ data class PreferenciasLore(
     val modoNocturno: Boolean = false,
     val altoContraste: Boolean = false,
     val reducirAnimaciones: Boolean = false,
+    val sonidosActivos: Boolean = true,
+    val vibracionActiva: Boolean = true,
     val escalaTexto: EscalaTextoLore = EscalaTextoLore.NORMAL,
     val idioma: IdiomaLore = IdiomaLore.ESPANOL
 )

@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.javierrfg.lore.audio.EfectoSonidoLore
+import com.javierrfg.lore.audio.LocalLoreFeedback
+import com.javierrfg.lore.audio.PatronHapticoLore
 import com.javierrfg.lore.model.EventoTablero
 import com.javierrfg.lore.model.IdiomaLore
 import com.javierrfg.lore.ui.theme.*
@@ -39,6 +42,7 @@ fun DueloDadosDialog(
     val preferencias = LocalLorePreferencias.current
     val esInglesActual by rememberUpdatedState(preferencias.idioma == IdiomaLore.INGLES)
     val reducirAnimacionesActual by rememberUpdatedState(preferencias.reducirAnimaciones)
+    val feedback = LocalLoreFeedback.current
 
     val scope = rememberCoroutineScope()
     val sacudida = remember { Animatable(0f) }
@@ -58,6 +62,7 @@ fun DueloDadosDialog(
         scope.launch {
             lanzando = true
             mensajeRonda = if (esInglesActual) "Rolling dice..." else "Lanzando dados..."
+            feedback.feedbackEvento(EfectoSonidoLore.DADO_LANZAR, PatronHapticoLore.LIGERO)
 
             if (reducirAnimacionesActual) {
                 sacudida.snapTo(0f)
@@ -86,6 +91,11 @@ fun DueloDadosDialog(
                     } else {
                         "Ganaste la ronda ($tiroJugador contra $tiroRival)."
                     }
+                    if (victoriasJugador >= 2) {
+                        feedback.feedbackEvento(EfectoSonidoLore.VICTORIA, PatronHapticoLore.EXITO)
+                    } else {
+                        feedback.feedbackEvento(EfectoSonidoLore.GOLPE_JEFE, PatronHapticoLore.IMPACTO, 0.75f)
+                    }
                 }
                 tiroRival > tiroJugador -> {
                     victoriasRival++
@@ -94,6 +104,11 @@ fun DueloDadosDialog(
                     } else {
                         "${evento.nombreRival} ganó la ronda ($tiroRival contra $tiroJugador)."
                     }
+                    if (victoriasRival >= 2) {
+                        feedback.feedbackEvento(EfectoSonidoLore.DERROTA, PatronHapticoLore.ERROR)
+                    } else {
+                        feedback.feedbackEvento(EfectoSonidoLore.DERROTA, PatronHapticoLore.ERROR, 0.65f)
+                    }
                 }
                 else -> {
                     mensajeRonda = if (esInglesActual) {
@@ -101,6 +116,7 @@ fun DueloDadosDialog(
                     } else {
                         "Empate en $tiroJugador. Vuelve a lanzar sin perder turno."
                     }
+                    feedback.vibrar(PatronHapticoLore.LIGERO)
                 }
             }
             lanzando = false
@@ -250,7 +266,10 @@ fun DueloDadosDialog(
                     }
                 } else {
                     Button(
-                        onClick = { onResultado(ganoJugador) },
+                        onClick = {
+                            feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
+                            onResultado(ganoJugador)
+                        },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (ganoJugador) colores.acentoOro else colores.primario,

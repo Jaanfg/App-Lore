@@ -1,7 +1,21 @@
 package com.javierrfg.lore.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -19,14 +33,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.javierrfg.lore.audio.EfectoSonidoLore
+import com.javierrfg.lore.audio.LocalLoreFeedback
+import com.javierrfg.lore.audio.PatronHapticoLore
 import com.javierrfg.lore.ui.theme.*
 import com.javierrfg.lore.viewmodel.AppUiState
 import com.javierrfg.lore.viewmodel.CategoriaLogro
 import com.javierrfg.lore.viewmodel.LogroTrofeo
 import com.javierrfg.lore.viewmodel.RangoTrofeo
+import kotlinx.coroutines.launch
 
 private enum class FiltroRecompensa(val es: String, val en: String) {
     TODOS("Todos", "All"),
@@ -47,9 +66,16 @@ fun RecompensasScreen(
 ) {
     val colores = LocalLoreColors.current
     val grosorBorde = colores.bordeGrosorDp.dp
-    val esNocturno = LocalLorePreferencias.current.modoNocturno
+    val preferencias = LocalLorePreferencias.current
+    val esNocturno = preferencias.modoNocturno
+    val reducirAnimaciones = preferencias.reducirAnimaciones
+    val feedback = LocalLoreFeedback.current
 
     var filtroActivo by remember { mutableStateOf(FiltroRecompensa.TODOS) }
+    var animacionIniciada by remember { mutableStateOf(reducirAnimaciones) }
+    LaunchedEffect(Unit) {
+        animacionIniciada = true
+    }
 
     val listaRecompensas = uiState.logros
     val totalObtenidas = listaRecompensas.count { it.obtenido }
@@ -60,16 +86,15 @@ fun RecompensasScreen(
     val totalOro = listaRecompensas.count { it.rango == RangoTrofeo.ORO && it.obtenido }
     val metaOro = listaRecompensas.count { it.rango == RangoTrofeo.ORO }
 
-    val listaMostrada = when (filtroActivo) {
-        FiltroRecompensa.OBTENIDOS -> listaRecompensas.filter { it.obtenido }
-        FiltroRecompensa.FUTUROS -> listaRecompensas.filter { !it.obtenido }
-        FiltroRecompensa.TABLERO -> listaRecompensas.filter { it.categoria == CategoriaLogro.TABLERO }
-        FiltroRecompensa.ACADEMICO -> listaRecompensas.filter { it.categoria == CategoriaLogro.ACADEMICO }
-        FiltroRecompensa.BRONCE -> listaRecompensas.filter { it.rango == RangoTrofeo.BRONCE }
-        FiltroRecompensa.PLATA -> listaRecompensas.filter { it.rango == RangoTrofeo.PLATA }
-        FiltroRecompensa.ORO -> listaRecompensas.filter { it.rango == RangoTrofeo.ORO }
-        FiltroRecompensa.TODOS -> listaRecompensas
-    }
+    val progresoTotal = if (listaRecompensas.isNotEmpty()) {
+        totalObtenidas.toFloat() / listaRecompensas.size.toFloat()
+    } else 0f
+
+    val progresoTotalAnimado by animateFloatAsState(
+        targetValue = if (animacionIniciada || reducirAnimaciones) progresoTotal.coerceIn(0f, 1f) else 0f,
+        animationSpec = if (reducirAnimaciones) snap() else tween(700, easing = FastOutSlowInEasing),
+        label = "progresoTotalTrofeos"
+    )
 
     Scaffold(
         containerColor = colores.fondo,
@@ -137,12 +162,8 @@ fun RecompensasScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    val progresoTotal = if (listaRecompensas.isNotEmpty()) {
-                        totalObtenidas.toFloat() / listaRecompensas.size.toFloat()
-                    } else 0f
-
                     LinearProgressIndicator(
-                        progress = { progresoTotal },
+                        progress = { progresoTotalAnimado },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(10.dp)
@@ -191,7 +212,14 @@ fun RecompensasScreen(
                     val seleccionado = filtroActivo == filtro
                     FilterChip(
                         selected = seleccionado,
-                        onClick = { filtroActivo = filtro },
+                        onClick = {
+                            filtroActivo = filtro
+                            feedback.feedbackEvento(
+                                EfectoSonidoLore.CLIC_BOTON,
+                                PatronHapticoLore.LIGERO,
+                                0.55f
+                            )
+                        },
                         label = {
                             Text(
                                 text = loreTexto(filtro.es, filtro.en),
@@ -216,28 +244,56 @@ fun RecompensasScreen(
                 }
             }
 
-            if (listaMostrada.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = loreTexto(
-                            "Aún no tienes trofeos en esta categoría.",
-                            "You don't have trophies in this category yet."
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colores.textoSecundario
-                    )
+            AnimatedContent(
+                targetState = filtroActivo,
+                modifier = Modifier.weight(1f),
+                transitionSpec = {
+                    if (reducirAnimaciones) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+                    }
+                },
+                label = "contenidoFiltroTrofeos"
+            ) { filtro ->
+                val listaMostrada = when (filtro) {
+                    FiltroRecompensa.OBTENIDOS -> listaRecompensas.filter { it.obtenido }
+                    FiltroRecompensa.FUTUROS -> listaRecompensas.filter { !it.obtenido }
+                    FiltroRecompensa.TABLERO -> listaRecompensas.filter { it.categoria == CategoriaLogro.TABLERO }
+                    FiltroRecompensa.ACADEMICO -> listaRecompensas.filter { it.categoria == CategoriaLogro.ACADEMICO }
+                    FiltroRecompensa.BRONCE -> listaRecompensas.filter { it.rango == RangoTrofeo.BRONCE }
+                    FiltroRecompensa.PLATA -> listaRecompensas.filter { it.rango == RangoTrofeo.PLATA }
+                    FiltroRecompensa.ORO -> listaRecompensas.filter { it.rango == RangoTrofeo.ORO }
+                    FiltroRecompensa.TODOS -> listaRecompensas
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp)
-                ) {
-                    items(listaMostrada, key = { it.id }) { hito ->
-                        TarjetaRecompensa(hito = hito, esNocturno = esNocturno)
+
+                if (listaMostrada.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = loreTexto(
+                                "Aún no tienes trofeos en esta categoría.",
+                                "You don't have trophies in this category yet."
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colores.textoSecundario
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp)
+                    ) {
+                        items(listaMostrada, key = { it.id }) { hito ->
+                            TarjetaRecompensa(
+                                hito = hito,
+                                esNocturno = esNocturno,
+                                reducirAnimaciones = reducirAnimaciones
+                            )
+                        }
                     }
                 }
             }
@@ -275,10 +331,26 @@ private fun ResumenRangoTrofeo(
 @Composable
 private fun TarjetaRecompensa(
     hito: LogroTrofeo,
-    esNocturno: Boolean
+    esNocturno: Boolean,
+    reducirAnimaciones: Boolean
 ) {
     val colores = LocalLoreColors.current
     val grosorBorde = colores.bordeGrosorDp.dp
+    val feedback = LocalLoreFeedback.current
+    val scope = rememberCoroutineScope()
+
+    var barraIniciada by remember(hito.id) { mutableStateOf(reducirAnimaciones) }
+    LaunchedEffect(hito.id) {
+        barraIniciada = true
+    }
+
+    val progresoAnimado by animateFloatAsState(
+        targetValue = if (barraIniciada || reducirAnimaciones) hito.porcentaje.coerceIn(0f, 1f) else 0f,
+        animationSpec = if (reducirAnimaciones) snap() else tween(550, easing = FastOutSlowInEasing),
+        label = "progresoTrofeo_${hito.id}"
+    )
+
+    val escalaTrofeo = remember { Animatable(1f) }
 
     val colorTrofeo = when (hito.rango) {
         RangoTrofeo.BRONCE -> if (esNocturno) Color(0xFFE09F5A) else RankBronze
@@ -288,7 +360,29 @@ private fun TarjetaRecompensa(
     val esDeTablero = hito.categoria == CategoriaLogro.TABLERO
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable {
+                if (hito.obtenido) {
+                    feedback.feedbackEvento(EfectoSonidoLore.TROFEO, PatronHapticoLore.EXITO)
+                    if (!reducirAnimaciones) {
+                        scope.launch {
+                            escalaTrofeo.snapTo(1f)
+                            escalaTrofeo.animateTo(
+                                targetValue = 1.22f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                )
+                            )
+                            escalaTrofeo.animateTo(1f, animationSpec = tween(180))
+                        }
+                    }
+                } else {
+                    feedback.vibrar(PatronHapticoLore.LIGERO)
+                }
+            },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = colores.superficie),
         border = BorderStroke(
@@ -315,6 +409,7 @@ private fun TarjetaRecompensa(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
+                            .scale(escalaTrofeo.value)
                             .clip(RoundedCornerShape(12.dp))
                             .background(
                                 if (hito.obtenido) colorTrofeo.copy(alpha = 0.18f)
@@ -410,7 +505,7 @@ private fun TarjetaRecompensa(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 LinearProgressIndicator(
-                    progress = { hito.porcentaje },
+                    progress = { progresoAnimado },
                     modifier = Modifier
                         .weight(1f)
                         .height(8.dp)

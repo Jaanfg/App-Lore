@@ -43,6 +43,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.javierrfg.lore.audio.EfectoSonidoLore
+import com.javierrfg.lore.audio.LocalLoreFeedback
+import com.javierrfg.lore.audio.PatronHapticoLore
 import com.javierrfg.lore.screens.*
 import com.javierrfg.lore.ui.theme.*
 import com.javierrfg.lore.viewmodel.AppViewModel
@@ -69,6 +72,7 @@ fun AppNavigation(
     val tableroState by tableroViewModel.uiState.collectAsState()
     val preferencias by preferenciasViewModel.preferencias.collectAsState()
     val reducirAnimaciones = preferencias.reducirAnimaciones
+    val feedback = LocalLoreFeedback.current
 
     val destinoInicial = if (authState.estaAutenticado) Rutas.INICIO else Rutas.LOGIN
 
@@ -114,15 +118,17 @@ fun AppNavigation(
         }
     }
 
-    LaunchedEffect(uiState.notificacionLogro) {
-        if (uiState.notificacionLogro != null) {
+    LaunchedEffect(authState.estaAutenticado, uiState.notificacionLogro) {
+        if (authState.estaAutenticado && uiState.notificacionLogro != null) {
+            feedback.feedbackEvento(EfectoSonidoLore.TROFEO, PatronHapticoLore.EXITO)
             delay(4500L)
             appViewModel.descartarNotificacionLogro()
         }
     }
 
-    LaunchedEffect(uiState.notificacionNivel) {
-        if (uiState.notificacionNivel != null) {
+    LaunchedEffect(authState.estaAutenticado, uiState.notificacionNivel) {
+        if (authState.estaAutenticado && uiState.notificacionNivel != null) {
+            feedback.feedbackEvento(EfectoSonidoLore.SUBIR_NIVEL, PatronHapticoLore.EXITO)
             delay(4500L)
             appViewModel.descartarNotificacionNivel()
         }
@@ -421,12 +427,20 @@ fun AppNavigation(
                     onCambiarModoNocturno = { preferenciasViewModel.cambiarModoNocturno(it) },
                     onCambiarAltoContraste = { preferenciasViewModel.cambiarAltoContraste(it) },
                     onCambiarReducirAnimaciones = { preferenciasViewModel.cambiarReducirAnimaciones(it) },
+                    onCambiarSonidosActivos = preferenciasViewModel::cambiarSonidosActivos,
+                    onCambiarVibracionActiva = preferenciasViewModel::cambiarVibracionActiva,
                     onCambiarEscalaTexto = { preferenciasViewModel.cambiarEscalaTexto(it) },
                     onCambiarIdioma = { preferenciasViewModel.cambiarIdioma(it) },
                     onRestablecerPreferencias = { preferenciasViewModel.restablecerTodo() },
                     onAbrirCofre = { appViewModel.abrirCofre() },
-                    onComprarEscudo = { appViewModel.comprarEscudoRacha() },
-                    onComprarTitulo = { appViewModel.comprarTituloMaestro() },
+                    onComprarEscudo = {
+                        feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.EXITO)
+                        appViewModel.comprarEscudoRacha()
+                    },
+                    onComprarTitulo = {
+                        feedback.feedbackEvento(EfectoSonidoLore.VICTORIA, PatronHapticoLore.EXITO)
+                        appViewModel.comprarTituloMaestro()
+                    },
                     onLimpiarMensaje = { appViewModel.limpiarMensajeRecompensa() },
                     onCerrarSesion = { authViewModel.cerrarSesion() },
                     onVolver = { navController.popBackStack() }
@@ -650,8 +664,13 @@ private fun DialogoAnimacionLlave(
     onCerrar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
+    val feedback = LocalLoreFeedback.current
     val escala = remember { Animatable(if (reducirAnimaciones) 1f else 0.3f) }
     val rotacion = remember { Animatable(if (reducirAnimaciones) 0f else -25f) }
+
+    LaunchedEffect(Unit) {
+        feedback.feedbackEvento(EfectoSonidoLore.VICTORIA, PatronHapticoLore.EXITO)
+    }
 
     LaunchedEffect(reducirAnimaciones) {
         if (!reducirAnimaciones) {
@@ -728,7 +747,10 @@ private fun DialogoAnimacionLlave(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Button(
-                    onClick = onCerrar,
+                    onClick = {
+                        feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
+                        onCerrar()
+                    },
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colores.primario,
@@ -753,6 +775,7 @@ private fun DialogoAnimacionCofre(
     onCerrar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
+    val feedback = LocalLoreFeedback.current
     var cofreAbierto by remember { mutableStateOf(reducirAnimaciones) }
     val sacudidaX = remember { Animatable(0f) }
 
@@ -768,11 +791,18 @@ private fun DialogoAnimacionCofre(
     LaunchedEffect(reducirAnimaciones) {
         if (!reducirAnimaciones) {
             repeat(4) {
+                feedback.vibrar(PatronHapticoLore.LIGERO)
                 sacudidaX.animateTo(12f, animationSpec = tween(75))
                 sacudidaX.animateTo(-12f, animationSpec = tween(75))
             }
             sacudidaX.animateTo(0f, animationSpec = tween(60))
             cofreAbierto = true
+        }
+    }
+
+    LaunchedEffect(cofreAbierto) {
+        if (cofreAbierto) {
+            feedback.feedbackEvento(EfectoSonidoLore.COFRE_ABRIR, PatronHapticoLore.EXITO)
         }
     }
 
@@ -850,7 +880,10 @@ private fun DialogoAnimacionCofre(
                 if (cofreAbierto) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Button(
-                        onClick = onCerrar,
+                        onClick = {
+                            feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
+                            onCerrar()
+                        },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colores.acentoOro,

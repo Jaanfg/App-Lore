@@ -34,6 +34,14 @@ class PreferenciasViewModel(
         viewModelScope.launch { repository.actualizarReducirAnimaciones(activo) }
     }
 
+    fun cambiarSonidosActivos(activo: Boolean) {
+        viewModelScope.launch { repository.actualizarSonidosActivos(activo) }
+    }
+
+    fun cambiarVibracionActiva(activo: Boolean) {
+        viewModelScope.launch { repository.actualizarVibracionActiva(activo) }
+    }
+
     fun cambiarEscalaTexto(escala: EscalaTextoLore) {
         viewModelScope.launch { repository.actualizarEscalaTexto(escala) }
     }

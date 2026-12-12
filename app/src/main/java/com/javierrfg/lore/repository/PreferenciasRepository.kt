@@ -28,6 +28,8 @@ class PreferenciasRepository(context: Context) {
         val MODO_NOCTURNO = booleanPreferencesKey("modo_nocturno")
         val ALTO_CONTRASTE = booleanPreferencesKey("alto_contraste")
         val REDUCIR_ANIMACIONES = booleanPreferencesKey("reducir_animaciones")
+        val SONIDOS_ACTIVOS = booleanPreferencesKey("sonidos_activos")
+        val VIBRACION_ACTIVA = booleanPreferencesKey("vibracion_activa")
         val ESCALA_TEXTO = stringPreferencesKey("escala_texto")
         val IDIOMA = stringPreferencesKey("idioma")
     }
@@ -45,6 +47,8 @@ class PreferenciasRepository(context: Context) {
                 modoNocturno = prefs[Claves.MODO_NOCTURNO] ?: false,
                 altoContraste = prefs[Claves.ALTO_CONTRASTE] ?: false,
                 reducirAnimaciones = prefs[Claves.REDUCIR_ANIMACIONES] ?: false,
+                sonidosActivos = prefs[Claves.SONIDOS_ACTIVOS] ?: true,
+                vibracionActiva = prefs[Claves.VIBRACION_ACTIVA] ?: true,
                 escalaTexto = EscalaTextoLore.desdeClave(prefs[Claves.ESCALA_TEXTO]),
                 idioma = IdiomaLore.desdeCodigo(prefs[Claves.IDIOMA])
             )
@@ -60,6 +64,14 @@ class PreferenciasRepository(context: Context) {
 
     suspend fun actualizarReducirAnimaciones(activo: Boolean) {
         dataStore.edit { it[Claves.REDUCIR_ANIMACIONES] = activo }
+    }
+
+    suspend fun actualizarSonidosActivos(activo: Boolean) {
+        dataStore.edit { it[Claves.SONIDOS_ACTIVOS] = activo }
+    }
+
+    suspend fun actualizarVibracionActiva(activo: Boolean) {
+        dataStore.edit { it[Claves.VIBRACION_ACTIVA] = activo }
     }
 
     suspend fun actualizarEscalaTexto(escala: EscalaTextoLore) {

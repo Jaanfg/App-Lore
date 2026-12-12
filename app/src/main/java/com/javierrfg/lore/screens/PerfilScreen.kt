@@ -1,6 +1,25 @@
 package com.javierrfg.lore.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -10,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
@@ -22,17 +42,23 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.javierrfg.lore.audio.EfectoSonidoLore
+import com.javierrfg.lore.audio.LocalLoreFeedback
+import com.javierrfg.lore.audio.PatronHapticoLore
 import com.javierrfg.lore.model.EscalaTextoLore
 import com.javierrfg.lore.model.IdiomaLore
 import com.javierrfg.lore.model.PreferenciasLore
@@ -54,6 +80,8 @@ fun PerfilScreen(
     onCambiarModoNocturno: (Boolean) -> Unit,
     onCambiarAltoContraste: (Boolean) -> Unit,
     onCambiarReducirAnimaciones: (Boolean) -> Unit,
+    onCambiarSonidosActivos: (Boolean) -> Unit = {},
+    onCambiarVibracionActiva: (Boolean) -> Unit = {},
     onCambiarEscalaTexto: (EscalaTextoLore) -> Unit,
     onCambiarIdioma: (IdiomaLore) -> Unit,
     onRestablecerPreferencias: () -> Unit,
@@ -66,8 +94,44 @@ fun PerfilScreen(
 ) {
     val colores = LocalLoreColors.current
     val grosorBorde = colores.bordeGrosorDp.dp
+    val reducirAnimaciones = preferencias.reducirAnimaciones
     val esPerfilJavier = correoUsuario.trim().startsWith("javier@lore", ignoreCase = true)
     val jefesDerrotados = uiState.misiones.count { it.jefeDerrotado }
+
+    var contenidoVisible by remember { mutableStateOf(reducirAnimaciones) }
+    LaunchedEffect(Unit) {
+        contenidoVisible = true
+    }
+
+    var ultimoMensajeRecompensa by remember { mutableStateOf("") }
+    LaunchedEffect(uiState.mensajeRecompensa) {
+        if (uiState.mensajeRecompensa != null) {
+            ultimoMensajeRecompensa = uiState.mensajeRecompensa
+        }
+    }
+
+    val alfaEntrada by animateFloatAsState(
+        targetValue = if (contenidoVisible || reducirAnimaciones) 1f else 0f,
+        animationSpec = if (reducirAnimaciones) snap() else tween(320, easing = FastOutSlowInEasing),
+        label = "alfaEntradaPerfil"
+    )
+    val desplazamientoEntrada by animateFloatAsState(
+        targetValue = if (contenidoVisible || reducirAnimaciones) 0f else 16f,
+        animationSpec = if (reducirAnimaciones) snap() else tween(340, easing = FastOutSlowInEasing),
+        label = "desplazamientoEntradaPerfil"
+    )
+
+    val interaccionCofre = remember { MutableInteractionSource() }
+    val cofrePresionado by interaccionCofre.collectIsPressedAsState()
+    val escalaBtnCofre by animateFloatAsState(
+        targetValue = if (cofrePresionado && uiState.llaves > 0 && !reducirAnimaciones) 0.96f else 1f,
+        animationSpec = if (reducirAnimaciones) {
+            snap()
+        } else {
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+        },
+        label = "escalaBtnCofre"
+    )
 
     val mapaAtributos = linkedMapOf<String, Pair<String, Int>>()
 
@@ -161,7 +225,12 @@ fun PerfilScreen(
         ) {
             // Cabecera del Heroe
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = alfaEntrada
+                        translationY = desplazamientoEntrada
+                    },
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = colores.primario),
                 border = BorderStroke(2.dp, colores.acentoOro)
@@ -219,6 +288,7 @@ fun PerfilScreen(
                     valor = "${uiState.llaves}",
                     icono = Icons.Default.Key,
                     colorIcono = colores.acentoOro,
+                    reducirAnimaciones = reducirAnimaciones,
                     modifier = Modifier.weight(1f)
                 )
                 TarjetaRecurso(
@@ -226,6 +296,7 @@ fun PerfilScreen(
                     valor = "${uiState.monedas}",
                     icono = Icons.Default.MonetizationOn,
                     colorIcono = colores.acentoOro,
+                    reducirAnimaciones = reducirAnimaciones,
                     modifier = Modifier.weight(1f)
                 )
                 TarjetaRecurso(
@@ -233,22 +304,29 @@ fun PerfilScreen(
                     valor = "${uiState.escudosRacha}",
                     icono = Icons.Default.Shield,
                     colorIcono = colores.primario,
+                    reducirAnimaciones = reducirAnimaciones,
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            // Panel de Accesibilidad, Tema Nocturno e Idioma
+            // Panel de Accesibilidad, Tema Nocturno, Audio, Haptica e Idioma
             PanelAccesibilidadLore(
                 preferencias = preferencias,
                 onCambiarModoNocturno = onCambiarModoNocturno,
                 onCambiarAltoContraste = onCambiarAltoContraste,
                 onCambiarReducirAnimaciones = onCambiarReducirAnimaciones,
+                onCambiarSonidosActivos = onCambiarSonidosActivos,
+                onCambiarVibracionActiva = onCambiarVibracionActiva,
                 onCambiarEscalaTexto = onCambiarEscalaTexto,
                 onCambiarIdioma = onCambiarIdioma,
                 onRestablecerPreferencias = onRestablecerPreferencias
             )
 
-            if (uiState.mensajeRecompensa != null) {
+            AnimatedVisibility(
+                visible = uiState.mensajeRecompensa != null,
+                enter = if (reducirAnimaciones) EnterTransition.None else fadeIn(tween(220)) + expandVertically(tween(240)),
+                exit = if (reducirAnimaciones) ExitTransition.None else fadeOut(tween(180)) + shrinkVertically(tween(200))
+            ) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = colores.exitoSuave),
                     border = BorderStroke(grosorBorde, colores.exito),
@@ -256,7 +334,7 @@ fun PerfilScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = uiState.mensajeRecompensa,
+                        text = uiState.mensajeRecompensa ?: ultimoMensajeRecompensa,
                         modifier = Modifier.padding(14.dp),
                         color = colores.exito,
                         style = MaterialTheme.typography.bodySmall,
@@ -303,12 +381,15 @@ fun PerfilScreen(
                     Button(
                         onClick = onAbrirCofre,
                         enabled = uiState.llaves > 0,
+                        interactionSource = interaccionCofre,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colores.acentoOro,
                             contentColor = colores.sobreAcentoOro
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .scale(escalaBtnCofre)
                     ) {
                         Text(
                             text = if (uiState.llaves > 0) {
@@ -431,7 +512,8 @@ fun PerfilScreen(
                             AtributoBarra(
                                 nombre = atributo.nombre,
                                 nivel = atributo.nivel,
-                                progreso = atributo.progreso
+                                progreso = atributo.progreso,
+                                reducirAnimaciones = reducirAnimaciones
                             )
                         }
                     }
@@ -464,12 +546,15 @@ private fun PanelAccesibilidadLore(
     onCambiarModoNocturno: (Boolean) -> Unit,
     onCambiarAltoContraste: (Boolean) -> Unit,
     onCambiarReducirAnimaciones: (Boolean) -> Unit,
+    onCambiarSonidosActivos: (Boolean) -> Unit,
+    onCambiarVibracionActiva: (Boolean) -> Unit,
     onCambiarEscalaTexto: (EscalaTextoLore) -> Unit,
     onCambiarIdioma: (IdiomaLore) -> Unit,
     onRestablecerPreferencias: () -> Unit
 ) {
     val colores = LocalLoreColors.current
     val grosorBorde = colores.bordeGrosorDp.dp
+    val feedback = LocalLoreFeedback.current
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -548,7 +633,39 @@ private fun PanelAccesibilidadLore(
 
             HorizontalDivider(color = colores.borde)
 
-            // Selector de tamano de texto
+            FilaInterruptorPreferencia(
+                icono = Icons.AutoMirrored.Filled.VolumeUp,
+                titulo = loreTexto("Sonidos de la app", "App Sounds"),
+                subtitulo = loreTexto(
+                    "Efectos al lanzar dados, combatir jefes y abrir cofres",
+                    "Sound effects for rolling dice, boss fights, and chests"
+                ),
+                activo = preferencias.sonidosActivos,
+                onCambio = { activo ->
+                    onCambiarSonidosActivos(activo)
+                    if (activo) feedback.reproducirSonido(EfectoSonidoLore.CLIC_BOTON)
+                }
+            )
+
+            HorizontalDivider(color = colores.borde)
+
+            FilaInterruptorPreferencia(
+                icono = Icons.Default.Vibration,
+                titulo = loreTexto("Vibración / Háptica", "Vibration / Haptics"),
+                subtitulo = loreTexto(
+                    "Respuesta táctil en golpes, victorias y recompensas",
+                    "Tactile feedback on hits, victories, and rewards"
+                ),
+                activo = preferencias.vibracionActiva,
+                onCambio = { activo ->
+                    onCambiarVibracionActiva(activo)
+                    if (activo) feedback.vibrar(PatronHapticoLore.LIGERO)
+                }
+            )
+
+            HorizontalDivider(color = colores.borde)
+
+            // Selector de tamaño de texto
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -695,6 +812,7 @@ private fun TarjetaRecurso(
     valor: String,
     icono: ImageVector,
     colorIcono: Color,
+    reducirAnimaciones: Boolean,
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
@@ -712,12 +830,25 @@ private fun TarjetaRecurso(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(imageVector = icono, contentDescription = null, tint = colorIcono)
-            Text(
-                text = valor,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold,
-                color = colores.textoPrincipal
-            )
+            AnimatedContent(
+                targetState = valor,
+                transitionSpec = {
+                    if (reducirAnimaciones) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 3 }) togetherWith
+                                (fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 3 })
+                    }
+                },
+                label = "recursoAnim_$titulo"
+            ) { cantidad ->
+                Text(
+                    text = cantidad,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = colores.textoPrincipal
+                )
+            }
             Text(
                 text = titulo,
                 style = MaterialTheme.typography.labelSmall,
@@ -772,9 +903,21 @@ private fun FilaTienda(
 private fun AtributoBarra(
     nombre: String,
     nivel: Int,
-    progreso: Float
+    progreso: Float,
+    reducirAnimaciones: Boolean
 ) {
     val colores = LocalLoreColors.current
+    var barraVisible by remember(nombre) { mutableStateOf(reducirAnimaciones) }
+    LaunchedEffect(nombre) {
+        barraVisible = true
+    }
+
+    val progresoAnimado by animateFloatAsState(
+        targetValue = if (barraVisible || reducirAnimaciones) progreso.coerceIn(0f, 1f) else 0f,
+        animationSpec = if (reducirAnimaciones) snap() else tween(600, easing = FastOutSlowInEasing),
+        label = "atributoProgreso_$nombre"
+    )
+
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -789,7 +932,7 @@ private fun AtributoBarra(
             )
         }
         LinearProgressIndicator(
-            progress = { progreso },
+            progress = { progresoAnimado },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(8.dp)

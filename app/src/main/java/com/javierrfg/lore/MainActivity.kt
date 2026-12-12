@@ -3,9 +3,12 @@ package com.javierrfg.lore
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModelProvider
+import com.javierrfg.lore.audio.LocalLoreFeedback
+import com.javierrfg.lore.audio.rememberLoreFeedbackManager
 import com.javierrfg.lore.data.AppDatabase
 import com.javierrfg.lore.data.location.ProveedorUbicacionGps
 import com.javierrfg.lore.navigation.AppNavigation
@@ -38,11 +41,11 @@ class MainActivity : ComponentActivity() {
         val grimorioRepository = GrimorioRepository(proveedorUbicacion)
         val grimorioFactory = GrimorioViewModelFactory(grimorioRepository)
 
-        // Tablero Medieval (36 casillas + Cloud Firestore)
+        // Tablero Medieval (Ccasillas + Cloud Firestore)
         val tableroRepository = TableroRepository()
         val tableroFactory = TableroViewModelFactory(tableroRepository)
 
-        // Preferencias de Accesibilidad, Tema e Idioma
+        // Preferencias de Accesibilidad, Tema, Audio e Idioma
         val preferenciasRepository = PreferenciasRepository(applicationContext)
         val preferenciasFactory = PreferenciasViewModelFactory(preferenciasRepository)
 
@@ -54,15 +57,18 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val preferencias by preferenciasViewModel.preferencias.collectAsState()
+            val feedbackManager = rememberLoreFeedbackManager(preferencias = preferencias)
 
             StudyQuestTheme(preferencias = preferencias) {
-                AppNavigation(
-                    appViewModel = appViewModel,
-                    authViewModel = authViewModel,
-                    grimorioViewModel = grimorioViewModel,
-                    tableroViewModel = tableroViewModel,
-                    preferenciasViewModel = preferenciasViewModel
-                )
+                CompositionLocalProvider(LocalLoreFeedback provides feedbackManager) {
+                    AppNavigation(
+                        appViewModel = appViewModel,
+                        authViewModel = authViewModel,
+                        grimorioViewModel = grimorioViewModel,
+                        tableroViewModel = tableroViewModel,
+                        preferenciasViewModel = preferenciasViewModel
+                    )
+                }
             }
         }
     }
