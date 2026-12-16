@@ -54,5 +54,9 @@ data class AppUiState(
     val notificacionLogro: LogroTrofeo? = null,
     val notificacionNivel: Int? = null,
     val animacionLlaveActiva: Boolean = false,
-    val resultadoCofreAnimado: String? = null
+    val resultadoCofreAnimado: String? = null,
+    val progresoCargado: Boolean = false,
+    val tutorialVisto: Boolean = false,
+    val tutorialCompletado: Boolean = false,
+    val tutorialAbiertoManualmente: Boolean = false
 )

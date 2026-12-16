@@ -32,6 +32,9 @@ interface ItemDao {
     @Delete
     suspend fun eliminar(item: Item)
 
+    @Query("DELETE FROM misiones WHERE userId = :userId")
+    suspend fun eliminarMisionesDeUsuario(userId: String)
+
     @Query("SELECT * FROM progreso_usuario WHERE userId = :userId LIMIT 1")
     fun observarProgreso(userId: String): Flow<ProgresoUsuario?>
 
@@ -40,4 +43,7 @@ interface ItemDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun guardarProgreso(progreso: ProgresoUsuario)
+
+    @Query("DELETE FROM progreso_usuario WHERE userId = :userId")
+    suspend fun eliminarProgresoDeUsuario(userId: String)
 }

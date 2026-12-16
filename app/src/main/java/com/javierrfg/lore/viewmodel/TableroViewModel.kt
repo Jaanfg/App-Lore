@@ -87,6 +87,7 @@ class TableroViewModel(
     private var observacionJob: Job? = null
     private var enfoqueJob: Job? = null
     private var turnoJob: Job? = null
+    private var dadoBienvenidaPendiente: Boolean = false
 
     fun establecerUsuario(uid: String) {
         if (uid == uidActual && observacionJob?.isActive == true) return
@@ -94,12 +95,38 @@ class TableroViewModel(
         observacionJob?.cancel()
         enfoqueJob?.cancel()
         turnoJob?.cancel()
+        dadoBienvenidaPendiente = false
 
         if (uid.isBlank()) {
             _uiState.value = TableroUiState()
             return
         }
         iniciarObservacionTablero(uid)
+    }
+
+    fun otorgarDadoBienvenidaTutorial() {
+        if (uidActual.isBlank()) return
+        val actual = _uiState.value
+        if (actual.cargando || actual.estado.uidUsuario.isBlank()) {
+            dadoBienvenidaPendiente = true
+            return
+        }
+        aplicarDadoBienvenida(actual.estado)
+    }
+
+    private fun aplicarDadoBienvenida(estadoBase: EstadoTablero) {
+        val nuevoEstado = estadoBase.copy(
+            dadosDisponibles = estadoBase.dadosDisponibles + 1
+        )
+        _uiState.update {
+            it.copy(
+                estado = nuevoEstado,
+                cargando = false,
+                errorFirestore = null,
+                mensajeBanner = "¡Tutorial completado! Recibiste +1 Dado de bienvenida para el Tablero."
+            )
+        }
+        persistirEstadoEnNube(nuevoEstado)
     }
 
     fun actualizarNivelJugador(nivel: Int) {
@@ -144,11 +171,16 @@ class TableroViewModel(
             repository.observarEstadoTablero(uid).collect { resultado ->
                 resultado.fold(
                     onSuccess = { estadoNube ->
-                        _uiState.update { actual ->
-                            if (actual.animacionDadoActiva || actual.moviendoFicha) {
-                                actual.copy(cargando = false, errorFirestore = null)
-                            } else {
-                                actual.copy(estado = estadoNube, cargando = false, errorFirestore = null)
+                        if (dadoBienvenidaPendiente) {
+                            dadoBienvenidaPendiente = false
+                            aplicarDadoBienvenida(estadoNube)
+                        } else {
+                            _uiState.update { actual ->
+                                if (actual.animacionDadoActiva || actual.moviendoFicha) {
+                                    actual.copy(cargando = false, errorFirestore = null)
+                                } else {
+                                    actual.copy(estado = estadoNube, cargando = false, errorFirestore = null)
+                                }
                             }
                         }
                     },

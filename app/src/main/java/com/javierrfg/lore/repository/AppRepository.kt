@@ -59,6 +59,12 @@ class AppRepository(
         itemDao.insertarVarias(items)
     }
 
+    suspend fun eliminarDatosLocalesUsuario(userId: String) {
+        if (userId.isBlank()) return
+        itemDao.eliminarMisionesDeUsuario(userId)
+        itemDao.eliminarProgresoDeUsuario(userId)
+    }
+
     fun observarProgreso(userId: String): Flow<ProgresoUsuario?> {
         return itemDao.observarProgreso(userId)
     }
@@ -80,10 +86,6 @@ class AppRepository(
         itemDao.guardarProgreso(progreso)
     }
 
-    /**
-     * Descarga el progreso académico y todas las misiones guardadas en Firestore para este usuario.
-     * Si no hay conexión o tarda demasiado, devuelve null sin bloquear el inicio de la app.
-     */
     suspend fun descargarRespaldoNube(uid: String): RespaldoAcademicoNube? {
         if (uid.isBlank()) return null
         return withTimeoutOrNull(TIMEOUT_DESCARGA_MS) {
@@ -104,7 +106,9 @@ class AppRepository(
                         escudosRacha = (map["escudosRacha"] as? Number)?.toInt() ?: 0,
                         tituloHeroe = (map["tituloHeroe"] as? String)
                             ?.takeIf { it.isNotBlank() }
-                            ?: "Aprendiz del Código"
+                            ?: "Aprendiz del Código",
+                        tutorialVisto = (map["tutorialVisto"] as? Boolean) ?: false,
+                        tutorialCompletado = (map["tutorialCompletado"] as? Boolean) ?: false
                     )
                 }
 
@@ -157,6 +161,8 @@ class AppRepository(
                 "cofresAbiertos" to progreso.cofresAbiertos,
                 "escudosRacha" to progreso.escudosRacha,
                 "tituloHeroe" to progreso.tituloHeroe,
+                "tutorialVisto" to progreso.tutorialVisto,
+                "tutorialCompletado" to progreso.tutorialCompletado,
                 "actualizadoEn" to System.currentTimeMillis()
             )
         )

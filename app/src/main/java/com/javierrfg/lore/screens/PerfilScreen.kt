@@ -43,11 +43,16 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.javierrfg.lore.audio.EfectoSonidoLore
 import com.javierrfg.lore.audio.LocalLoreFeedback
 import com.javierrfg.lore.audio.PatronHapticoLore
@@ -62,6 +67,7 @@ import com.javierrfg.lore.model.PrivacidadPerfil
 import com.javierrfg.lore.ui.theme.*
 import com.javierrfg.lore.viewmodel.AppUiState
 import com.javierrfg.lore.viewmodel.AuthUiState
+import kotlinx.coroutines.launch
 
 private data class AtributoAcademico(
     val nombre: String,
@@ -94,6 +100,10 @@ fun PerfilScreen(
     onAbrirCofre: () -> Unit,
     onComprarOfertaTienda: (OfertaTiendaGremio) -> Unit,
     onIrAGremio: () -> Unit,
+    onAbrirTutorial: () -> Unit,
+    onEliminarCuenta: (String?, String?) -> Unit,
+    onErrorGoogleEliminar: (String) -> Unit,
+    onLimpiarErrorAuth: () -> Unit,
     onLimpiarMensaje: () -> Unit,
     onCerrarSesion: () -> Unit,
     onVolver: () -> Unit
@@ -114,6 +124,7 @@ fun PerfilScreen(
     var mostrarEditarPerfil by remember { mutableStateOf(false) }
     var mostrarSheetAjustes by remember { mutableStateOf(false) }
     var mostrarPanelPrivacidad by remember { mutableStateOf(false) }
+    var mostrarDialogoEliminarCuenta by remember { mutableStateOf(false) }
 
     val selectorFotoRapida = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onActualizarFotoPerfil(uri)
@@ -202,6 +213,22 @@ fun PerfilScreen(
         )
     }
 
+    if (mostrarDialogoEliminarCuenta) {
+        DialogoEliminarCuenta(
+            authState = authState,
+            esIngles = esIngles,
+            onConfirmar = onEliminarCuenta,
+            onErrorGoogle = onErrorGoogleEliminar,
+            onLimpiarError = onLimpiarErrorAuth,
+            onCerrar = {
+                if (!authState.eliminandoCuenta) {
+                    onLimpiarErrorAuth()
+                    mostrarDialogoEliminarCuenta = false
+                }
+            }
+        )
+    }
+
     if (mostrarSheetAjustes) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
@@ -279,6 +306,39 @@ fun PerfilScreen(
                 )
 
                 OutlinedButton(
+                    onClick = {
+                        mostrarSheetAjustes = false
+                        onAbrirTutorial()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(grosorBorde, colores.borde),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Icon(LoreIcons.Explorar, null, tint = colores.primario, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = loreTexto("Ver tutorial interactivo", "View Interactive Tutorial"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colores.textoPrincipal,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!uiState.tutorialCompletado) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = colores.acentoOroSuave,
+                            border = BorderStroke(1.dp, colores.acentoOro)
+                        ) {
+                            Text(
+                                text = loreTexto("Premio", "Reward"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colores.textoPrincipal,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                OutlinedButton(
                     onClick = { mostrarSheetAjustes = false; mostrarEditarPerfil = true },
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(grosorBorde, colores.primario),
@@ -298,6 +358,26 @@ fun PerfilScreen(
                     Icon(LoreIcons.CerrarSesion, null, tint = colores.error)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(loreTexto("Cerrar Sesión", "Sign Out"), style = MaterialTheme.typography.labelLarge, color = colores.error)
+                }
+
+                HorizontalDivider(color = colores.borde)
+
+                // Zona de peligro discreta: eliminar cuenta permanentemente
+                TextButton(
+                    onClick = {
+                        onLimpiarErrorAuth()
+                        mostrarSheetAjustes = false
+                        mostrarDialogoEliminarCuenta = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(LoreIcons.Advertencia, null, tint = colores.error, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = loreTexto("Eliminar cuenta permanentemente", "Delete account permanently"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colores.error
+                    )
                 }
             }
         }
@@ -345,7 +425,6 @@ fun PerfilScreen(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Cabecera compacta del Héroe
                 Card(
                     modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = alfaEntrada; translationY = desplazamientoEntrada },
                     shape = RoundedCornerShape(18.dp),
@@ -447,7 +526,6 @@ fun PerfilScreen(
                     }
                 }
 
-                // Inventario en barra compacta
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TarjetaRecurso(loreTexto("Llaves", "Keys"), "${uiState.llaves}", LoreIcons.Llave, colores.acentoOro, reducirAnimaciones, Modifier.weight(1f))
                     TarjetaRecurso(loreTexto("Monedas", "Coins"), "${uiState.monedas}", LoreIcons.Moneda, colores.acentoOro, reducirAnimaciones, Modifier.weight(1f))
@@ -464,12 +542,10 @@ fun PerfilScreen(
                     }
                 }
 
-                // Selector de 2 pestañas (Opción A)
                 SelectorPestanasSantuario(pestanaActiva = pestanaActiva, onSeleccionar = { pestanaActiva = it })
 
                 when (pestanaActiva) {
                     PestanaSantuario.BOTIN_TIENDA -> {
-                        // Cofre del Gremio
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
@@ -515,7 +591,6 @@ fun PerfilScreen(
                             }
                         }
 
-                        // Tienda del Gremio (rotación automática cada 2 días)
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
@@ -551,7 +626,6 @@ fun PerfilScreen(
                     }
 
                     PestanaSantuario.MI_FICHA -> {
-                        // Atributos Académicos
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
@@ -587,7 +661,6 @@ fun PerfilScreen(
                             }
                         }
 
-                        // Resumen de visibilidad pública + acceso directo a El Gremio
                         val publico = authState.perfilPublico
                         val ubicacionPublica = listOf(publico.ciudad, publico.pais).filter { it.isNotBlank() }.joinToString(", ")
                         val estudiosPublicos = listOf(publico.carrera, publico.institucion).filter { it.isNotBlank() }.joinToString(" · ")
@@ -663,6 +736,228 @@ fun PerfilScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogoEliminarCuenta(
+    authState: AuthUiState,
+    esIngles: Boolean,
+    onConfirmar: (String?, String?) -> Unit,
+    onErrorGoogle: (String) -> Unit,
+    onLimpiarError: () -> Unit,
+    onCerrar: () -> Unit
+) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val esGoogle = authState.proveedorAuth == "google"
+    val palabraConfirmacion = if (esIngles) "DELETE" else "ELIMINAR"
+
+    var contrasena by remember { mutableStateOf("") }
+    var mostrarContrasena by remember { mutableStateOf(false) }
+    var textoConfirmacion by remember { mutableStateOf("") }
+
+    val confirmacionLista = if (esGoogle) {
+        textoConfirmacion.trim().equals(palabraConfirmacion, ignoreCase = true)
+    } else {
+        contrasena.length >= 8
+    }
+
+    Dialog(
+        onDismissRequest = onCerrar,
+        properties = DialogProperties(
+            dismissOnBackPress = !authState.eliminandoCuenta,
+            dismissOnClickOutside = !authState.eliminandoCuenta
+        )
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+            border = BorderStroke(grosorBorde + 0.5.dp, colores.error)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(colores.errorSuave),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(LoreIcons.Advertencia, null, tint = colores.error, modifier = Modifier.size(22.dp))
+                    }
+                    Text(
+                        text = loreTexto("Eliminar cuenta", "Delete account"),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colores.error
+                    )
+                }
+
+                Text(
+                    text = loreTexto(
+                        "Esta acción es permanente y no se puede deshacer. Se borrarán tu perfil, misiones, XP, progreso del Tablero Medieval, crónicas del Grimorio, tus hazañas del Gremio y se liberará tu @usuario.",
+                        "This action is permanent and cannot be undone. Your profile, quests, XP, Medieval Board progress, Study Grimoire chronicles, and Guild feats will be deleted, and your @username will be released."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colores.textoSecundario
+                )
+
+                if (esGoogle) {
+                    Text(
+                        text = loreTexto(
+                            "Escribe $palabraConfirmacion y luego confirma tu identidad con Google para eliminar tu cuenta:",
+                            "Type $palabraConfirmacion and then confirm your identity with Google to delete your account:"
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colores.textoPrincipal
+                    )
+
+                    OutlinedTextField(
+                        value = textoConfirmacion,
+                        onValueChange = {
+                            textoConfirmacion = it
+                            onLimpiarError()
+                        },
+                        enabled = !authState.eliminandoCuenta,
+                        label = { Text(loreTexto("Escribe $palabraConfirmacion", "Type $palabraConfirmacion")) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = loreTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Text(
+                        text = loreTexto(
+                            "Por seguridad, ingresa tu contraseña actual para confirmar la eliminación:",
+                            "For security, enter your current password to confirm deletion:"
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colores.textoPrincipal
+                    )
+
+                    OutlinedTextField(
+                        value = contrasena,
+                        onValueChange = {
+                            contrasena = it
+                            onLimpiarError()
+                        },
+                        enabled = !authState.eliminandoCuenta,
+                        label = { Text(loreTexto("Contraseña actual", "Current password")) },
+                        leadingIcon = { Icon(LoreIcons.Contrasena, null, tint = colores.error) },
+                        trailingIcon = {
+                            IconButton(onClick = { mostrarContrasena = !mostrarContrasena }) {
+                                Icon(
+                                    imageVector = if (mostrarContrasena) LoreIcons.OcultarContrasena else LoreIcons.VerContrasena,
+                                    contentDescription = null,
+                                    tint = colores.textoSecundario
+                                )
+                            }
+                        },
+                        visualTransformation = if (mostrarContrasena) VisualTransformation.None else PasswordVisualTransformation(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = loreTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (authState.mensajeError != null) {
+                    Surface(
+                        color = colores.errorSuave,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, colores.error),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(LoreIcons.Advertencia, null, tint = colores.error, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = authState.mensajeError,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colores.error
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onCerrar,
+                        enabled = !authState.eliminandoCuenta,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(grosorBorde, colores.borde),
+                        modifier = Modifier.weight(0.9f).height(46.dp)
+                    ) {
+                        Text(loreTexto("Cancelar", "Cancel"), color = colores.textoPrincipal)
+                    }
+
+                    Button(
+                        onClick = {
+                            onLimpiarError()
+                            if (esGoogle) {
+                                scope.launch {
+                                    lanzarInicioConGoogle(
+                                        context = context,
+                                        esIngles = esIngles,
+                                        onTokenObtenido = { idToken -> onConfirmar(null, idToken) },
+                                        onError = onErrorGoogle
+                                    )
+                                }
+                            } else {
+                                onConfirmar(contrasena, null)
+                            }
+                        },
+                        enabled = confirmacionLista && !authState.eliminandoCuenta,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colores.error,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.weight(1.25f).height(46.dp)
+                    ) {
+                        if (authState.eliminandoCuenta) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        } else {
+                            Text(
+                                text = if (esGoogle) {
+                                    loreTexto("Confirmar con Google", "Confirm with Google")
+                                } else {
+                                    loreTexto("Eliminar cuenta", "Delete account")
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -908,7 +1203,7 @@ private fun PanelAccesibilidadLore(
 
             FilaInterruptorPreferencia(
                 LoreIcons.Vibracion,
-                loreTexto("Vibración / Háptica", "Vibration / Haptics"),
+                loreTexto("Vibración", "Vibration"),
                 loreTexto("Respuesta táctil en golpes, victorias y recompensas", "Tactile feedback on hits, victories, and rewards"),
                 preferencias.vibracionActiva
             ) { activo ->

@@ -5,8 +5,12 @@ import android.net.Uri
 import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.firestore.FieldValue
@@ -57,6 +61,11 @@ class AuthViewModel : ViewModel() {
         private const val COLECCION_USERNAMES = "usernames"
         private const val COLECCION_PUBLICOS = "usuarios_publicos"
         private const val COLECCION_PRIVADOS = "usuarios_privados"
+        private const val COLECCION_USUARIOS = "usuarios"
+        private const val COLECCION_HAZANAS = "gremio_hazanas"
+        private const val SUBCOLECCION_MISIONES = "misiones"
+        private const val SUBCOLECCION_CRONICAS = "cronicas"
+        private const val SUBCOLECCION_TABLERO = "tablero"
         private const val PREFS_AVATAR = "lore_avatar_prefs"
 
         fun limpiarNombreUsuario(entrada: String): String = entrada.trim().replace(" ", "")
@@ -120,6 +129,13 @@ class AuthViewModel : ViewModel() {
         verificarSesionActiva()
     }
 
+    private fun requiereVerificacionPara(user: FirebaseUser, proveedor: String): Boolean {
+        if (proveedor == "google") return false
+        val correo = user.email.orEmpty().trim()
+        if (correo.endsWith(DOMINIO_LORE, ignoreCase = true)) return false
+        return !user.isEmailVerified
+    }
+
     private fun verificarSesionActiva() {
         val usuarioActual = auth.currentUser
         if (usuarioActual == null) {
@@ -141,6 +157,7 @@ class AuthViewModel : ViewModel() {
             correoUsuario = correo,
             proveedorAuth = proveedor,
             perfilCargado = false,
+            requiereVerificarCorreo = requiereVerificacionPara(usuarioActual, proveedor),
             datosPrivados = privadosBase,
             perfilPublico = PerfilPublicoUsuario(
                 uid = usuarioActual.uid,
@@ -149,6 +166,17 @@ class AuthViewModel : ViewModel() {
                 fotoUrl = usuarioActual.photoUrl?.toString().orEmpty()
             )
         )
+
+        viewModelScope.launch {
+            runCatching { usuarioActual.reload().await() }
+            val userFresco = auth.currentUser
+            if (userFresco != null) {
+                _authState.update {
+                    it.copy(requiereVerificarCorreo = requiereVerificacionPara(userFresco, proveedor))
+                }
+            }
+        }
+
         cargarPerfilDesdeFirestore(usuarioActual.uid, correo, proveedor, esNuevoGoogle = false)
     }
 
@@ -160,6 +188,7 @@ class AuthViewModel : ViewModel() {
     }
 
     fun limpiarError() = _authState.update { it.copy(mensajeError = null) }
+    fun limpiarMensajeInfo() = _authState.update { it.copy(mensajeInfo = null) }
     fun limpiarMensajePerfil() = _authState.update { it.copy(mensajePerfil = null) }
     fun resetearDisponibilidadUsuario() = _authState.update { it.copy(usuarioDisponible = null, verificandoUsuario = false) }
     fun limpiarPerfilAmigoSeleccionado() = _authState.update { it.copy(perfilAmigoSeleccionado = null) }
@@ -214,7 +243,7 @@ class AuthViewModel : ViewModel() {
         }
 
         viewModelScope.launch {
-            _authState.update { it.copy(cargando = true, mensajeError = null) }
+            _authState.update { it.copy(cargando = true, mensajeError = null, mensajeInfo = null) }
 
             val correoFinal = if (entradaLimpia.contains("@")) {
                 entradaLimpia
@@ -234,8 +263,14 @@ class AuthViewModel : ViewModel() {
             try {
                 auth.signInWithEmailAndPassword(correoFinal, contrasena).await()
                 val user = auth.currentUser
-                val uid = user?.uid.orEmpty()
-                val correoReal = user?.email ?: correoFinal
+                if (user != null) {
+                    runCatching { user.reload().await() }
+                }
+                val userFresco = auth.currentUser
+                val uid = userFresco?.uid.orEmpty()
+                val correoReal = userFresco?.email ?: correoFinal
+                val faltaVerificar = userFresco != null && requiereVerificacionPara(userFresco, "lore")
+
                 _authState.update {
                     it.copy(
                         estaAutenticado = true,
@@ -244,12 +279,133 @@ class AuthViewModel : ViewModel() {
                         proveedorAuth = "lore",
                         cargando = false,
                         mensajeError = null,
-                        requiereCompletarPerfil = false
+                        mensajeInfo = null,
+                        requiereCompletarPerfil = false,
+                        requiereVerificarCorreo = faltaVerificar
                     )
                 }
                 cargarPerfilDesdeFirestore(uid, correoReal, "lore", esNuevoGoogle = false)
             } catch (_: Exception) {
                 _authState.update { it.copy(cargando = false, mensajeError = "Credenciales incorrectas o cuenta no registrada.") }
+            }
+        }
+    }
+
+    fun enviarRecuperacionContrasena(correoOUsuario: String) {
+        val entradaLimpia = correoOUsuario.trim().removePrefix("@")
+        if (entradaLimpia.isEmpty()) {
+            _authState.update { it.copy(mensajeError = "Ingresa tu correo electrónico o @usuario para recuperar tu contraseña.") }
+            return
+        }
+
+        viewModelScope.launch {
+            _authState.update { it.copy(cargando = true, mensajeError = null, mensajeInfo = null) }
+
+            val correoFinal = if (entradaLimpia.contains("@")) {
+                entradaLimpia
+            } else {
+                val clave = claveUsuario(entradaLimpia)
+                runCatching {
+                    firestore.collection(COLECCION_USERNAMES).document(clave).get().await().getString("correo")
+                }.getOrNull().orEmpty()
+            }
+
+            if (correoFinal.isBlank()) {
+                _authState.update {
+                    it.copy(cargando = false, mensajeError = "No encontramos un correo asociado a @$entradaLimpia.")
+                }
+                return@launch
+            }
+
+            if (correoFinal.endsWith(DOMINIO_LORE, ignoreCase = true)) {
+                _authState.update {
+                    it.copy(
+                        cargando = false,
+                        mensajeError = "Las cuentas antiguas @lore.cl no tienen un correo externo asociado para recibir enlaces de recuperación."
+                    )
+                }
+                return@launch
+            }
+
+            if (!Patterns.EMAIL_ADDRESS.matcher(correoFinal).matches()) {
+                _authState.update { it.copy(cargando = false, mensajeError = "Ingresa un correo electrónico válido.") }
+                return@launch
+            }
+
+            try {
+                auth.sendPasswordResetEmail(correoFinal).await()
+                _authState.update {
+                    it.copy(
+                        cargando = false,
+                        mensajeError = null,
+                        mensajeInfo = "Enviamos un enlace de recuperación a $correoFinal. Revisa tu bandeja de entrada y spam."
+                    )
+                }
+            } catch (e: Exception) {
+                _authState.update {
+                    it.copy(
+                        cargando = false,
+                        mensajeError = e.localizedMessage ?: "No se pudo enviar el correo de recuperación."
+                    )
+                }
+            }
+        }
+    }
+
+    fun comprobarVerificacionCorreo() {
+        val user = auth.currentUser ?: return
+        viewModelScope.launch {
+            _authState.update { it.copy(cargando = true, mensajeError = null, mensajeInfo = null) }
+            try {
+                user.reload().await()
+                val verificado = auth.currentUser?.isEmailVerified == true
+                if (verificado) {
+                    _authState.update {
+                        it.copy(
+                            cargando = false,
+                            requiereVerificarCorreo = false,
+                            mensajeError = null,
+                            mensajeInfo = null
+                        )
+                    }
+                } else {
+                    _authState.update {
+                        it.copy(
+                            cargando = false,
+                            mensajeError = "Tu correo aún no aparece verificado. Abre el enlace que llegó a tu bandeja o spam y vuelve a intentarlo."
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _authState.update {
+                    it.copy(
+                        cargando = false,
+                        mensajeError = e.localizedMessage ?: "No se pudo comprobar la verificación. Revisa tu conexión."
+                    )
+                }
+            }
+        }
+    }
+
+    fun reenviarCorreoVerificacion() {
+        val user = auth.currentUser ?: return
+        viewModelScope.launch {
+            _authState.update { it.copy(cargando = true, mensajeError = null, mensajeInfo = null) }
+            try {
+                user.sendEmailVerification().await()
+                _authState.update {
+                    it.copy(
+                        cargando = false,
+                        mensajeInfo = "Reenviamos el enlace de verificación a ${user.email.orEmpty()}. Revisa también tu carpeta de spam."
+                    )
+                }
+            } catch (e: Exception) {
+                _authState.update {
+                    it.copy(
+                        cargando = false,
+                        mensajeError = e.localizedMessage ?: "Espera unos minutos antes de reenviar el correo de verificación."
+                    )
+                }
             }
         }
     }
@@ -260,7 +416,7 @@ class AuthViewModel : ViewModel() {
             return
         }
 
-        _authState.update { it.copy(cargando = true, mensajeError = null) }
+        _authState.update { it.copy(cargando = true, mensajeError = null, mensajeInfo = null) }
         val credencial = GoogleAuthProvider.getCredential(idToken, null)
         auth.signInWithCredential(credencial).addOnCompleteListener { tarea ->
             if (tarea.isSuccessful) {
@@ -285,6 +441,8 @@ class AuthViewModel : ViewModel() {
                         proveedorAuth = "google",
                         cargando = false,
                         mensajeError = null,
+                        mensajeInfo = null,
+                        requiereVerificarCorreo = false,
                         datosPrivados = privadosGoogle,
                         perfilPublico = it.perfilPublico.copy(
                             uid = uid,
@@ -303,18 +461,28 @@ class AuthViewModel : ViewModel() {
         }
     }
 
-    fun mostrarErrorGoogle(mensaje: String) = _authState.update { it.copy(cargando = false, mensajeError = mensaje) }
+    fun mostrarErrorGoogle(mensaje: String) = _authState.update { it.copy(cargando = false, eliminandoCuenta = false, mensajeError = mensaje) }
 
     fun registrarCuentaLore(
         context: Context,
+        correo: String,
         datos: DatosRegistroLore,
         contrasena: String,
         confirmarContrasena: String,
         fotoUri: Uri?
     ) {
+        val correoLimpio = correo.trim()
         val usuarioLimpio = limpiarNombreUsuario(datos.nombreUsuario)
         validarFormatoUsuario(usuarioLimpio)?.let { err ->
             _authState.update { it.copy(mensajeError = err) }
+            return
+        }
+        if (correoLimpio.isBlank() || !Patterns.EMAIL_ADDRESS.matcher(correoLimpio).matches()) {
+            _authState.update { it.copy(mensajeError = "Ingresa un correo electrónico real y válido.") }
+            return
+        }
+        if (correoLimpio.endsWith(DOMINIO_LORE, ignoreCase = true)) {
+            _authState.update { it.copy(mensajeError = "Usa un correo electrónico real (como Gmail u Outlook) para poder verificar tu cuenta.") }
             return
         }
         if (contrasena.length < 8) {
@@ -331,10 +499,9 @@ class AuthViewModel : ViewModel() {
         }
 
         val clave = claveUsuario(usuarioLimpio)
-        val correoLore = construirCorreoLore(usuarioLimpio)
 
         viewModelScope.launch {
-            _authState.update { it.copy(cargando = true, mensajeError = null) }
+            _authState.update { it.copy(cargando = true, mensajeError = null, mensajeInfo = null) }
             if (!consultarDisponibilidadEnFirestore(clave)) {
                 _authState.update {
                     it.copy(cargando = false, usuarioDisponible = false, mensajeError = "El usuario @$usuarioLimpio ya existe. Elige otro nombre de usuario.")
@@ -343,7 +510,7 @@ class AuthViewModel : ViewModel() {
             }
 
             try {
-                val user = auth.createUserWithEmailAndPassword(correoLore, contrasena).await().user
+                val user = auth.createUserWithEmailAndPassword(correoLimpio, contrasena).await().user
                     ?: throw IllegalStateException("Usuario no creado")
                 val uid = user.uid
 
@@ -366,23 +533,31 @@ class AuthViewModel : ViewModel() {
 
                 val rutaFotoLocal = fotoUri?.let { guardarFotoEnInterno(context, it, uid) }
                 val publico = construirPerfilPublicoFiltrado(uid, privados, "", emptyList(), ultimoResumenLocal)
-                guardarPrivadoYPublicoEnFirestore(uid, correoLore, "lore", privados, publico)
+                guardarPrivadoYPublicoEnFirestore(uid, correoLimpio, "lore", privados, publico)
+
+                val envioVerificacionOk = runCatching { user.sendEmailVerification().await() }.isSuccess
 
                 _authState.value = AuthUiState(
                     estaAutenticado = true,
                     uid = uid,
-                    correoUsuario = correoLore,
+                    correoUsuario = correoLimpio,
                     proveedorAuth = "lore",
                     cargando = false,
                     perfilCargado = true,
                     requiereCompletarPerfil = false,
+                    requiereVerificarCorreo = true,
+                    mensajeInfo = if (envioVerificacionOk) {
+                        "Enviamos un enlace de verificación a $correoLimpio. Ábrelo y luego pulsa \"Ya verifiqué mi correo\"."
+                    } else {
+                        "Cuenta creada. Pulsa \"Reenviar correo\" para recibir tu enlace de verificación."
+                    },
                     datosPrivados = privados,
                     perfilPublico = publico,
                     fotoLocalPath = rutaFotoLocal
                 )
             } catch (_: FirebaseAuthUserCollisionException) {
                 _authState.update {
-                    it.copy(cargando = false, usuarioDisponible = false, mensajeError = "El correo $correoLore ya está registrado. Elige otro nombre de usuario.")
+                    it.copy(cargando = false, mensajeError = "El correo $correoLimpio ya está registrado. Inicia sesión o usa otro correo.")
                 }
             } catch (e: Exception) {
                 _authState.update {
@@ -531,6 +706,172 @@ class AuthViewModel : ViewModel() {
         }
     }
 
+    fun eliminarCuenta(
+        context: Context,
+        contrasena: String? = null,
+        googleIdToken: String? = null,
+        onLimpiarDatosLocales: suspend (String) -> Unit
+    ) {
+        val user = auth.currentUser
+        if (user == null) {
+            _authState.update { it.copy(mensajeError = "No hay una sesión activa para eliminar.") }
+            return
+        }
+
+        val uid = user.uid
+        val estadoActual = _authState.value
+        val proveedor = estadoActual.proveedorAuth
+        val correo = user.email.orEmpty().ifBlank { estadoActual.correoUsuario }
+        val nombreUsuarioActual = estadoActual.datosPrivados.nombreUsuario
+
+        if (proveedor == "google" && googleIdToken.isNullOrBlank()) {
+            _authState.update { it.copy(mensajeError = "Confirma nuevamente con tu cuenta de Google para continuar.") }
+            return
+        }
+        if (proveedor != "google" && contrasena.isNullOrBlank()) {
+            _authState.update { it.copy(mensajeError = "Ingresa tu contraseña actual para confirmar la eliminación.") }
+            return
+        }
+
+        viewModelScope.launch {
+            _authState.update { it.copy(eliminandoCuenta = true, mensajeError = null, mensajePerfil = null) }
+
+            try {
+                // 1. Reautenticar antes de borrar cualquier dato
+                val credencial = if (proveedor == "google") {
+                    GoogleAuthProvider.getCredential(googleIdToken!!, null)
+                } else {
+                    EmailAuthProvider.getCredential(correo, contrasena!!)
+                }
+                user.reauthenticate(credencial).await()
+
+                // 2. Limpiar todos los datos del usuario en Cloud Firestore mientras sigue autenticado
+                limpiarDatosNubeUsuario(uid = uid, nombreUsuario = nombreUsuarioActual)
+
+                // 3. Limpiar datos locales (Room, notificaciones WorkManager y foto local)
+                runCatching { onLimpiarDatosLocales(uid) }
+                eliminarFotoLocalInterna(context, uid)
+
+                // 4. Eliminar definitivamente la cuenta en Firebase Authentication
+                user.delete().await()
+
+                resumenInicializado = false
+                ultimoResumenLocal = ResumenEstadisticasLocal()
+                _authState.value = AuthUiState(
+                    estaAutenticado = false,
+                    perfilCargado = true,
+                    mensajeInfo = "Tu cuenta y todos tus datos de Lore fueron eliminados permanentemente."
+                )
+            } catch (_: FirebaseAuthInvalidCredentialsException) {
+                _authState.update {
+                    it.copy(
+                        eliminandoCuenta = false,
+                        mensajeError = "La contraseña ingresada es incorrecta."
+                    )
+                }
+            } catch (_: FirebaseAuthRecentLoginRequiredException) {
+                _authState.update {
+                    it.copy(
+                        eliminandoCuenta = false,
+                        mensajeError = "Por seguridad, cierra sesión, vuelve a ingresar e intenta eliminar tu cuenta nuevamente."
+                    )
+                }
+            } catch (e: Exception) {
+                _authState.update {
+                    it.copy(
+                        eliminandoCuenta = false,
+                        mensajeError = e.localizedMessage ?: "No se pudo eliminar la cuenta. Intenta nuevamente."
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun limpiarDatosNubeUsuario(uid: String, nombreUsuario: String) {
+        // Subcolección de misiones respaldadas en usuarios_privados/{uid}/misiones
+        runCatching {
+            val misionesSnap = firestore.collection(COLECCION_PRIVADOS)
+                .document(uid)
+                .collection(SUBCOLECCION_MISIONES)
+                .get()
+                .await()
+            misionesSnap.documents.forEach { doc ->
+                runCatching { doc.reference.delete().await() }
+            }
+        }
+
+        // Documento privado
+        runCatching {
+            firestore.collection(COLECCION_PRIVADOS).document(uid).delete().await()
+        }
+
+        // Documento público
+        runCatching {
+            firestore.collection(COLECCION_PUBLICOS).document(uid).delete().await()
+        }
+
+        // Liberar @nombreUsuario en usernames/{clave}
+        if (nombreUsuario.isNotBlank()) {
+            val clave = claveUsuario(nombreUsuario)
+            runCatching {
+                val docRef = firestore.collection(COLECCION_USERNAMES).document(clave)
+                val snap = docRef.get().await()
+                if (snap.exists() && snap.getString("uid") == uid) {
+                    docRef.delete().await()
+                }
+            }
+        }
+
+        // Estado del Tablero Medieval
+        runCatching {
+            firestore.collection(COLECCION_USUARIOS)
+                .document(uid)
+                .collection(SUBCOLECCION_TABLERO)
+                .document("estado")
+                .delete()
+                .await()
+        }
+
+        // Crónicas del Grimorio
+        runCatching {
+            val cronicasSnap = firestore.collection(COLECCION_USUARIOS)
+                .document(uid)
+                .collection(SUBCOLECCION_CRONICAS)
+                .get()
+                .await()
+            cronicasSnap.documents.forEach { doc ->
+                runCatching { doc.reference.delete().await() }
+            }
+        }
+
+        // Documento padre usuarios/{uid}
+        runCatching {
+            firestore.collection(COLECCION_USUARIOS).document(uid).delete().await()
+        }
+
+        // Hazañas propias publicadas en El Gremio
+        runCatching {
+            val hazanasSnap = firestore.collection(COLECCION_HAZANAS)
+                .whereEqualTo("autorUid", uid)
+                .get()
+                .await()
+            hazanasSnap.documents.forEach { doc ->
+                runCatching { doc.reference.delete().await() }
+            }
+        }
+    }
+
+    private suspend fun eliminarFotoLocalInterna(context: Context, uid: String) = withContext(Dispatchers.IO) {
+        runCatching {
+            val carpeta = File(context.filesDir, "avatares")
+            carpeta.listFiles()?.filter { it.name.startsWith("avatar_${uid}_") }?.forEach { it.delete() }
+            context.getSharedPreferences(PREFS_AVATAR, Context.MODE_PRIVATE)
+                .edit()
+                .remove("avatar_$uid")
+                .apply()
+        }
+    }
+
     fun sincronizarResumenPublico(
         nivelActual: Int,
         xpTotal: Int,
@@ -552,7 +893,7 @@ class AuthViewModel : ViewModel() {
 
         val estadoActual = _authState.value
         val uid = estadoActual.uid
-        if (uid.isBlank() || !estadoActual.perfilCargado || estadoActual.requiereCompletarPerfil || !cambioResumen) return
+        if (uid.isBlank() || !estadoActual.perfilCargado || estadoActual.requiereCompletarPerfil || estadoActual.requiereVerificarCorreo || !cambioResumen) return
 
         val publicoFiltrado = construirPerfilPublicoFiltrado(
             uid, estadoActual.datosPrivados, estadoActual.perfilPublico.fotoUrl, estadoActual.perfilPublico.amigosUids, nuevoResumen
@@ -565,7 +906,7 @@ class AuthViewModel : ViewModel() {
 
     fun sincronizarInventarioPrivado(monedas: Int, llaves: Int, escudosRacha: Int) {
         val uid = _authState.value.uid
-        if (uid.isBlank() || !_authState.value.perfilCargado) return
+        if (uid.isBlank() || !_authState.value.perfilCargado || _authState.value.requiereVerificarCorreo) return
         viewModelScope.launch {
             runCatching {
                 firestore.collection(COLECCION_PRIVADOS).document(uid).set(

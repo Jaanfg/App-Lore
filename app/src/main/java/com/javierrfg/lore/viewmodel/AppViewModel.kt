@@ -62,7 +62,9 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 xpExtra == 0 &&
                 cofresAbiertos == 0 &&
                 escudosRacha == 0 &&
-                tituloHeroe == "Aprendiz del Código"
+                tituloHeroe == "Aprendiz del Código" &&
+                !tutorialVisto &&
+                !tutorialCompletado
     }
 
     fun establecerUsuario(uid: String, correo: String) {
@@ -76,21 +78,17 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         primeraCargaTablero = true
         nivelAnteriorRegistrado = null
         _metricasTablero.value = MetricasTableroLogros()
+        _uiState.value = AppUiState()
 
-        if (uid.isBlank()) {
-            _uiState.value = AppUiState()
-            return
-        }
+        if (uid.isBlank()) return
 
         observacionJob = viewModelScope.launch {
             val esPerfilJavier = correo.trim().startsWith("javier@lore", ignoreCase = true)
 
-            // 1. Revisa estado local y respaldo en Firestore antes de inicializar
             val progresoLocalInicial = repository.obtenerProgresoSiExiste(uid)
             val misionesLocalesIniciales = repository.obtenerMisionesLocalesUnaVez(uid)
             val respaldoNube = repository.descargarRespaldoNube(uid)
 
-            // 2. Restaura desde Firestore si Room está vacío (por reinstalación o nuevo dispositivo)
             if (respaldoNube != null) {
                 if (misionesLocalesIniciales.isEmpty() && respaldoNube.misiones.isNotEmpty()) {
                     repository.restaurarMisionesLocales(respaldoNube.misiones)
@@ -102,7 +100,6 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 }
             }
 
-            // 3. Verifica el estado final tras restauración y sincroniza hacia la nube si es necesario
             val progresoFinal = repository.obtenerProgresoSiExiste(uid)
             val misionesFinales = repository.obtenerMisionesLocalesUnaVez(uid)
 
@@ -133,7 +130,6 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                     )
                 )
             } else if (respaldoNube?.progreso == null) {
-                // Primera sincronización de datos locales previos hacia Firestore
                 repository.respaldarProgresoEnNube(progresoFinal)
             }
 
@@ -141,7 +137,6 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 repository.respaldarMisionesEnNube(misionesFinales)
             }
 
-            // 4. Inicia observación reactiva con los datos ya restaurados
             combine(
                 repository.obtenerMisionesPorUsuario(uid),
                 repository.observarProgreso(uid),
@@ -150,6 +145,64 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 Triple(listaMisiones, progreso ?: ProgresoUsuario(userId = uid), metricasTablero)
             }.collect { (listaMisiones, progreso, metricasTablero) ->
                 actualizarEstado(listaMisiones, progreso, metricasTablero)
+            }
+        }
+    }
+
+    suspend fun eliminarDatosLocalesUsuario(uid: String) {
+        if (uid.isBlank()) return
+        observacionJob?.cancel()
+        progresoMutex.withLock {
+            repository.eliminarDatosLocalesUsuario(uid)
+        }
+        if (uid == userIdActual) {
+            userIdActual = ""
+            idsLogrosNotificados.clear()
+            colaNotificacionesLogros.clear()
+            primeraCargaAcademica = true
+            primeraCargaTablero = true
+            nivelAnteriorRegistrado = null
+            _metricasTablero.value = MetricasTableroLogros()
+            _uiState.value = AppUiState()
+        }
+    }
+
+    fun abrirTutorialManual() {
+        _uiState.update { it.copy(tutorialAbiertoManualmente = true) }
+    }
+
+    fun saltarTutorial() {
+        _uiState.update { it.copy(tutorialVisto = true, tutorialAbiertoManualmente = false) }
+        if (userIdActual.isBlank()) return
+        viewModelScope.launch {
+            progresoMutex.withLock {
+                val progreso = repository.obtenerProgresoActual(userIdActual)
+                if (!progreso.tutorialVisto) {
+                    repository.guardarProgreso(progreso.copy(tutorialVisto = true))
+                }
+            }
+        }
+    }
+
+    fun completarTutorial(onPrimeraVezCompletado: () -> Unit) {
+        _uiState.update { it.copy(tutorialVisto = true, tutorialAbiertoManualmente = false) }
+        if (userIdActual.isBlank()) return
+        viewModelScope.launch {
+            var esPrimeraVez = false
+            progresoMutex.withLock {
+                val progreso = repository.obtenerProgresoActual(userIdActual)
+                esPrimeraVez = !progreso.tutorialCompletado
+                if (!progreso.tutorialVisto || !progreso.tutorialCompletado) {
+                    repository.guardarProgreso(
+                        progreso.copy(
+                            tutorialVisto = true,
+                            tutorialCompletado = true
+                        )
+                    )
+                }
+            }
+            if (esPrimeraVez) {
+                onPrimeraVezCompletado()
             }
         }
     }
@@ -222,6 +275,7 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
             xpTotal = xpTotal,
             rachaDias = rachaCalculada,
             nivelActual = nivel,
+            tutorialCompletado = progreso.tutorialCompletado,
             metricasTablero = metricasTablero
         )
 
@@ -283,7 +337,10 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 tituloHeroe = progreso.tituloHeroe,
                 logros = logrosCalculados,
                 notificacionLogro = notificacionActiva,
-                notificacionNivel = nuevoNivelAlcanzado ?: estadoActual.notificacionNivel
+                notificacionNivel = nuevoNivelAlcanzado ?: estadoActual.notificacionNivel,
+                progresoCargado = true,
+                tutorialVisto = progreso.tutorialVisto,
+                tutorialCompletado = progreso.tutorialCompletado
             )
         }
     }
@@ -296,8 +353,10 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         xpTotal: Int,
         rachaDias: Int,
         nivelActual: Int,
+        tutorialCompletado: Boolean,
         metricasTablero: MetricasTableroLogros
     ): List<LogroTrofeo> = listOf(
+        LogroTrofeo(16, "Tutorial Completado", "Completa el tutorial interactivo de bienvenida", "Trofeo de Bronce • Primera Chispa", RangoTrofeo.BRONCE, if (tutorialCompletado) 1 else 0, 1, CategoriaLogro.ACADEMICO),
         LogroTrofeo(1, "Primer Paso Académico", "Registra tu primera misión por asignatura", "Trofeo de Bronce • Inicio del Aventurero", RangoTrofeo.BRONCE, totalMisiones, 1, CategoriaLogro.ACADEMICO),
         LogroTrofeo(2, "Primera Entrega Cumplida", "Completa 1 misión académica", "Trofeo de Bronce • Cumplimiento Inicial", RangoTrofeo.BRONCE, totalCompletadas, 1, CategoriaLogro.ACADEMICO),
         LogroTrofeo(3, "Cazador de Jefes", "Derrota a 1 jefe mediante Batalla de Enfoque", "Trofeo de Bronce • Primera Victoria", RangoTrofeo.BRONCE, jefesDerrotados, 1, CategoriaLogro.ACADEMICO),

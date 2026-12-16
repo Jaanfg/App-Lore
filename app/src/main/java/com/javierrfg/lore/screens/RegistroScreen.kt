@@ -1,6 +1,7 @@
 package com.javierrfg.lore.screens
 
 import android.net.Uri
+import android.util.Patterns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,7 +50,7 @@ fun RegistroScreen(
     esCompletarPerfilGoogle: Boolean,
     onVerificarUsuario: (String) -> Unit,
     onResetearDisponibilidad: () -> Unit,
-    onRegistrarLore: (DatosRegistroLore, String, String, Uri?) -> Unit,
+    onRegistrarLore: (String, DatosRegistroLore, String, String, Uri?) -> Unit,
     onCompletarPerfilGoogle: (DatosRegistroLore, Uri?) -> Unit,
     onIniciarConGoogle: (String) -> Unit,
     onErrorGoogle: (String) -> Unit,
@@ -66,6 +67,7 @@ fun RegistroScreen(
     var pasoActual by remember(esCompletarPerfilGoogle) { mutableIntStateOf(if (esCompletarPerfilGoogle) 2 else 1) }
 
     var nombreUsuario by remember(authState.datosPrivados.nombreUsuario) { mutableStateOf(authState.datosPrivados.nombreUsuario) }
+    var correoElectronico by remember { mutableStateOf("") }
     var contrasena by remember { mutableStateOf("") }
     var confirmarContrasena by remember { mutableStateOf("") }
     var mostrarPass by remember { mutableStateOf(false) }
@@ -93,7 +95,10 @@ fun RegistroScreen(
     val usuarioLimpio = remember(nombreUsuario) { AuthViewModel.limpiarNombreUsuario(nombreUsuario) }
     val faltantesUsuario = remember(usuarioLimpio, esIngles) { AuthViewModel.obtenerFaltantesUsuario(usuarioLimpio, esIngles) }
     val usuarioValido = faltantesUsuario.isEmpty()
-    val correoGenerado = remember(usuarioLimpio, usuarioValido) { if (usuarioValido) AuthViewModel.construirCorreoLore(usuarioLimpio) else "" }
+    val correoLimpio = correoElectronico.trim()
+    val correoValido = correoLimpio.isNotBlank() &&
+            Patterns.EMAIL_ADDRESS.matcher(correoLimpio).matches() &&
+            !correoLimpio.endsWith(AuthViewModel.DOMINIO_LORE, ignoreCase = true)
     val errorVisible = errorLocal ?: authState.mensajeError
 
     alertaFaltantesUsuario?.let { faltantes ->
@@ -235,39 +240,28 @@ fun RegistroScreen(
 
                         PanelRequisitosUsuario(usuario = usuarioLimpio, faltantes = faltantesUsuario)
 
-                        if (correoGenerado.isNotBlank()) {
-                            val colorEstado = when (authState.usuarioDisponible) {
-                                true -> colores.exito
-                                false -> colores.error
-                                null -> colores.primario
-                            }
+                        if (usuarioValido && authState.usuarioDisponible != null) {
+                            val disponible = authState.usuarioDisponible == true
+                            val colorEstado = if (disponible) colores.exito else colores.error
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
-                                color = when (authState.usuarioDisponible) {
-                                    true -> colores.exitoSuave
-                                    false -> colores.errorSuave
-                                    null -> colores.primarioSuave
-                                },
+                                color = if (disponible) colores.exitoSuave else colores.errorSuave,
                                 border = BorderStroke(1.dp, colorEstado.copy(alpha = 0.6f))
                             ) {
                                 Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Icon(
-                                        imageVector = when (authState.usuarioDisponible) {
-                                            true -> LoreIcons.Completado
-                                            false -> LoreIcons.Advertencia
-                                            null -> LoreIcons.Correo
-                                        },
+                                        imageVector = if (disponible) LoreIcons.Completado else LoreIcons.Advertencia,
                                         contentDescription = null,
                                         tint = colorEstado,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
                                         text = textoConNegrita(
-                                            texto = when (authState.usuarioDisponible) {
-                                                true -> loreTexto("Disponible: **@$usuarioLimpio** ($correoGenerado)", "Available: **@$usuarioLimpio** ($correoGenerado)")
-                                                false -> loreTexto("No disponible: **@$usuarioLimpio**", "Unavailable: **@$usuarioLimpio**")
-                                                null -> loreTexto("Correo Lore asignado: **$correoGenerado**", "Assigned Lore email: **$correoGenerado**")
+                                            texto = if (disponible) {
+                                                loreTexto("Usuario disponible: **@$usuarioLimpio**", "Username available: **@$usuarioLimpio**")
+                                            } else {
+                                                loreTexto("No disponible: **@$usuarioLimpio**", "Unavailable: **@$usuarioLimpio**")
                                             },
                                             colorDestacado = colorEstado
                                         ),
@@ -277,6 +271,28 @@ fun RegistroScreen(
                                 }
                             }
                         }
+
+                        OutlinedTextField(
+                            value = correoElectronico,
+                            onValueChange = { correoElectronico = it; errorLocal = null; onLimpiarError() },
+                            label = { Text(loreTexto("Correo electrónico *", "Email address *")) },
+                            placeholder = { Text("nombre@correo.com") },
+                            supportingText = {
+                                Text(
+                                    loreTexto(
+                                        "Te enviaremos un enlace para verificar tu cuenta y recuperar tu contraseña.",
+                                        "We'll send a link to verify your account and reset your password."
+                                    )
+                                )
+                            },
+                            leadingIcon = { Icon(LoreIcons.Correo, null, tint = colores.primario) },
+                            isError = correoElectronico.isNotBlank() && !correoValido,
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = loreTextFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
                         OutlinedTextField(
                             value = contrasena,
@@ -321,6 +337,7 @@ fun RegistroScreen(
                                 when {
                                     !usuarioValido -> alertaFaltantesUsuario = faltantesUsuario
                                     authState.usuarioDisponible == false -> errorLocal = if (esIngles) "Choose an available username." else "Elige un nombre de usuario disponible."
+                                    !correoValido -> errorLocal = if (esIngles) "Enter a valid personal email address." else "Ingresa un correo electrónico real y válido."
                                     contrasena.length < 8 -> errorLocal = if (esIngles) "Password must be at least 8 characters." else "La contraseña debe tener al menos 8 caracteres."
                                     contrasena != confirmarContrasena -> errorLocal = if (esIngles) "Passwords do not match." else "Las contraseñas no coinciden."
                                     else -> { errorLocal = null; onLimpiarError(); pasoActual = 2 }
@@ -563,7 +580,7 @@ fun RegistroScreen(
                                     )
                                     errorLocal = null
                                     if (esCompletarPerfilGoogle) onCompletarPerfilGoogle(datos, fotoSeleccionadaUri)
-                                    else onRegistrarLore(datos, contrasena, confirmarContrasena, fotoSeleccionadaUri)
+                                    else onRegistrarLore(correoLimpio, datos, contrasena, confirmarContrasena, fotoSeleccionadaUri)
                                 },
                                 enabled = !authState.cargando,
                                 shape = RoundedCornerShape(12.dp),
@@ -649,7 +666,7 @@ private fun AvisoErrorFormulario(mensaje: String) {
 }
 
 /**
- * Controles reutilizables de privacidad: el usuario elige exactamente qué pueden ver otros usuarios.
+ * Controles de privacidad: el usuario elige exactamente qué pueden ver otros usuarios.
  */
 @Composable
 internal fun SelectorPrivacidadCompacto(

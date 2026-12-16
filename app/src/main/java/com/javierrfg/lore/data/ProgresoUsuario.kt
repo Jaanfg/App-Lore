@@ -12,5 +12,7 @@ data class ProgresoUsuario(
     val xpExtra: Int = 0,
     val cofresAbiertos: Int = 0,
     val escudosRacha: Int = 0,
-    val tituloHeroe: String = "Aprendiz del Código"
+    val tituloHeroe: String = "Aprendiz del Código",
+    val tutorialVisto: Boolean = false,
+    val tutorialCompletado: Boolean = false
 )

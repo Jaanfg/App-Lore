@@ -50,10 +50,12 @@ import java.io.File
 fun LoginScreen(
     authState: AuthUiState,
     onIniciarSesion: (String, String) -> Unit,
+    onRecuperarContrasena: (String) -> Unit,
     onIniciarConGoogle: (String) -> Unit,
     onErrorGoogle: (String) -> Unit,
     onIrARegistro: () -> Unit,
-    onLimpiarError: () -> Unit
+    onLimpiarError: () -> Unit,
+    onLimpiarInfo: () -> Unit
 ) {
     val colores = LocalLoreColors.current
     val grosorBorde = colores.bordeGrosorDp.dp
@@ -64,6 +66,70 @@ fun LoginScreen(
     var correoOUsuario by remember { mutableStateOf("") }
     var contrasena by remember { mutableStateOf("") }
     var mostrarContrasena by remember { mutableStateOf(false) }
+
+    var mostrarDialogoRecuperacion by remember { mutableStateOf(false) }
+    var campoRecuperacion by remember { mutableStateOf("") }
+
+    if (mostrarDialogoRecuperacion) {
+        AlertDialog(
+            onDismissRequest = { mostrarDialogoRecuperacion = false },
+            containerColor = colores.superficie,
+            icon = { Icon(LoreIcons.Correo, null, tint = colores.primario) },
+            title = {
+                Text(
+                    text = loreTexto("Recuperar contraseña", "Reset password"),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colores.textoPrincipal
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = loreTexto(
+                            "Ingresa tu correo electrónico o @usuario Lore. Te enviaremos un enlace oficial para crear una nueva contraseña.",
+                            "Enter your email or Lore @username. We will send an official link to set a new password."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colores.textoSecundario
+                    )
+                    OutlinedTextField(
+                        value = campoRecuperacion,
+                        onValueChange = { campoRecuperacion = it },
+                        label = { Text(loreTexto("Correo o @usuario", "Email or @username")) },
+                        leadingIcon = { Icon(LoreIcons.Correo, null, tint = colores.primario) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = loreTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        mostrarDialogoRecuperacion = false
+                        onRecuperarContrasena(campoRecuperacion.trim())
+                    },
+                    enabled = campoRecuperacion.trim().isNotEmpty() && !authState.cargando,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colores.primario,
+                        contentColor = colores.sobrePrimario
+                    )
+                ) {
+                    Text(
+                        text = loreTexto("Enviar enlace", "Send link"),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { mostrarDialogoRecuperacion = false }) {
+                    Text(loreTexto("Cancelar", "Cancel"))
+                }
+            }
+        )
+    }
 
     FondoPergaminoLore {
         Column(
@@ -126,6 +192,7 @@ fun LoginScreen(
                         onValueChange = {
                             correoOUsuario = it
                             onLimpiarError()
+                            onLimpiarInfo()
                         },
                         label = {
                             Text(loreTexto("Usuario Lore o correo", "Lore username or email"))
@@ -149,6 +216,7 @@ fun LoginScreen(
                         onValueChange = {
                             contrasena = it
                             onLimpiarError()
+                            onLimpiarInfo()
                         },
                         label = { Text(loreTexto("Contraseña", "Password")) },
                         leadingIcon = {
@@ -185,6 +253,55 @@ fun LoginScreen(
                         colors = loreTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = {
+                                onLimpiarError()
+                                onLimpiarInfo()
+                                campoRecuperacion = correoOUsuario.trim()
+                                mostrarDialogoRecuperacion = true
+                            },
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                text = loreTexto("¿Olvidaste tu contraseña?", "Forgot your password?"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colores.primario
+                            )
+                        }
+                    }
+
+                    if (authState.mensajeInfo != null) {
+                        Surface(
+                            color = colores.exitoSuave,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(grosorBorde, colores.exito),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = LoreIcons.Completado,
+                                    contentDescription = null,
+                                    tint = colores.exito,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = authState.mensajeInfo,
+                                    color = colores.exito,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
 
                     if (authState.mensajeError != null) {
                         Surface(
@@ -259,6 +376,7 @@ fun LoginScreen(
                     OutlinedButton(
                         onClick = {
                             onLimpiarError()
+                            onLimpiarInfo()
                             scope.launch {
                                 lanzarInicioConGoogle(
                                     context = context,
@@ -293,7 +411,11 @@ fun LoginScreen(
                     }
 
                     TextButton(
-                        onClick = onIrARegistro,
+                        onClick = {
+                            onLimpiarError()
+                            onLimpiarInfo()
+                            onIrARegistro()
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(

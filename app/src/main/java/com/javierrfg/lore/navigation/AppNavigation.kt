@@ -34,11 +34,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.javierrfg.lore.audio.EfectoSonidoLore
 import com.javierrfg.lore.audio.LocalLoreFeedback
 import com.javierrfg.lore.audio.PatronHapticoLore
+import com.javierrfg.lore.components.TutorialInteractivoDialog
 import com.javierrfg.lore.model.TipoHazana
 import com.javierrfg.lore.model.TrofeoPublico
 import com.javierrfg.lore.notifications.NotificacionesLoreScheduler
@@ -54,6 +56,7 @@ import com.javierrfg.lore.viewmodel.RangoTrofeo
 import com.javierrfg.lore.viewmodel.TableroViewModel
 import kotlinx.coroutines.delay
 
+private const val RUTA_VERIFICAR_CORREO = "verificar_correo"
 private const val RUTA_GREMIO = "gremio"
 private const val RUTA_CHAT_GREMIO = "gremio_chat/{amigoUid}"
 private fun crearRutaChatGremio(amigoUid: String): String = "gremio_chat/$amigoUid"
@@ -68,6 +71,8 @@ fun AppNavigation(
     gremioViewModel: GremioViewModel = viewModel()
 ) {
     val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val rutaActual = backStackEntry?.destination?.route
     val context = LocalContext.current
     val uiState by appViewModel.uiState.collectAsState()
     val authState by authViewModel.authState.collectAsState()
@@ -81,6 +86,7 @@ fun AppNavigation(
     val destinoInicial = when {
         !authState.estaAutenticado -> Rutas.LOGIN
         authState.requiereCompletarPerfil -> Rutas.REGISTRO
+        authState.requiereVerificarCorreo -> RUTA_VERIFICAR_CORREO
         else -> Rutas.INICIO
     }
 
@@ -91,9 +97,8 @@ fun AppNavigation(
         authViewModel.cargarFotoLocalGuardada(context, authState.uid)
     }
 
-    // Programa/actualiza notificaciones locales (2 días antes, mismo día y atraso)
-    LaunchedEffect(authState.estaAutenticado, authState.uid, uiState.misiones) {
-        if (authState.estaAutenticado && authState.uid.isNotBlank()) {
+    LaunchedEffect(authState.estaAutenticado, authState.requiereVerificarCorreo, authState.uid, uiState.misiones) {
+        if (authState.estaAutenticado && !authState.requiereVerificarCorreo && authState.uid.isNotBlank()) {
             NotificacionesLoreScheduler.sincronizarRecordatorios(
                 context = context,
                 uid = authState.uid,
@@ -136,11 +141,11 @@ fun AppNavigation(
     }
 
     LaunchedEffect(
-        authState.uid, authState.perfilCargado, authState.requiereCompletarPerfil,
+        authState.uid, authState.perfilCargado, authState.requiereCompletarPerfil, authState.requiereVerificarCorreo,
         uiState.nivelActual, uiState.xpTotal, uiState.tituloHeroe,
         uiState.rachaDias, uiState.totalCompletadas, uiState.misiones, uiState.logros
     ) {
-        if (authState.estaAutenticado && authState.perfilCargado && !authState.requiereCompletarPerfil) {
+        if (authState.estaAutenticado && authState.perfilCargado && !authState.requiereCompletarPerfil && !authState.requiereVerificarCorreo) {
             val asignaturas = uiState.misiones.map { it.asignatura }.filter { it.isNotBlank() }
             val trofeos = uiState.logros.filter { it.obtenido }.map { TrofeoPublico(it.id, it.titulo, it.rango.etiqueta) }
             authViewModel.sincronizarResumenPublico(
@@ -156,8 +161,8 @@ fun AppNavigation(
         }
     }
 
-    LaunchedEffect(authState.uid, authState.perfilCargado, uiState.monedas, uiState.llaves, uiState.escudosRacha) {
-        if (authState.estaAutenticado && authState.perfilCargado) {
+    LaunchedEffect(authState.uid, authState.perfilCargado, authState.requiereVerificarCorreo, uiState.monedas, uiState.llaves, uiState.escudosRacha) {
+        if (authState.estaAutenticado && authState.perfilCargado && !authState.requiereVerificarCorreo) {
             authViewModel.sincronizarInventarioPrivado(uiState.monedas, uiState.llaves, uiState.escudosRacha)
         }
     }
@@ -179,10 +184,15 @@ fun AppNavigation(
         }
     }
 
-    LaunchedEffect(authState.estaAutenticado, authState.requiereCompletarPerfil) {
+    LaunchedEffect(
+        authState.estaAutenticado,
+        authState.requiereCompletarPerfil,
+        authState.requiereVerificarCorreo
+    ) {
         val destino = when {
             !authState.estaAutenticado -> Rutas.LOGIN
             authState.requiereCompletarPerfil -> Rutas.REGISTRO
+            authState.requiereVerificarCorreo -> RUTA_VERIFICAR_CORREO
             else -> Rutas.INICIO
         }
         if (navController.currentDestination?.route != destino) {
@@ -190,9 +200,9 @@ fun AppNavigation(
         }
     }
 
-    LaunchedEffect(authState.estaAutenticado, uiState.notificacionLogro) {
+    LaunchedEffect(authState.estaAutenticado, authState.requiereVerificarCorreo, uiState.notificacionLogro) {
         val logro = uiState.notificacionLogro
-        if (authState.estaAutenticado && logro != null) {
+        if (authState.estaAutenticado && !authState.requiereVerificarCorreo && logro != null) {
             feedback.feedbackEvento(EfectoSonidoLore.TROFEO, PatronHapticoLore.EXITO)
             gremioViewModel.publicarHazanaAutomatica(
                 claveUnica = "trofeo_${logro.id}",
@@ -205,9 +215,9 @@ fun AppNavigation(
         }
     }
 
-    LaunchedEffect(authState.estaAutenticado, uiState.notificacionNivel) {
+    LaunchedEffect(authState.estaAutenticado, authState.requiereVerificarCorreo, uiState.notificacionNivel) {
         val nivel = uiState.notificacionNivel
-        if (authState.estaAutenticado && nivel != null) {
+        if (authState.estaAutenticado && !authState.requiereVerificarCorreo && nivel != null) {
             feedback.feedbackEvento(EfectoSonidoLore.SUBIR_NIVEL, PatronHapticoLore.EXITO)
             gremioViewModel.publicarHazanaAutomatica(
                 claveUnica = "nivel_$nivel",
@@ -226,13 +236,16 @@ fun AppNavigation(
                 LoginScreen(
                     authState = authState,
                     onIniciarSesion = { correoOUsuario, pass -> authViewModel.iniciarSesion(correoOUsuario, pass) },
+                    onRecuperarContrasena = { correoOUsuario -> authViewModel.enviarRecuperacionContrasena(correoOUsuario) },
                     onIniciarConGoogle = { idToken -> authViewModel.iniciarSesionConGoogle(idToken) },
                     onErrorGoogle = { msg -> authViewModel.mostrarErrorGoogle(msg) },
                     onIrARegistro = {
                         authViewModel.limpiarError()
+                        authViewModel.limpiarMensajeInfo()
                         navController.navigate(Rutas.REGISTRO)
                     },
-                    onLimpiarError = { authViewModel.limpiarError() }
+                    onLimpiarError = { authViewModel.limpiarError() },
+                    onLimpiarInfo = { authViewModel.limpiarMensajeInfo() }
                 )
             }
 
@@ -242,8 +255,8 @@ fun AppNavigation(
                     esCompletarPerfilGoogle = authState.estaAutenticado && authState.requiereCompletarPerfil,
                     onVerificarUsuario = { authViewModel.verificarDisponibilidadUsuario(it) },
                     onResetearDisponibilidad = { authViewModel.resetearDisponibilidadUsuario() },
-                    onRegistrarLore = { datos, pass, confirmar, fotoUri ->
-                        authViewModel.registrarCuentaLore(context, datos, pass, confirmar, fotoUri)
+                    onRegistrarLore = { correo, datos, pass, confirmar, fotoUri ->
+                        authViewModel.registrarCuentaLore(context, correo, datos, pass, confirmar, fotoUri)
                     },
                     onCompletarPerfilGoogle = { datos, fotoUri ->
                         authViewModel.completarPerfilGoogle(context, datos, fotoUri)
@@ -256,6 +269,15 @@ fun AppNavigation(
                     },
                     onCerrarSesionGoogle = { authViewModel.cerrarSesion() },
                     onLimpiarError = { authViewModel.limpiarError() }
+                )
+            }
+
+            composable(RUTA_VERIFICAR_CORREO) {
+                VerificarCorreoScreen(
+                    authState = authState,
+                    onComprobarVerificacion = { authViewModel.comprobarVerificacionCorreo() },
+                    onReenviarCorreo = { authViewModel.reenviarCorreoVerificacion() },
+                    onCerrarSesion = { authViewModel.cerrarSesion() }
                 )
             }
 
@@ -538,6 +560,20 @@ fun AppNavigation(
                         appViewModel.comprarOfertaTienda(oferta)
                     },
                     onIrAGremio = { navController.navigate(RUTA_GREMIO) },
+                    onAbrirTutorial = { appViewModel.abrirTutorialManual() },
+                    onEliminarCuenta = { contrasena, googleIdToken ->
+                        authViewModel.eliminarCuenta(
+                            context = context,
+                            contrasena = contrasena,
+                            googleIdToken = googleIdToken,
+                            onLimpiarDatosLocales = { uidEliminado ->
+                                NotificacionesLoreScheduler.cancelarRecordatorios(context)
+                                appViewModel.eliminarDatosLocalesUsuario(uidEliminado)
+                            }
+                        )
+                    },
+                    onErrorGoogleEliminar = { authViewModel.mostrarErrorGoogle(it) },
+                    onLimpiarErrorAuth = { authViewModel.limpiarError() },
                     onLimpiarMensaje = {
                         appViewModel.limpiarMensajeRecompensa()
                         authViewModel.limpiarMensajePerfil()
@@ -557,7 +593,7 @@ fun AppNavigation(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             AnimatedVisibility(
-                visible = authState.estaAutenticado && uiState.notificacionNivel != null,
+                visible = authState.estaAutenticado && !authState.requiereVerificarCorreo && uiState.notificacionNivel != null,
                 enter = if (reducirAnimaciones) EnterTransition.None else slideInVertically { -it } + fadeIn(),
                 exit = if (reducirAnimaciones) ExitTransition.None else slideOutVertically { -it } + fadeOut()
             ) {
@@ -567,7 +603,7 @@ fun AppNavigation(
             }
 
             AnimatedVisibility(
-                visible = authState.estaAutenticado && uiState.notificacionLogro != null,
+                visible = authState.estaAutenticado && !authState.requiereVerificarCorreo && uiState.notificacionLogro != null,
                 enter = if (reducirAnimaciones) EnterTransition.None else slideInVertically { -it } + fadeIn(),
                 exit = if (reducirAnimaciones) ExitTransition.None else slideOutVertically { -it } + fadeOut()
             ) {
@@ -582,6 +618,26 @@ fun AppNavigation(
                     )
                 }
             }
+        }
+
+        val mostrarTutorialAuto = authState.estaAutenticado &&
+                !authState.requiereCompletarPerfil &&
+                !authState.requiereVerificarCorreo &&
+                rutaActual == Rutas.INICIO &&
+                uiState.progresoCargado &&
+                !uiState.tutorialVisto
+
+        if (mostrarTutorialAuto || uiState.tutorialAbiertoManualmente) {
+            TutorialInteractivoDialog(
+                yaCompletado = uiState.tutorialCompletado,
+                reducirAnimaciones = reducirAnimaciones,
+                onSaltar = { appViewModel.saltarTutorial() },
+                onCompletar = {
+                    appViewModel.completarTutorial {
+                        tableroViewModel.otorgarDadoBienvenidaTutorial()
+                    }
+                }
+            )
         }
 
         if (uiState.animacionLlaveActiva) {
