@@ -550,8 +550,10 @@ fun AppNavigation(
                     onCambiarEscalaTexto = { preferenciasViewModel.cambiarEscalaTexto(it) },
                     onCambiarIdioma = { preferenciasViewModel.cambiarIdioma(it) },
                     onRestablecerPreferencias = { preferenciasViewModel.restablecerTodo() },
-                    onActualizarFotoPerfil = { authViewModel.actualizarFotoPerfil(context, it) },
-                    onActualizarDatosPerfil = { datos, foto -> authViewModel.actualizarPerfilExistente(context, datos, foto) },
+                    onActualizarFotoPerfil = { authViewModel.actualizarFotoPerfil(context, it, eliminarFoto = false) },
+                    onEliminarFotoPerfil = { authViewModel.actualizarFotoPerfil(context, null, eliminarFoto = true) },
+                    onActualizarDatosPerfil = { datos, foto, eliminarFoto ->
+                        authViewModel.actualizarPerfilExistente(context, datos, foto, eliminarFoto) },
                     onActualizarPrivacidad = { authViewModel.actualizarPrivacidad(it) },
                     onAbrirCofre = { appViewModel.abrirCofre() },
                     onComprarOfertaTienda = { oferta ->

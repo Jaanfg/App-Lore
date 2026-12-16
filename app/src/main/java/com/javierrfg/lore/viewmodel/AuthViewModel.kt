@@ -22,6 +22,7 @@ import com.javierrfg.lore.model.PerfilPublicoUsuario
 import com.javierrfg.lore.model.PrivacidadPerfil
 import com.javierrfg.lore.model.TrofeoPublico
 import com.javierrfg.lore.model.VisibilidadNombre
+import com.javierrfg.lore.util.AvatarSyncHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -510,6 +511,8 @@ class AuthViewModel : ViewModel() {
             }
 
             try {
+                val fotoSincronizada = fotoUri?.let { AvatarSyncHelper.comprimirUriADataUri(context, it) }.orEmpty()
+
                 val user = auth.createUserWithEmailAndPassword(correoLimpio, contrasena).await().user
                     ?: throw IllegalStateException("Usuario no creado")
                 val uid = user.uid
@@ -531,8 +534,7 @@ class AuthViewModel : ViewModel() {
                     user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(privados.nombre).build()).await()
                 }
 
-                val rutaFotoLocal = fotoUri?.let { guardarFotoEnInterno(context, it, uid) }
-                val publico = construirPerfilPublicoFiltrado(uid, privados, "", emptyList(), ultimoResumenLocal)
+                val publico = construirPerfilPublicoFiltrado(uid, privados, fotoSincronizada, emptyList(), ultimoResumenLocal)
                 guardarPrivadoYPublicoEnFirestore(uid, correoLimpio, "lore", privados, publico)
 
                 val envioVerificacionOk = runCatching { user.sendEmailVerification().await() }.isSuccess
@@ -553,7 +555,7 @@ class AuthViewModel : ViewModel() {
                     },
                     datosPrivados = privados,
                     perfilPublico = publico,
-                    fotoLocalPath = rutaFotoLocal
+                    fotoLocalPath = null
                 )
             } catch (_: FirebaseAuthUserCollisionException) {
                 _authState.update {
@@ -567,7 +569,11 @@ class AuthViewModel : ViewModel() {
         }
     }
 
-    fun completarPerfilGoogle(context: Context, datos: DatosRegistroLore, fotoUri: Uri?) {
+    fun completarPerfilGoogle(
+        context: Context,
+        datos: DatosRegistroLore,
+        fotoUri: Uri?
+    ) {
         val user = auth.currentUser ?: return
         val uid = user.uid
         val usuarioLimpio = limpiarNombreUsuario(datos.nombreUsuario)
@@ -604,10 +610,12 @@ class AuthViewModel : ViewModel() {
                     privacidad = datos.privacidad
                 )
 
-                val rutaFotoLocal = fotoUri?.let { guardarFotoEnInterno(context, it, uid) }
                 val fotoGoogle = user.photoUrl?.toString().orEmpty()
-                val publico = construirPerfilPublicoFiltrado(uid, privados, fotoGoogle, _authState.value.perfilPublico.amigosUids, ultimoResumenLocal)
+                val fotoSincronizada = fotoUri?.let { AvatarSyncHelper.comprimirUriADataUri(context, it) } ?: fotoGoogle
+
+                val publico = construirPerfilPublicoFiltrado(uid, privados, fotoSincronizada, _authState.value.perfilPublico.amigosUids, ultimoResumenLocal)
                 guardarPrivadoYPublicoEnFirestore(uid, user.email.orEmpty(), "google", privados, publico)
+                eliminarFotoLocalInterna(context, uid)
 
                 _authState.update {
                     it.copy(
@@ -616,7 +624,7 @@ class AuthViewModel : ViewModel() {
                         requiereCompletarPerfil = false,
                         datosPrivados = privados,
                         perfilPublico = publico,
-                        fotoLocalPath = rutaFotoLocal ?: it.fotoLocalPath,
+                        fotoLocalPath = null,
                         mensajeError = null
                     )
                 }
@@ -626,7 +634,12 @@ class AuthViewModel : ViewModel() {
         }
     }
 
-    fun actualizarPerfilExistente(context: Context, datos: DatosRegistroLore, nuevaFotoUri: Uri?) {
+    fun actualizarPerfilExistente(
+        context: Context,
+        datos: DatosRegistroLore,
+        nuevaFotoUri: Uri?,
+        eliminarFoto: Boolean = false
+    ) {
         val uid = _authState.value.uid
         if (uid.isBlank()) return
         validarCamposPerfil(datos)?.let { err ->
@@ -639,7 +652,14 @@ class AuthViewModel : ViewModel() {
             try {
                 val estadoActual = _authState.value
                 val usuarioFinal = limpiarNombreUsuario(datos.nombreUsuario.ifBlank { estadoActual.datosPrivados.nombreUsuario })
-                val rutaFotoLocal = nuevaFotoUri?.let { guardarFotoEnInterno(context, it, uid) } ?: estadoActual.fotoLocalPath
+
+                val cambioFoto = eliminarFoto || nuevaFotoUri != null
+                val fotoSincronizada = when {
+                    eliminarFoto -> ""
+                    nuevaFotoUri != null -> AvatarSyncHelper.comprimirUriADataUri(context, nuevaFotoUri)
+                        ?: throw IllegalStateException("No se pudo procesar la imagen elegida.")
+                    else -> estadoActual.perfilPublico.fotoUrl
+                }
 
                 val privados = DatosPrivadosUsuario(
                     nombre = datos.nombre.trim(),
@@ -655,17 +675,22 @@ class AuthViewModel : ViewModel() {
                 )
 
                 val publico = construirPerfilPublicoFiltrado(
-                    uid, privados, estadoActual.perfilPublico.fotoUrl, estadoActual.perfilPublico.amigosUids, ultimoResumenLocal
+                    uid, privados, fotoSincronizada, estadoActual.perfilPublico.amigosUids, ultimoResumenLocal
                 )
                 guardarPrivadoYPublicoEnFirestore(uid, estadoActual.correoUsuario, estadoActual.proveedorAuth, privados, publico)
+
+                if (cambioFoto) {
+                    eliminarFotoLocalInterna(context, uid)
+                }
+                sincronizarAutorEnHazanas(uid, publico.etiquetaPrincipal, fotoSincronizada)
 
                 _authState.update {
                     it.copy(
                         cargando = false,
                         datosPrivados = privados,
                         perfilPublico = publico,
-                        fotoLocalPath = rutaFotoLocal,
-                        mensajePerfil = "Perfil actualizado correctamente."
+                        fotoLocalPath = if (cambioFoto) null else it.fotoLocalPath,
+                        mensajePerfil = "Perfil actualizado y sincronizado en la nube."
                     )
                 }
             } catch (e: Exception) {
@@ -689,19 +714,77 @@ class AuthViewModel : ViewModel() {
         viewModelScope.launch {
             runCatching {
                 guardarPrivadoYPublicoEnFirestore(uid, estadoActual.correoUsuario, estadoActual.proveedorAuth, privadosActualizados, publicoActualizado)
+                sincronizarAutorEnHazanas(uid, publicoActualizado.etiquetaPrincipal, publicoActualizado.fotoUrl)
             }
         }
     }
 
-    fun actualizarFotoPerfil(context: Context, nuevaFotoUri: Uri) {
+    fun actualizarFotoPerfil(
+        context: Context,
+        nuevaFotoUri: Uri?,
+        eliminarFoto: Boolean = false
+    ) {
         val uid = _authState.value.uid
         if (uid.isBlank()) return
+
         viewModelScope.launch {
-            val ruta = guardarFotoEnInterno(context, nuevaFotoUri, uid)
-            if (ruta != null) {
-                _authState.update { it.copy(fotoLocalPath = ruta, mensajePerfil = "Foto de perfil actualizada.") }
-            } else {
-                _authState.update { it.copy(mensajeError = "No se pudo guardar la imagen elegida.") }
+            _authState.update { it.copy(cargando = true, mensajeError = null, mensajePerfil = null) }
+            try {
+                val fotoSincronizada = when {
+                    eliminarFoto -> ""
+                    nuevaFotoUri != null -> AvatarSyncHelper.comprimirUriADataUri(context, nuevaFotoUri)
+                        ?: throw IllegalStateException("No se pudo procesar la imagen elegida.")
+                    else -> {
+                        _authState.update { it.copy(cargando = false) }
+                        return@launch
+                    }
+                }
+
+                firestore.collection(COLECCION_PUBLICOS)
+                    .document(uid)
+                    .set(mapOf("fotoUrl" to fotoSincronizada), SetOptions.merge())
+                    .await()
+
+                eliminarFotoLocalInterna(context, uid)
+                val etiquetaAutor = _authState.value.perfilPublico.etiquetaPrincipal
+                sincronizarAutorEnHazanas(uid, etiquetaAutor, fotoSincronizada)
+
+                _authState.update { state ->
+                    state.copy(
+                        cargando = false,
+                        fotoLocalPath = null,
+                        perfilPublico = state.perfilPublico.copy(fotoUrl = fotoSincronizada),
+                        mensajePerfil = if (eliminarFoto) {
+                            "Foto de perfil eliminada."
+                        } else {
+                            "Foto de perfil sincronizada y visible en El Gremio."
+                        }
+                    )
+                }
+            } catch (e: Exception) {
+                _authState.update {
+                    it.copy(
+                        cargando = false,
+                        mensajeError = e.localizedMessage ?: "No se pudo sincronizar la foto de perfil."
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun sincronizarAutorEnHazanas(uid: String, nombreVisible: String, fotoUrl: String) {
+        if (uid.isBlank()) return
+        runCatching {
+            val snap = firestore.collection(COLECCION_HAZANAS)
+                .whereEqualTo("autorUid", uid)
+                .get()
+                .await()
+            val cambios = mapOf(
+                "autorFotoUrl" to fotoUrl,
+                "autorNombre" to nombreVisible
+            )
+            snap.documents.forEach { doc ->
+                runCatching { doc.reference.update(cambios).await() }
             }
         }
     }
@@ -737,7 +820,6 @@ class AuthViewModel : ViewModel() {
             _authState.update { it.copy(eliminandoCuenta = true, mensajeError = null, mensajePerfil = null) }
 
             try {
-                // 1. Reautenticar antes de borrar cualquier dato
                 val credencial = if (proveedor == "google") {
                     GoogleAuthProvider.getCredential(googleIdToken!!, null)
                 } else {
@@ -745,14 +827,11 @@ class AuthViewModel : ViewModel() {
                 }
                 user.reauthenticate(credencial).await()
 
-                // 2. Limpiar todos los datos del usuario en Cloud Firestore mientras sigue autenticado
                 limpiarDatosNubeUsuario(uid = uid, nombreUsuario = nombreUsuarioActual)
 
-                // 3. Limpiar datos locales (Room, notificaciones WorkManager y foto local)
                 runCatching { onLimpiarDatosLocales(uid) }
                 eliminarFotoLocalInterna(context, uid)
 
-                // 4. Eliminar definitivamente la cuenta en Firebase Authentication
                 user.delete().await()
 
                 resumenInicializado = false
@@ -788,7 +867,6 @@ class AuthViewModel : ViewModel() {
     }
 
     private suspend fun limpiarDatosNubeUsuario(uid: String, nombreUsuario: String) {
-        // Subcolección de misiones respaldadas en usuarios_privados/{uid}/misiones
         runCatching {
             val misionesSnap = firestore.collection(COLECCION_PRIVADOS)
                 .document(uid)
@@ -800,17 +878,14 @@ class AuthViewModel : ViewModel() {
             }
         }
 
-        // Documento privado
         runCatching {
             firestore.collection(COLECCION_PRIVADOS).document(uid).delete().await()
         }
 
-        // Documento público
         runCatching {
             firestore.collection(COLECCION_PUBLICOS).document(uid).delete().await()
         }
 
-        // Liberar @nombreUsuario en usernames/{clave}
         if (nombreUsuario.isNotBlank()) {
             val clave = claveUsuario(nombreUsuario)
             runCatching {
@@ -822,7 +897,6 @@ class AuthViewModel : ViewModel() {
             }
         }
 
-        // Estado del Tablero Medieval
         runCatching {
             firestore.collection(COLECCION_USUARIOS)
                 .document(uid)
@@ -832,7 +906,6 @@ class AuthViewModel : ViewModel() {
                 .await()
         }
 
-        // Crónicas del Grimorio
         runCatching {
             val cronicasSnap = firestore.collection(COLECCION_USUARIOS)
                 .document(uid)
@@ -844,12 +917,10 @@ class AuthViewModel : ViewModel() {
             }
         }
 
-        // Documento padre usuarios/{uid}
         runCatching {
             firestore.collection(COLECCION_USUARIOS).document(uid).delete().await()
         }
 
-        // Hazañas propias publicadas en El Gremio
         runCatching {
             val hazanasSnap = firestore.collection(COLECCION_HAZANAS)
                 .whereEqualTo("autorUid", uid)
@@ -1188,25 +1259,6 @@ class AuthViewModel : ViewModel() {
             "fechaNacimiento" to FieldValue.delete()
         )
         firestore.collection(COLECCION_PUBLICOS).document(uid).set(datosPublicosMap, SetOptions.merge()).await()
-    }
-
-    private suspend fun guardarFotoEnInterno(context: Context, uri: Uri, uid: String): String? = withContext(Dispatchers.IO) {
-        try {
-            val carpeta = File(context.filesDir, "avatares")
-            if (!carpeta.exists()) carpeta.mkdirs()
-            carpeta.listFiles()?.filter { it.name.startsWith("avatar_${uid}_") }?.forEach { it.delete() }
-
-            val archivo = File(carpeta, "avatar_${uid}_${System.currentTimeMillis()}.jpg")
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                archivo.outputStream().use { output -> input.copyTo(output) }
-            } ?: return@withContext null
-
-            context.getSharedPreferences(PREFS_AVATAR, Context.MODE_PRIVATE).edit()
-                .putString("avatar_$uid", archivo.absolutePath).apply()
-            archivo.absolutePath
-        } catch (_: Exception) {
-            null
-        }
     }
 
     private fun validarCamposPerfil(datos: DatosRegistroLore): String? = when {

@@ -95,7 +95,8 @@ fun PerfilScreen(
     onCambiarIdioma: (IdiomaLore) -> Unit,
     onRestablecerPreferencias: () -> Unit,
     onActualizarFotoPerfil: (Uri) -> Unit,
-    onActualizarDatosPerfil: (DatosRegistroLore, Uri?) -> Unit,
+    onEliminarFotoPerfil: () -> Unit,
+    onActualizarDatosPerfil: (DatosRegistroLore, Uri?, Boolean) -> Unit,
     onActualizarPrivacidad: (PrivacidadPerfil) -> Unit,
     onAbrirCofre: () -> Unit,
     onComprarOfertaTienda: (OfertaTiendaGremio) -> Unit,
@@ -125,6 +126,7 @@ fun PerfilScreen(
     var mostrarSheetAjustes by remember { mutableStateOf(false) }
     var mostrarPanelPrivacidad by remember { mutableStateOf(false) }
     var mostrarDialogoEliminarCuenta by remember { mutableStateOf(false) }
+    var mostrarOpcionesFoto by remember { mutableStateOf(false) }
 
     val selectorFotoRapida = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onActualizarFotoPerfil(uri)
@@ -201,12 +203,73 @@ fun PerfilScreen(
         }
     }
 
+    if (mostrarOpcionesFoto) {
+        AlertDialog(
+            onDismissRequest = { mostrarOpcionesFoto = false },
+            containerColor = colores.superficie,
+            icon = { Icon(LoreIcons.AgregarFoto, null, tint = colores.primario) },
+            title = {
+                Text(
+                    text = loreTexto("Foto de perfil", "Profile photo"),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colores.textoPrincipal
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = loreTexto(
+                            "Tu foto se sincronizará en la nube y será visible para tus amigos en El Gremio.",
+                            "Your photo will sync to the cloud and be visible to your friends in The Guild."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colores.textoSecundario
+                    )
+                    Button(
+                        onClick = {
+                            mostrarOpcionesFoto = false
+                            selectorFotoRapida.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colores.primario,
+                            contentColor = colores.sobrePrimario
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(LoreIcons.AgregarFoto, null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(loreTexto("Elegir otra foto", "Choose another photo"), style = MaterialTheme.typography.labelLarge)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            mostrarOpcionesFoto = false
+                            onEliminarFotoPerfil()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(grosorBorde, colores.error),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(LoreIcons.Eliminar, null, tint = colores.error, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(loreTexto("Quitar foto", "Remove photo"), style = MaterialTheme.typography.labelLarge, color = colores.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { mostrarOpcionesFoto = false }) {
+                    Text(loreTexto("Cancelar", "Cancel"))
+                }
+            }
+        )
+    }
+
     if (mostrarEditarPerfil) {
         DialogoEditarPerfil(
             datosActuales = privados,
             avatarActual = authState.avatarParaMostrar,
-            onGuardar = { nuevosDatos, nuevaFoto ->
-                onActualizarDatosPerfil(nuevosDatos, nuevaFoto)
+            onGuardar = { nuevosDatos, nuevaFoto, eliminarFoto ->
+                onActualizarDatosPerfil(nuevosDatos, nuevaFoto, eliminarFoto)
                 mostrarEditarPerfil = false
             },
             onCerrar = { mostrarEditarPerfil = false }
@@ -362,7 +425,6 @@ fun PerfilScreen(
 
                 HorizontalDivider(color = colores.borde)
 
-                // Zona de peligro discreta: eliminar cuenta permanentemente
                 TextButton(
                     onClick = {
                         onLimpiarErrorAuth()
@@ -433,7 +495,15 @@ fun PerfilScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(modifier = Modifier.clickable { selectorFotoRapida.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                            Box(
+                                modifier = Modifier.clickable(enabled = !authState.cargando) {
+                                    if (authState.avatarParaMostrar != null) {
+                                        mostrarOpcionesFoto = true
+                                    } else {
+                                        selectorFotoRapida.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    }
+                                }
+                            ) {
                                 AvatarCircularLore(
                                     avatarModel = authState.avatarParaMostrar,
                                     iniciales = privados.iniciales,
@@ -442,11 +512,27 @@ fun PerfilScreen(
                                     fondoIniciales = colores.acentoOro.copy(alpha = 0.25f),
                                     colorIniciales = colores.sobrePrimario
                                 )
-                                Box(
-                                    modifier = Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(colores.acentoOro),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(LoreIcons.AgregarFoto, loreTexto("Cambiar foto", "Change photo"), tint = colores.sobreAcentoOro, modifier = Modifier.size(13.dp))
+                                if (authState.cargando) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.45f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = colores.acentoOro,
+                                            strokeWidth = 2.5.dp,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(colores.acentoOro),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(LoreIcons.AgregarFoto, loreTexto("Cambiar foto", "Change photo"), tint = colores.sobreAcentoOro, modifier = Modifier.size(13.dp))
+                                    }
                                 }
                             }
 
@@ -539,6 +625,16 @@ fun PerfilScreen(
                 ) {
                     Card(colors = CardDefaults.cardColors(containerColor = colores.exitoSuave), border = BorderStroke(grosorBorde, colores.exito), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                         Text(mensajeAvisoActual ?: ultimoMensajeRecompensa, modifier = Modifier.padding(12.dp), color = colores.exito, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = authState.mensajeError != null && !mostrarDialogoEliminarCuenta,
+                    enter = if (reducirAnimaciones) EnterTransition.None else fadeIn(tween(220)) + expandVertically(tween(240)),
+                    exit = if (reducirAnimaciones) ExitTransition.None else fadeOut(tween(180)) + shrinkVertically(tween(200))
+                ) {
+                    Card(colors = CardDefaults.cardColors(containerColor = colores.errorSuave), border = BorderStroke(grosorBorde, colores.error), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(authState.mensajeError.orEmpty(), modifier = Modifier.padding(12.dp), color = colores.error, style = MaterialTheme.typography.labelMedium)
                     }
                 }
 
@@ -1034,7 +1130,7 @@ private fun BotonPestanaSantuario(
 private fun DialogoEditarPerfil(
     datosActuales: DatosPrivadosUsuario,
     avatarActual: Any?,
-    onGuardar: (DatosRegistroLore, Uri?) -> Unit,
+    onGuardar: (DatosRegistroLore, Uri?, Boolean) -> Unit,
     onCerrar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
@@ -1049,10 +1145,16 @@ private fun DialogoEditarPerfil(
     var carrera by remember { mutableStateOf(datosActuales.carrera) }
     var institucion by remember { mutableStateOf(datosActuales.institucion) }
     var nuevaFoto by remember { mutableStateOf<Uri?>(null) }
+    var eliminarFoto by remember { mutableStateOf(false) }
 
     val selectorFoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) nuevaFoto = uri
+        if (uri != null) {
+            nuevaFoto = uri
+            eliminarFoto = false
+        }
     }
+
+    val previewAvatar = if (eliminarFoto) null else (nuevaFoto ?: avatarActual)
 
     Dialog(onDismissRequest = onCerrar) {
         Card(
@@ -1067,8 +1169,40 @@ private fun DialogoEditarPerfil(
             ) {
                 Text(loreTexto("Editar Perfil", "Edit Profile"), style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal)
 
-                Box(modifier = Modifier.align(Alignment.CenterHorizontally).clickable { selectorFoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                    AvatarCircularLore(nuevaFoto ?: avatarActual, datosActuales.iniciales, 72.dp, colores.acentoOro, colores.primarioSuave, colores.primario)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(modifier = Modifier.clickable { selectorFoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                        AvatarCircularLore(previewAvatar, datosActuales.iniciales, 72.dp, colores.acentoOro, colores.primarioSuave, colores.primario)
+                        Box(
+                            modifier = Modifier.align(Alignment.BottomEnd).size(24.dp).clip(CircleShape).background(colores.primario),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(LoreIcons.AgregarFoto, loreTexto("Elegir foto", "Pick photo"), tint = colores.sobrePrimario, modifier = Modifier.size(14.dp))
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = { selectorFoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(loreTexto("Cambiar foto", "Change photo"), style = MaterialTheme.typography.labelMedium, color = colores.primario)
+                        }
+                        if (previewAvatar != null) {
+                            TextButton(
+                                onClick = {
+                                    nuevaFoto = null
+                                    eliminarFoto = true
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(loreTexto("Quitar foto", "Remove photo"), style = MaterialTheme.typography.labelMedium, color = colores.error)
+                            }
+                        }
+                    }
                 }
 
                 OutlinedTextField(value = nombre, onValueChange = { nombre = it }, label = { Text(loreTexto("Nombre *", "First name *")) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = loreTextFieldColors(), modifier = Modifier.fillMaxWidth())
@@ -1120,7 +1254,8 @@ private fun DialogoEditarPerfil(
                                     institucion = institucion.trim(),
                                     privacidad = datosActuales.privacidad
                                 ),
-                                nuevaFoto
+                                nuevaFoto,
+                                eliminarFoto
                             )
                         },
                         shape = RoundedCornerShape(10.dp),

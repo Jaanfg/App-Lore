@@ -27,8 +27,8 @@ data class AuthUiState(
     val perfilAmigoSeleccionado: PerfilPublicoUsuario? = null
 ) {
     val avatarParaMostrar: Any?
-        get() = fotoLocalPath?.takeIf { it.isNotBlank() }
-            ?: perfilPublico.fotoUrl.takeIf { it.isNotBlank() }
+        get() = perfilPublico.fotoUrl.takeIf { it.isNotBlank() }
+            ?: fotoLocalPath?.takeIf { it.isNotBlank() }
 
     val nombreSaludo: String
         get() = datosPrivados.nombreSaludo
