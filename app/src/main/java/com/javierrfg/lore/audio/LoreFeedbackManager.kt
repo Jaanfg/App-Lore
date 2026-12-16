@@ -6,6 +6,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -38,6 +39,7 @@ enum class PatronHapticoLore {
 interface LoreFeedback {
     fun reproducirSonido(efecto: EfectoSonidoLore, volumen: Float = 0.85f)
     fun vibrar(patron: PatronHapticoLore)
+    fun vibrarFinTemporizador()
     fun feedbackEvento(efecto: EfectoSonidoLore, patron: PatronHapticoLore, volumen: Float = 0.85f) {
         reproducirSonido(efecto, volumen)
         vibrar(patron)
@@ -47,6 +49,7 @@ interface LoreFeedback {
 private object LoreFeedbackVacio : LoreFeedback {
     override fun reproducirSonido(efecto: EfectoSonidoLore, volumen: Float) = Unit
     override fun vibrar(patron: PatronHapticoLore) = Unit
+    override fun vibrarFinTemporizador() = Unit
 }
 
 val LocalLoreFeedback = staticCompositionLocalOf<LoreFeedback> { LoreFeedbackVacio }
@@ -82,6 +85,9 @@ class LoreFeedbackManager(context: Context) : LoreFeedback {
 
     @Volatile
     var vibracionActiva: Boolean = true
+
+    @Volatile
+    private var finTemporizadorHastaMs: Long = 0L
 
     init {
         soundPool.setOnLoadCompleteListener { _, sampleId, status ->
@@ -122,6 +128,9 @@ class LoreFeedbackManager(context: Context) : LoreFeedback {
     @SuppressLint("MissingPermission")
     override fun vibrar(patron: PatronHapticoLore) {
         if (!vibracionActiva) return
+        // Evita que un toque ligero interrumpa la vibración de fin de temporizador
+        if (System.currentTimeMillis() < finTemporizadorHastaMs) return
+
         val v = vibrator ?: return
         if (!v.hasVibrator()) return
 
@@ -156,6 +165,39 @@ class LoreFeedbackManager(context: Context) : LoreFeedback {
                         PatronHapticoLore.ERROR -> 120L
                     }
                 )
+            }
+        } catch (_: SecurityException) {
+        }
+    }
+
+    /**
+     * Vibración de alarma garantizada al llegar un temporizador a 00:00.
+     * Ignora intencionalmente el ajuste vibracionActiva de la app.
+     */
+    @SuppressLint("MissingPermission")
+    override fun vibrarFinTemporizador() {
+        val v = vibrator ?: return
+        if (!v.hasVibrator()) return
+
+        finTemporizadorHastaMs = System.currentTimeMillis() + 1700L
+
+        try {
+            val tiempos = longArrayOf(0L, 350L, 180L, 350L, 180L, 500L)
+            val amplitudes = intArrayOf(0, 255, 0, 255, 0, 255)
+            val efecto = VibrationEffect.createWaveform(tiempos, amplitudes, -1)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val atributos = VibrationAttributes.Builder()
+                    .setUsage(VibrationAttributes.USAGE_ALARM)
+                    .build()
+                v.vibrate(efecto, atributos)
+            } else {
+                val audioAttrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                @Suppress("DEPRECATION")
+                v.vibrate(efecto, audioAttrs)
             }
         } catch (_: SecurityException) {
         }

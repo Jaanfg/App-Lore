@@ -10,6 +10,7 @@ import com.javierrfg.lore.model.EventoTablero
 import com.javierrfg.lore.model.ItemTaberna
 import com.javierrfg.lore.model.JefeCiudadela
 import com.javierrfg.lore.model.MapaMedievalLore
+import com.javierrfg.lore.model.MovimientoEconomiaTablero
 import com.javierrfg.lore.model.TipoCasilla
 import com.javierrfg.lore.repository.TableroRepository
 import kotlinx.coroutines.Job
@@ -20,11 +21,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
 data class TableroUiState(
     val estado: EstadoTablero = EstadoTablero(),
     val nivelJugador: Int = 1,
+    val monedasCompartidas: Int = 0,
+    val llavesCompartidas: Int = 0,
+    val movimientosEconomiaPendientes: List<MovimientoEconomiaTablero> = emptyList(),
     val cargando: Boolean = false,
     val errorFirestore: String? = null,
     val ultimoDadoLanzado: Int? = null,
@@ -32,7 +37,6 @@ data class TableroUiState(
     val eventoActivo: EventoTablero = EventoTablero.Ninguno,
     val mensajeBanner: String? = null,
 
-    // Animacion de lanzamiento de dado y avance de ficha
     val animacionDadoActiva: Boolean = false,
     val dadoValorMostrado: Int = 1,
     val dadoTiroOriginal: Int? = null,
@@ -41,7 +45,6 @@ data class TableroUiState(
     val dadoEsAtaqueJefe: Boolean = false,
     val moviendoFicha: Boolean = false,
 
-    // Bloque de Enfoque opcional como complemento de estudio
     val enfoqueActivo: Boolean = false,
     val tituloBloqueActivo: String = "",
     val segundosTotalesEnfoque: Int = 0,
@@ -79,6 +82,7 @@ class TableroViewModel(
     private val _uiState = MutableStateFlow(TableroUiState())
     val uiState: StateFlow<TableroUiState> = _uiState.asStateFlow()
 
+    private val contadorMovimientos = AtomicLong(0L)
     private var uidActual: String = ""
     private var observacionJob: Job? = null
     private var enfoqueJob: Job? = null
@@ -95,7 +99,6 @@ class TableroViewModel(
             _uiState.value = TableroUiState()
             return
         }
-
         iniciarObservacionTablero(uid)
     }
 
@@ -103,6 +106,29 @@ class TableroViewModel(
         val nivelSeguro = nivel.coerceAtLeast(1)
         if (_uiState.value.nivelJugador == nivelSeguro) return
         _uiState.update { it.copy(nivelJugador = nivelSeguro) }
+    }
+
+    fun sincronizarEconomiaCompartida(monedas: Int, llaves: Int) {
+        val monedasSeguras = monedas.coerceAtLeast(0)
+        val llavesSeguras = llaves.coerceAtLeast(0)
+        _uiState.update { actual ->
+            if (actual.movimientosEconomiaPendientes.isNotEmpty()) {
+                actual
+            } else if (actual.monedasCompartidas == monedasSeguras && actual.llavesCompartidas == llavesSeguras) {
+                actual
+            } else {
+                actual.copy(monedasCompartidas = monedasSeguras, llavesCompartidas = llavesSeguras)
+            }
+        }
+    }
+
+    fun marcarMovimientoEconomiaAplicado(idMovimiento: Long) {
+        _uiState.update { actual ->
+            actual.copy(
+                movimientosEconomiaPendientes = actual.movimientosEconomiaPendientes
+                    .filterNot { it.id == idMovimiento }
+            )
+        }
     }
 
     fun reintentarSincronizacion() {
@@ -115,7 +141,6 @@ class TableroViewModel(
     private fun iniciarObservacionTablero(uid: String) {
         observacionJob = viewModelScope.launch {
             _uiState.update { it.copy(cargando = true, errorFirestore = null) }
-
             repository.observarEstadoTablero(uid).collect { resultado ->
                 resultado.fold(
                     onSuccess = { estadoNube ->
@@ -123,21 +148,13 @@ class TableroViewModel(
                             if (actual.animacionDadoActiva || actual.moviendoFicha) {
                                 actual.copy(cargando = false, errorFirestore = null)
                             } else {
-                                actual.copy(
-                                    estado = estadoNube,
-                                    cargando = false,
-                                    errorFirestore = null
-                                )
+                                actual.copy(estado = estadoNube, cargando = false, errorFirestore = null)
                             }
                         }
                     },
                     onFailure = { error ->
                         _uiState.update {
-                            it.copy(
-                                cargando = false,
-                                errorFirestore = error.message
-                                    ?: "No se pudo sincronizar el tablero."
-                            )
+                            it.copy(cargando = false, errorFirestore = error.message ?: "No se pudo sincronizar el tablero.")
                         }
                     }
                 )
@@ -145,32 +162,17 @@ class TableroViewModel(
         }
     }
 
-    // RECOMPENSA PRINCIPAL: MISIONES POR ASIGNATURA -> DADOS
-
-    fun registrarRecompensaMision(
-        dificultad: String,
-        tituloMision: String
-    ) {
+    fun registrarRecompensaMision(dificultad: String, tituloMision: String) {
         if (uidActual.isBlank()) return
-
-        val dificultadNormalizada = dificultad.trim().lowercase()
-        val (dadosBase, monedasBase) = when {
-            dificultadNormalizada.contains("dif") ||
-                    dificultadNormalizada.contains("alta") ||
-                    dificultadNormalizada.contains("oro") ||
-                    dificultadNormalizada.contains("jefe") ||
-                    dificultadNormalizada.contains("epica") ||
-                    dificultadNormalizada.contains("épica") -> 2 to 35
-
-            dificultadNormalizada.contains("med") ||
-                    dificultadNormalizada.contains("inter") ||
-                    dificultadNormalizada.contains("plata") ||
-                    dificultadNormalizada.contains("normal") -> 1 to 20
-
-            else -> 1 to 10
+        val dif = dificultad.trim().lowercase()
+        val dadosBase = when {
+            dif.contains("dif") || dif.contains("alta") || dif.contains("oro") ||
+                    dif.contains("jefe") || dif.contains("epica") || dif.contains("épica") -> 2
+            else -> 1
         }
 
-        val estado = _uiState.value.estado
+        val actual = _uiState.value
+        val estado = actual.estado
         val hoy = LocalDate.now().toString()
         val dadosHoyPrevios = if (estado.fechaUltimoRegistroDia == hoy) estado.dadosGanadosHoy else 0
         val cupoDisponible = (MapaMedievalLore.TOPE_DADOS_DIARIOS - dadosHoyPrevios).coerceAtLeast(0)
@@ -180,38 +182,27 @@ class TableroViewModel(
             dadosDisponibles = estado.dadosDisponibles + dadosAcreditados,
             dadosGanadosHoy = dadosHoyPrevios + dadosAcreditados,
             fechaUltimoRegistroDia = hoy,
-            monedas = estado.monedas + monedasBase,
+            monedas = actual.monedasCompartidas,
+            llaves = actual.llavesCompartidas,
             ralentizado = false,
             misionesAportadas = estado.misionesAportadas + 1
         )
 
         val aviso = if (dadosAcreditados > 0) {
-            "Misión \"$tituloMision\" completada: +$dadosAcreditados dado(s) y +$monedasBase monedas para tu tablero."
+            "Misión \"$tituloMision\": +$dadosAcreditados dado(s) para el Tablero."
         } else {
-            "Misión \"$tituloMision\" completada: +$monedasBase monedas (tope diario de ${MapaMedievalLore.TOPE_DADOS_DIARIOS} dados alcanzado)."
+            "Tope diario de ${MapaMedievalLore.TOPE_DADOS_DIARIOS} dados alcanzado."
         }
 
-        _uiState.update {
-            it.copy(
-                estado = nuevoEstado,
-                mensajeBanner = aviso
-            )
-        }
-
+        _uiState.update { it.copy(estado = nuevoEstado, mensajeBanner = aviso) }
         persistirEstadoEnNube(nuevoEstado)
     }
-
-    // ANIMACION DE DADO Y AVANCE
 
     fun lanzarDado(usarDadoCargado: Boolean = false) {
         val actual = _uiState.value
         val estado = actual.estado
 
-        if (
-            actual.eventoActivo !is EventoTablero.Ninguno ||
-            actual.animacionDadoActiva ||
-            actual.moviendoFicha
-        ) {
+        if (actual.eventoActivo !is EventoTablero.Ninguno || actual.animacionDadoActiva || actual.moviendoFicha) {
             return
         }
 
@@ -219,19 +210,15 @@ class TableroViewModel(
 
         if (usarDadoCargado) {
             if (estado.dadosCargados <= 0) {
-                mostrarBanner("No tienes Dados Cargados. Puedes comprarlos en una Taberna.")
+                mostrarBanner("Sin Dados Cargados. Cómpralos en una Taberna.")
                 return
             }
-        } else {
-            if (estado.dadosDisponibles <= 0) {
-                val aviso = if (esAtaqueJefe) {
-                    "Completa misiones en tus asignaturas o un bloque de enfoque para ganar dados y atacar."
-                } else {
-                    "Sin dados disponibles. Completa misiones de tus asignaturas o un bloque de enfoque."
-                }
-                mostrarBanner(aviso)
-                return
-            }
+        } else if (estado.dadosDisponibles <= 0) {
+            mostrarBanner(
+                if (esAtaqueJefe) "Completa misiones para ganar dados y atacar al Jefe."
+                else "Sin dados. Completa misiones de tus ramos para avanzar."
+            )
+            return
         }
 
         val tiroBase = if (usarDadoCargado) Random.nextInt(4, 7) else Random.nextInt(1, 7)
@@ -239,16 +226,8 @@ class TableroViewModel(
         val pasosFinales = if (fueReducido) (tiroBase / 2).coerceAtLeast(1) else tiroBase
 
         val estadoTrasConsumo = estado.copy(
-            dadosDisponibles = if (usarDadoCargado) {
-                estado.dadosDisponibles
-            } else {
-                (estado.dadosDisponibles - 1).coerceAtLeast(0)
-            },
-            dadosCargados = if (usarDadoCargado) {
-                (estado.dadosCargados - 1).coerceAtLeast(0)
-            } else {
-                estado.dadosCargados
-            },
+            dadosDisponibles = if (usarDadoCargado) estado.dadosDisponibles else (estado.dadosDisponibles - 1).coerceAtLeast(0),
+            dadosCargados = if (usarDadoCargado) (estado.dadosCargados - 1).coerceAtLeast(0) else estado.dadosCargados,
             ralentizado = if (esAtaqueJefe) estado.ralentizado else false
         )
 
@@ -266,18 +245,14 @@ class TableroViewModel(
             }
 
             var caraAnterior = 0
-            for (giro in 0 until 11) {
+            for (giro in 0 until 7) {
                 var nuevaCara = if (usarDadoCargado) Random.nextInt(4, 7) else Random.nextInt(1, 7)
                 if (nuevaCara == caraAnterior) {
-                    nuevaCara = if (usarDadoCargado) {
-                        if (nuevaCara == 6) 4 else nuevaCara + 1
-                    } else {
-                        (nuevaCara % 6) + 1
-                    }
+                    nuevaCara = if (usarDadoCargado) (if (nuevaCara == 6) 4 else nuevaCara + 1) else (nuevaCara % 6) + 1
                 }
                 caraAnterior = nuevaCara
                 _uiState.update { it.copy(dadoValorMostrado = nuevaCara) }
-                delay(55L + (giro * 9L))
+                delay(38L + (giro * 6L))
             }
 
             _uiState.update {
@@ -290,22 +265,12 @@ class TableroViewModel(
                 )
             }
 
-            delay(1150L)
-
-            _uiState.update {
-                it.copy(
-                    animacionDadoActiva = false,
-                    dadoFinalConfirmado = false
-                )
-            }
+            delay(520L)
+            _uiState.update { it.copy(animacionDadoActiva = false, dadoFinalConfirmado = false) }
 
             if (esAtaqueJefe) {
                 val danoBase = if (usarDadoCargado) 30 + (tiroBase * 3) else 15 + (tiroBase * 3)
-                resolverAsaltoAlJefe(
-                    estado = estadoTrasConsumo,
-                    danoBase = danoBase,
-                    fuente = "Dado ($tiroBase)"
-                )
+                resolverAsaltoAlJefe(estadoTrasConsumo, danoBase, "Dado ($tiroBase)")
             } else {
                 avanzarPasosAnimado(estadoTrasConsumo, pasosFinales)
             }
@@ -317,61 +282,36 @@ class TableroViewModel(
         var pasosRestantes = pasos
         var biomaMax = estadoBase.biomaMaximoAlcanzado
 
-        _uiState.update {
-            it.copy(
-                estado = estadoBase,
-                moviendoFicha = true
-            )
-        }
+        _uiState.update { it.copy(estado = estadoBase, moviendoFicha = true) }
 
         while (pasosRestantes > 0) {
             val casilla = MapaMedievalLore.obtenerCasilla(casillaId)
             val siguientes = casilla.siguientes
-
-            if (siguientes.isEmpty()) {
-                break
-            }
+            if (siguientes.isEmpty()) break
 
             if (siguientes.size > 1) {
-                val estadoEnBifurcacion = estadoBase.copy(
-                    casillaActualId = casillaId,
-                    biomaMaximoAlcanzado = biomaMax
-                )
+                val estadoEnBifurcacion = estadoBase.copy(casillaActualId = casillaId, biomaMaximoAlcanzado = biomaMax)
                 _uiState.update { it.copy(moviendoFicha = false) }
                 actualizarYGuardar(
                     nuevoEstado = estadoEnBifurcacion,
-                    nuevoEvento = EventoTablero.ElegirBifurcacion(
-                        casillaOrigenId = casillaId,
-                        opcionesIds = siguientes,
-                        pasosRestantes = pasosRestantes
-                    )
+                    nuevoEvento = EventoTablero.ElegirBifurcacion(casillaId, siguientes, pasosRestantes)
                 )
                 return
             }
 
-            delay(230L)
+            delay(150L)
             casillaId = siguientes.first()
             pasosRestantes--
-            val casillaAlcanzada = MapaMedievalLore.obtenerCasilla(casillaId)
-            biomaMax = maxOf(biomaMax, casillaAlcanzada.bioma.ordinal)
+            biomaMax = maxOf(biomaMax, MapaMedievalLore.obtenerCasilla(casillaId).bioma.ordinal)
 
             _uiState.update { actual ->
-                actual.copy(
-                    estado = actual.estado.copy(
-                        casillaActualId = casillaId,
-                        biomaMaximoAlcanzado = biomaMax
-                    )
-                )
+                actual.copy(estado = actual.estado.copy(casillaActualId = casillaId, biomaMaximoAlcanzado = biomaMax))
             }
         }
 
-        delay(180L)
+        delay(100L)
         _uiState.update { it.copy(moviendoFicha = false) }
-        val estadoLlegada = estadoBase.copy(
-            casillaActualId = casillaId,
-            biomaMaximoAlcanzado = biomaMax
-        )
-        resolverCasillaDeLlegada(estadoLlegada)
+        resolverCasillaDeLlegada(estadoBase.copy(casillaActualId = casillaId, biomaMaximoAlcanzado = biomaMax))
     }
 
     fun seleccionarRutaBifurcacion(destinoId: Int) {
@@ -379,171 +319,121 @@ class TableroViewModel(
         val evento = actual.eventoActivo as? EventoTablero.ElegirBifurcacion ?: return
         val destino = MapaMedievalLore.obtenerCasilla(destinoId)
         var estado = actual.estado
+        var deltaLlaves = 0
 
         if (destino.requiereLlave) {
-            if (estado.llaves <= 0) {
-                mostrarBanner("Necesitas 1 Llave para abrir la Puerta Sellada. Elige la ruta del pantano.")
+            if (actual.llavesCompartidas <= 0) {
+                mostrarBanner("Necesitas 1 Llave para el atajo. Toma la ruta del pantano.")
                 return
             }
-            estado = estado.copy(
-                llaves = estado.llaves - 1,
-                puertasSelladasAbiertas = estado.puertasSelladasAbiertas + 1
-            )
-            mostrarBanner("Usaste 1 Llave para desbloquear el atajo de la Puerta Sellada.")
+            deltaLlaves = -1
+            estado = estado.copy(puertasSelladasAbiertas = estado.puertasSelladasAbiertas + 1)
+            mostrarBanner("Usaste 1 Llave para abrir la Puerta Sellada.")
         }
 
         val biomaMax = maxOf(estado.biomaMaximoAlcanzado, destino.bioma.ordinal)
-        val estadoEnDestino = estado.copy(
-            casillaActualId = destinoId,
-            biomaMaximoAlcanzado = biomaMax
-        )
+        val estadoEnDestino = estado.copy(casillaActualId = destinoId, biomaMaximoAlcanzado = biomaMax)
         val pasosRestantes = (evento.pasosRestantes - 1).coerceAtLeast(0)
 
-        _uiState.update {
-            it.copy(
-                estado = estadoEnDestino,
-                eventoActivo = EventoTablero.Ninguno
-            )
-        }
+        actualizarYGuardar(estadoEnDestino, EventoTablero.Ninguno, deltaLlaves = deltaLlaves)
 
         turnoJob?.cancel()
         turnoJob = viewModelScope.launch {
+            val estadoActualizado = _uiState.value.estado
             if (pasosRestantes > 0) {
-                avanzarPasosAnimado(estadoEnDestino, pasosRestantes)
+                avanzarPasosAnimado(estadoActualizado, pasosRestantes)
             } else {
-                delay(180L)
-                resolverCasillaDeLlegada(estadoEnDestino)
+                delay(100L)
+                resolverCasillaDeLlegada(estadoActualizado)
             }
         }
     }
 
     private fun resolverCasillaDeLlegada(estado: EstadoTablero) {
+        val actual = _uiState.value
         val casilla = MapaMedievalLore.obtenerCasilla(estado.casillaActualId)
-        val estadoConBioma = estado.copy(
-            biomaMaximoAlcanzado = maxOf(estado.biomaMaximoAlcanzado, casilla.bioma.ordinal)
-        )
+        val estadoConBioma = estado.copy(biomaMaximoAlcanzado = maxOf(estado.biomaMaximoAlcanzado, casilla.bioma.ordinal))
 
         when (casilla.tipo) {
-            TipoCasilla.CAMINO_REAL -> {
-                val nuevoEstado = estadoConBioma.copy(monedas = estadoConBioma.monedas + 10)
-                actualizarYGuardar(
-                    nuevoEstado = nuevoEstado,
-                    nuevoEvento = EventoTablero.ResultadoCasilla(
-                        titulo = casilla.nombre,
-                        detalle = "Avance seguro por el Camino Real. Recibes +10 monedas.",
-                        esPositivo = true
-                    )
-                )
-            }
+            TipoCasilla.CAMINO_REAL -> actualizarYGuardar(
+                estadoConBioma,
+                EventoTablero.ResultadoCasilla(casilla.nombre, "Camino despejado. Recibes +10 monedas.", true),
+                deltaMonedas = 10
+            )
 
-            TipoCasilla.PUERTA_SELLADA -> {
-                val nuevoEstado = estadoConBioma.copy(monedas = estadoConBioma.monedas + 20)
-                actualizarYGuardar(
-                    nuevoEstado = nuevoEstado,
-                    nuevoEvento = EventoTablero.ResultadoCasilla(
-                        titulo = "Atajo Desbloqueado",
-                        detalle = "Cruzaste la Puerta Sellada evitando las trampas del pantano. Ganas +20 monedas.",
-                        esPositivo = true
-                    )
-                )
-            }
+            TipoCasilla.PUERTA_SELLADA -> actualizarYGuardar(
+                estadoConBioma,
+                EventoTablero.ResultadoCasilla("Atajo Desbloqueado", "Cruzaste sin trampas. Recibes +20 monedas.", true),
+                deltaMonedas = 20
+            )
 
-            TipoCasilla.COFRE_GREMIO -> {
-                val premio = Random.nextInt(4)
-                val (nuevoEstado, textoPremio) = when (premio) {
-                    0 -> estadoConBioma.copy(monedas = estadoConBioma.monedas + 45) to
-                            "Abriste un Cofre del Gremio y encontraste +45 monedas."
-                    1 -> estadoConBioma.copy(dadosDisponibles = estadoConBioma.dadosDisponibles + 1) to
-                            "Encontraste un Dado de Aventura adicional (+1 Dado)."
-                    2 -> estadoConBioma.copy(llaves = estadoConBioma.llaves + 1) to
-                            "Encontraste una Llave Antigua (+1 Llave) para abrir puertas selladas."
-                    else -> estadoConBioma.copy(
-                        pociones = estadoConBioma.pociones + 1,
-                        monedas = estadoConBioma.monedas + 20
-                    ) to "Encontraste +1 Poción Purificadora y +20 monedas."
-                }
-                actualizarYGuardar(
-                    nuevoEstado = nuevoEstado,
-                    nuevoEvento = EventoTablero.ResultadoCasilla(
-                        titulo = casilla.nombre,
-                        detalle = textoPremio,
-                        esPositivo = true
-                    )
+            TipoCasilla.COFRE_GREMIO -> when (Random.nextInt(4)) {
+                0 -> actualizarYGuardar(
+                    estadoConBioma,
+                    EventoTablero.ResultadoCasilla(casilla.nombre, "Botín del cofre: +45 monedas.", true),
+                    deltaMonedas = 45
+                )
+                1 -> actualizarYGuardar(
+                    estadoConBioma.copy(dadosDisponibles = estadoConBioma.dadosDisponibles + 1),
+                    EventoTablero.ResultadoCasilla(casilla.nombre, "Botín del cofre: +1 Dado de Aventura.", true)
+                )
+                2 -> actualizarYGuardar(
+                    estadoConBioma,
+                    EventoTablero.ResultadoCasilla(casilla.nombre, "Botín del cofre: +1 Llave (compartida con el Santuario).", true),
+                    deltaLlaves = 1
+                )
+                else -> actualizarYGuardar(
+                    estadoConBioma.copy(pociones = estadoConBioma.pociones + 1),
+                    EventoTablero.ResultadoCasilla(casilla.nombre, "Botín del cofre: +1 Poción y +20 monedas.", true),
+                    deltaMonedas = 20
                 )
             }
 
             TipoCasilla.TRAMPA_FOSO -> {
                 if (estadoConBioma.escudos > 0) {
-                    val nuevoEstado = estadoConBioma.copy(escudos = estadoConBioma.escudos - 1)
                     actualizarYGuardar(
-                        nuevoEstado = nuevoEstado,
-                        nuevoEvento = EventoTablero.ResultadoCasilla(
-                            titulo = "Trampa Bloqueada",
-                            detalle = "Tu Escudo del Gremio absorbió la Trampa de Foso. No retrocedes ni pierdes monedas.",
-                            esPositivo = true
-                        )
+                        estadoConBioma.copy(escudos = estadoConBioma.escudos - 1),
+                        EventoTablero.ResultadoCasilla("Trampa Bloqueada", "Tu Escudo de Trampa evitó la caída y protegió tus monedas.", true)
                     )
                 } else {
                     val retroceso1 = casilla.anterior ?: estadoConBioma.casillaActualId
                     val retroceso2 = MapaMedievalLore.obtenerCasilla(retroceso1).anterior ?: retroceso1
-                    val monedasPerdidas = minOf(20, estadoConBioma.monedas)
-                    val nuevoEstado = estadoConBioma.copy(
-                        casillaActualId = retroceso2,
-                        monedas = estadoConBioma.monedas - monedasPerdidas
-                    )
+                    val monedasPerdidas = minOf(20, actual.monedasCompartidas)
                     actualizarYGuardar(
-                        nuevoEstado = nuevoEstado,
-                        nuevoEvento = EventoTablero.ResultadoCasilla(
-                            titulo = casilla.nombre,
-                            detalle = "Caíste en una Trampa de Foso sin Escudo: retrocedes a ${MapaMedievalLore.obtenerCasilla(retroceso2).nombre} y pierdes $monedasPerdidas monedas. Tu progreso académico sigue intacto.",
-                            esPositivo = false
-                        )
+                        estadoConBioma.copy(casillaActualId = retroceso2),
+                        EventoTablero.ResultadoCasilla(
+                            casilla.nombre,
+                            "Retrocedes a ${MapaMedievalLore.obtenerCasilla(retroceso2).nombre} (-$monedasPerdidas monedas). Tu estudio sigue intacto.",
+                            false
+                        ),
+                        deltaMonedas = -monedasPerdidas
                     )
                 }
             }
 
-            TipoCasilla.PANTANO_MALDICION -> {
-                val nuevoEstado = estadoConBioma.copy(ralentizado = true)
-                actualizarYGuardar(
-                    nuevoEstado = nuevoEstado,
-                    nuevoEvento = EventoTablero.ResultadoCasilla(
-                        titulo = casilla.nombre,
-                        detalle = "El Pantano aplica Ralentizado: tu próximo dado se reducirá a la mitad. Puedes limpiarlo con una Poción o completando una misión.",
-                        esPositivo = false
-                    )
+            TipoCasilla.PANTANO_MALDICION -> actualizarYGuardar(
+                estadoConBioma.copy(ralentizado = true),
+                EventoTablero.ResultadoCasilla(
+                    casilla.nombre,
+                    "Ralentizado: próximo dado a la mitad. Límpialo con Poción o completando una misión.",
+                    false
                 )
-            }
+            )
 
-            TipoCasilla.EMBOSCADA_BANDIDOS -> {
-                actualizarYGuardar(
-                    nuevoEstado = estadoConBioma,
-                    nuevoEvento = EventoTablero.MinijuegoDuelo(
-                        titulo = "Emboscada en ${casilla.nombre}",
-                        nombreRival = "Bandido de la Distracción",
-                        monedasEnJuego = 25,
-                        esDueloEspecial = false
-                    )
-                )
-            }
+            TipoCasilla.EMBOSCADA_BANDIDOS -> actualizarYGuardar(
+                estadoConBioma,
+                EventoTablero.MinijuegoDuelo("Emboscada en ${casilla.nombre}", "Bandido de la Distracción", 25, false)
+            )
 
-            TipoCasilla.CASILLA_DUELO -> {
-                actualizarYGuardar(
-                    nuevoEstado = estadoConBioma,
-                    nuevoEvento = EventoTablero.MinijuegoDuelo(
-                        titulo = "Desafío en ${casilla.nombre}",
-                        nombreRival = "Guardián del Enfoque",
-                        monedasEnJuego = 40,
-                        esDueloEspecial = true
-                    )
-                )
-            }
+            TipoCasilla.CASILLA_DUELO -> actualizarYGuardar(
+                estadoConBioma,
+                EventoTablero.MinijuegoDuelo("Desafío en ${casilla.nombre}", "Guardián del Enfoque", 40, true)
+            )
 
-            TipoCasilla.TABERNA_MERCADER -> {
-                actualizarYGuardar(
-                    nuevoEstado = estadoConBioma,
-                    nuevoEvento = EventoTablero.TabernaAbierta(casilla.nombre)
-                )
-            }
+            TipoCasilla.TABERNA_MERCADER -> actualizarYGuardar(
+                estadoConBioma,
+                EventoTablero.TabernaAbierta(casilla.nombre)
+            )
 
             TipoCasilla.CIUDADELA_JEFE -> {
                 val jefe = CatalogoJefesCiudadela.obtenerJefeParaCampana(estadoConBioma.campanasCompletadas)
@@ -552,52 +442,34 @@ class TableroViewModel(
                     vidaJefeActual = estadoConBioma.vidaJefeActual.coerceIn(1, jefe.vidaMaxima)
                 )
                 actualizarYGuardar(
-                    nuevoEstado = estadoSincronizado,
-                    nuevoEvento = EventoTablero.EncuentroJefe(
-                        jefe = jefe,
-                        vidaActual = estadoSincronizado.vidaJefeActual,
-                        nivelJugador = _uiState.value.nivelJugador
-                    )
+                    estadoSincronizado,
+                    EventoTablero.EncuentroJefe(jefe, estadoSincronizado.vidaJefeActual, actual.nivelJugador)
                 )
             }
         }
     }
 
-    // RESULTADO DEL MINIJUEGO
-
-    fun resolverResultadoMinijuego(
-        ganoJugador: Boolean,
-        monedasEnJuego: Int,
-        esDueloEspecial: Boolean
-    ) {
-        val estado = _uiState.value.estado
-        val (nuevoEstado, resultado) = if (ganoJugador) {
+    fun resolverResultadoMinijuego(ganoJugador: Boolean, monedasEnJuego: Int, esDueloEspecial: Boolean) {
+        val actual = _uiState.value
+        val estado = actual.estado
+        if (ganoJugador) {
             val dadoExtra = if (esDueloEspecial) 1 else 0
-            val detalle = if (esDueloEspecial) {
-                "Victoria en el duelo. Recibes +$monedasEnJuego monedas y +1 Dado de Aventura."
-            } else {
-                "Repeliste la emboscada con éxito. Conservas tu camino y ganas +$monedasEnJuego monedas."
-            }
-            estado.copy(
-                monedas = estado.monedas + monedasEnJuego,
-                dadosDisponibles = estado.dadosDisponibles + dadoExtra,
-                duelosGanados = estado.duelosGanados + 1
-            ) to EventoTablero.ResultadoCasilla("Victoria en el Duelo", detalle, true)
+            val detalle = if (esDueloEspecial) "Victoria: +$monedasEnJuego monedas y +1 Dado."
+            else "Emboscada superada: +$monedasEnJuego monedas."
+            actualizarYGuardar(
+                estado.copy(dadosDisponibles = estado.dadosDisponibles + dadoExtra, duelosGanados = estado.duelosGanados + 1),
+                EventoTablero.ResultadoCasilla("Victoria en el Duelo", detalle, true),
+                deltaMonedas = monedasEnJuego
+            )
         } else {
-            val perdida = minOf(monedasEnJuego, estado.monedas)
-            estado.copy(
-                monedas = estado.monedas - perdida
-            ) to EventoTablero.ResultadoCasilla(
-                titulo = "Derrota en el Duelo",
-                detalle = "El rival se llevó $perdida monedas del botín, pero tu progreso académico y casilla permanecen seguros.",
-                esPositivo = false
+            val perdida = minOf(monedasEnJuego, actual.monedasCompartidas)
+            actualizarYGuardar(
+                estado,
+                EventoTablero.ResultadoCasilla("Derrota en el Duelo", "Perdiste $perdida monedas. Tu casilla y estudio siguen intactos.", false),
+                deltaMonedas = -perdida
             )
         }
-
-        actualizarYGuardar(nuevoEstado, resultado)
     }
-
-    // TABERNA, OBJETOS Y COMBATE EN LA CIUDADELA POR NIVEL
 
     fun abrirTabernaSiCorresponde() {
         val casilla = _uiState.value.casillaActual
@@ -607,143 +479,103 @@ class TableroViewModel(
     }
 
     fun comprarEnTaberna(item: ItemTaberna) {
-        val estado = _uiState.value.estado
-        if (estado.monedas < item.costoMonedas) {
-            mostrarBanner("Monedas insuficientes para comprar ${item.nombre}.")
+        val actual = _uiState.value
+        val estado = actual.estado
+        if (actual.monedasCompartidas < item.costoMonedas) {
+            mostrarBanner("Monedas insuficientes para ${item.nombre}.")
             return
         }
 
         val nuevoEstado = when (item) {
-            ItemTaberna.ESCUDO -> estado.copy(
-                monedas = estado.monedas - item.costoMonedas,
-                escudos = estado.escudos + 1
-            )
-            ItemTaberna.POCION -> estado.copy(
-                monedas = estado.monedas - item.costoMonedas,
-                pociones = estado.pociones + 1
-            )
-            ItemTaberna.LLAVE -> estado.copy(
-                monedas = estado.monedas - item.costoMonedas,
-                llaves = estado.llaves + 1
-            )
-            ItemTaberna.DADO_CARGADO -> estado.copy(
-                monedas = estado.monedas - item.costoMonedas,
-                dadosCargados = estado.dadosCargados + 1
-            )
+            ItemTaberna.ESCUDO -> estado.copy(escudos = estado.escudos + 1)
+            ItemTaberna.POCION -> estado.copy(pociones = estado.pociones + 1)
+            ItemTaberna.DADO_CARGADO -> estado.copy(dadosCargados = estado.dadosCargados + 1)
         }
 
-        actualizarYGuardar(nuevoEstado, _uiState.value.eventoActivo)
-        mostrarBanner("Compraste ${item.nombre}.")
+        actualizarYGuardar(nuevoEstado, actual.eventoActivo, deltaMonedas = -item.costoMonedas)
+        mostrarBanner("Compraste ${item.nombre} (-${item.costoMonedas} monedas).")
     }
 
     fun usarPocionLimpiarPantano() {
         val estado = _uiState.value.estado
         if (!estado.ralentizado) {
-            mostrarBanner("No tienes ninguna maldición activa que limpiar.")
+            mostrarBanner("No tienes ninguna maldición activa.")
             return
         }
         if (estado.pociones <= 0) {
-            mostrarBanner("No tienes Pociones. Compra una en la Taberna o completa una misión.")
+            mostrarBanner("Sin Pociones. Cómpralas en la Taberna o completa una misión.")
             return
         }
-
-        val nuevoEstado = estado.copy(
-            pociones = estado.pociones - 1,
-            ralentizado = false
-        )
-        actualizarYGuardar(nuevoEstado, EventoTablero.Ninguno)
-        mostrarBanner("Poción usada: estado Ralentizado eliminado.")
+        actualizarYGuardar(estado.copy(pociones = estado.pociones - 1, ralentizado = false), EventoTablero.Ninguno)
+        mostrarBanner("Poción usada: Ralentizado eliminado.")
     }
 
     private fun resolverAsaltoAlJefe(
         estado: EstadoTablero,
         danoBase: Int,
-        fuente: String
+        fuente: String,
+        monedasExtraPrevias: Int = 0
     ) {
-        val nivelJugador = _uiState.value.nivelJugador
+        val actual = _uiState.value
+        val nivelJugador = actual.nivelJugador
         val jefe = CatalogoJefesCiudadela.obtenerJefeParaCampana(estado.campanasCompletadas)
         val diferenciaNivel = jefe.nivelRequerido - nivelJugador
 
-        // Caso 1: El Jefe supera al jugador por 3 o mas niveles -> derrota automatica y retirada
         if (diferenciaNivel >= CatalogoJefesCiudadela.MARGEN_DERROTA_AUTOMATICA) {
-            val monedasPerdidas = minOf(15, estado.monedas)
-            val casillaRetirada = MapaMedievalLore.obtenerCasilla(
-                MapaMedievalLore.CASILLA_CAMPAMENTO_PRE_CIUDADELA_ID
-            )
-            val estadoRetirada = estado.copy(
-                casillaActualId = casillaRetirada.id,
-                monedas = estado.monedas - monedasPerdidas
-            )
+            val monedasDisponibles = (actual.monedasCompartidas + monedasExtraPrevias).coerceAtLeast(0)
+            val monedasPerdidas = minOf(15, monedasDisponibles)
+            val casillaRetirada = MapaMedievalLore.obtenerCasilla(MapaMedievalLore.CASILLA_CAMPAMENTO_PRE_CIUDADELA_ID)
             actualizarYGuardar(
-                nuevoEstado = estadoRetirada,
-                nuevoEvento = EventoTablero.DerrotaPorNivel(
-                    jefe = jefe,
-                    nivelJugador = nivelJugador,
-                    monedasPerdidas = monedasPerdidas,
-                    casillaRetiradaNombre = casillaRetirada.nombre
-                )
+                estado.copy(casillaActualId = casillaRetirada.id),
+                EventoTablero.DerrotaPorNivel(jefe, nivelJugador, monedasPerdidas, casillaRetirada.nombre),
+                deltaMonedas = monedasExtraPrevias - monedasPerdidas
             )
             return
         }
 
-        // Caso 2: 1 o 2 niveles debajo -> combate dificil
         val (danoFinal, notaNivel) = when {
             diferenciaNivel in 1..2 -> {
                 val reducido = (danoBase * 0.6f).toInt().coerceAtLeast(8)
-                reducido to "$fuente infligió $reducido de daño (reducido por estar en Nivel $nivelJugador frente a Nivel ${jefe.nivelRequerido})."
+                reducido to "$fuente infligió $reducido de daño (reducido por nivel)."
             }
             nivelJugador >= jefe.nivelRequerido + 2 -> {
                 val potenciado = (danoBase * 1.15f).toInt()
-                potenciado to "$fuente infligió $potenciado de daño (+15% de ventaja por tu nivel)."
+                potenciado to "$fuente infligió $potenciado de daño (+15% por nivel)."
             }
-            else -> {
-                danoBase to "$fuente infligió $danoBase de daño directo al Jefe."
-            }
+            else -> danoBase to "$fuente infligió $danoBase de daño directo."
         }
 
         val vidaMaximaActual = jefe.vidaMaxima
-        val vidaPrevia = estado.vidaJefeActual.coerceIn(1, vidaMaximaActual)
-        val vidaRestante = (vidaPrevia - danoFinal).coerceAtLeast(0)
+        val vidaRestante = (estado.vidaJefeActual.coerceIn(1, vidaMaximaActual) - danoFinal).coerceAtLeast(0)
 
         if (vidaRestante == 0) {
             val nuevaCampanaCompletada = estado.campanasCompletadas + 1
             val siguienteJefe = CatalogoJefesCiudadela.obtenerJefeParaCampana(nuevaCampanaCompletada)
-            val estadoVictoria = estado.copy(
-                casillaActualId = MapaMedievalLore.CASILLA_INICIO_ID,
-                monedas = estado.monedas + 120,
-                llaves = estado.llaves + 1,
-                dadosDisponibles = estado.dadosDisponibles + 1,
-                vidaJefeActual = siguienteJefe.vidaMaxima,
-                vidaJefeMaxima = siguienteJefe.vidaMaxima,
-                campanasCompletadas = nuevaCampanaCompletada,
-                ralentizado = false
-            )
             actualizarYGuardar(
-                nuevoEstado = estadoVictoria,
-                nuevoEvento = EventoTablero.ResultadoCasilla(
-                    titulo = "¡${jefe.nombre} Derrotado!",
-                    detalle = "Conquistaste la Campaña #${jefe.campanaNumero}. Recibes +120 monedas, +1 Llave y +1 Dado. Próximo desafío: ${siguienteJefe.nombre} (Nivel ${siguienteJefe.nivelRequerido}).",
-                    esPositivo = true
-                )
+                estado.copy(
+                    casillaActualId = MapaMedievalLore.CASILLA_INICIO_ID,
+                    dadosDisponibles = estado.dadosDisponibles + 1,
+                    vidaJefeActual = siguienteJefe.vidaMaxima,
+                    vidaJefeMaxima = siguienteJefe.vidaMaxima,
+                    campanasCompletadas = nuevaCampanaCompletada,
+                    ralentizado = false
+                ),
+                EventoTablero.ResultadoCasilla(
+                    "¡${jefe.nombre} Derrotado!",
+                    "Campaña #${jefe.campanaNumero} completada: +120 monedas, +1 Llave y +1 Dado. Siguiente: ${siguienteJefe.nombre} (Nv. ${siguienteJefe.nivelRequerido}).",
+                    true
+                ),
+                deltaMonedas = monedasExtraPrevias + 120,
+                deltaLlaves = 1
             )
         } else {
-            val estadoCombate = estado.copy(
-                vidaJefeActual = vidaRestante,
-                vidaJefeMaxima = vidaMaximaActual
-            )
             actualizarYGuardar(
-                nuevoEstado = estadoCombate,
-                nuevoEvento = EventoTablero.EncuentroJefe(
-                    jefe = jefe,
-                    vidaActual = vidaRestante,
-                    nivelJugador = nivelJugador,
-                    ultimoGolpeDetalle = notaNivel
-                )
+                estado.copy(vidaJefeActual = vidaRestante, vidaJefeMaxima = vidaMaximaActual),
+                EventoTablero.EncuentroJefe(jefe, vidaRestante, nivelJugador, notaNivel),
+                deltaMonedas = monedasExtraPrevias
             )
         }
     }
-
-    // BLOQUES DE ENFOQUE
 
     fun iniciarBloqueEnfoque(
         titulo: String,
@@ -754,7 +586,6 @@ class TableroViewModel(
         danoAlJefe: Int
     ) {
         if (_uiState.value.enfoqueActivo) return
-
         enfoqueJob?.cancel()
         enfoqueJob = viewModelScope.launch {
             _uiState.update {
@@ -765,21 +596,13 @@ class TableroViewModel(
                     segundosRestantesEnfoque = duracionSegundos
                 )
             }
-
             var restantes = duracionSegundos
             while (restantes > 0) {
                 delay(1000L)
                 restantes--
                 _uiState.update { it.copy(segundosRestantesEnfoque = restantes) }
             }
-
-            completarBloqueEnfoque(
-                titulo = titulo,
-                dadosRecompensa = dadosRecompensa,
-                monedasRecompensa = monedasRecompensa,
-                otorgaEscudo = otorgaEscudo,
-                danoAlJefe = danoAlJefe
-            )
+            completarBloqueEnfoque(titulo, dadosRecompensa, monedasRecompensa, otorgaEscudo, danoAlJefe)
         }
     }
 
@@ -792,7 +615,7 @@ class TableroViewModel(
                 tituloBloqueActivo = "",
                 segundosTotalesEnfoque = 0,
                 segundosRestantesEnfoque = 0,
-                mensajeBanner = "Bloque interrumpido antes de terminar. No se otorgaron dados."
+                mensajeBanner = "Bloque cancelado. No se otorgaron dados."
             )
         }
     }
@@ -816,59 +639,42 @@ class TableroViewModel(
             dadosDisponibles = estado.dadosDisponibles + dadosAcreditados,
             dadosGanadosHoy = dadosHoyPrevios + dadosAcreditados,
             fechaUltimoRegistroDia = hoy,
-            monedas = estado.monedas + monedasRecompensa,
             escudos = estado.escudos + if (otorgaEscudo) 1 else 0,
             ralentizado = false,
             bloquesEnfoqueCompletados = estado.bloquesEnfoqueCompletados + 1
         )
 
         _uiState.update {
-            it.copy(
-                enfoqueActivo = false,
-                tituloBloqueActivo = "",
-                segundosTotalesEnfoque = 0,
-                segundosRestantesEnfoque = 0
-            )
+            it.copy(enfoqueActivo = false, tituloBloqueActivo = "", segundosTotalesEnfoque = 0, segundosRestantesEnfoque = 0)
         }
 
-        // Si esta en la Ciudadela y cumple nivel minimo (no derrota automatica), el bloque golpea al Jefe
         if (estadoActualizado.casillaActualId == MapaMedievalLore.CASILLA_JEFE_ID && !actual.esDerrotaAutomaticaPorNivel) {
-            resolverAsaltoAlJefe(estadoActualizado, danoAlJefe, titulo)
+            resolverAsaltoAlJefe(estadoActualizado, danoAlJefe, titulo, monedasRecompensa)
             return
         }
 
-        val avisoTope = if (dadosAcreditados < dadosRecompensa) {
-            " (Tope diario de ${MapaMedievalLore.TOPE_DADOS_DIARIOS} dados alcanzado)."
-        } else {
-            "."
-        }
-        val avisoPantano = if (limpioMaldicion) " Además limpiaste el estado Ralentizado." else ""
+        val avisoTope = if (dadosAcreditados < dadosRecompensa) " (tope diario)." else "."
+        val avisoPantano = if (limpioMaldicion) " Ralentizado limpio." else ""
         val avisoEscudo = if (otorgaEscudo) " +1 Escudo" else ""
         val avisoNivel = if (estadoActualizado.casillaActualId == MapaMedievalLore.CASILLA_JEFE_ID && actual.esDerrotaAutomaticaPorNivel) {
-            " Completa misiones de tus asignaturas para subir de nivel antes de enfrentar a ${actual.jefeActual.nombre} (Nivel ${actual.jefeActual.nivelRequerido})."
-        } else {
-            ""
-        }
+            " Sube a Nivel ${actual.jefeActual.nivelRequerido} completando misiones."
+        } else ""
 
         actualizarYGuardar(
-            nuevoEstado = estadoActualizado,
-            nuevoEvento = EventoTablero.ResultadoCasilla(
-                titulo = "Bloque Completado",
-                detalle = "Ganaste +$dadosAcreditados dado(s), +$monedasRecompensa monedas$avisoEscudo$avisoTope$avisoPantano$avisoNivel",
-                esPositivo = true
-            )
+            estadoActualizado,
+            EventoTablero.ResultadoCasilla(
+                "Bloque Completado",
+                "+$dadosAcreditados dado(s), +$monedasRecompensa monedas$avisoEscudo$avisoTope$avisoPantano$avisoNivel",
+                true
+            ),
+            deltaMonedas = monedasRecompensa
         )
     }
 
-    // UTILIDADES Y PERSISTENCIA
-
     fun cerrarEvento() {
         _uiState.update { actual ->
-            if (actual.eventoActivo is EventoTablero.ElegirBifurcacion) {
-                actual
-            } else {
-                actual.copy(eventoActivo = EventoTablero.Ninguno)
-            }
+            if (actual.eventoActivo is EventoTablero.ElegirBifurcacion) actual
+            else actual.copy(eventoActivo = EventoTablero.Ninguno)
         }
     }
 
@@ -882,26 +688,40 @@ class TableroViewModel(
 
     private fun actualizarYGuardar(
         nuevoEstado: EstadoTablero,
-        nuevoEvento: EventoTablero
+        nuevoEvento: EventoTablero,
+        deltaMonedas: Int = 0,
+        deltaLlaves: Int = 0
     ) {
-        _uiState.update {
-            it.copy(
-                estado = nuevoEstado,
+        var estadoFinal = nuevoEstado
+        _uiState.update { actual ->
+            val nuevasMonedas = (actual.monedasCompartidas + deltaMonedas).coerceAtLeast(0)
+            val nuevasLlaves = (actual.llavesCompartidas + deltaLlaves).coerceAtLeast(0)
+            estadoFinal = nuevoEstado.copy(monedas = nuevasMonedas, llaves = nuevasLlaves)
+            val nuevosMovimientos = if (deltaMonedas != 0 || deltaLlaves != 0) {
+                actual.movimientosEconomiaPendientes + MovimientoEconomiaTablero(
+                    id = contadorMovimientos.incrementAndGet(),
+                    deltaMonedas = deltaMonedas,
+                    deltaLlaves = deltaLlaves
+                )
+            } else {
+                actual.movimientosEconomiaPendientes
+            }
+            actual.copy(
+                estado = estadoFinal,
+                monedasCompartidas = nuevasMonedas,
+                llavesCompartidas = nuevasLlaves,
+                movimientosEconomiaPendientes = nuevosMovimientos,
                 eventoActivo = nuevoEvento
             )
         }
-        persistirEstadoEnNube(nuevoEstado)
+        persistirEstadoEnNube(estadoFinal)
     }
 
     private fun persistirEstadoEnNube(estado: EstadoTablero) {
         if (uidActual.isNotBlank()) {
             viewModelScope.launch {
                 val resultado = repository.guardarEstadoTablero(uidActual, estado)
-                resultado.onFailure { error ->
-                    _uiState.update {
-                        it.copy(errorFirestore = error.message)
-                    }
-                }
+                resultado.onFailure { error -> _uiState.update { it.copy(errorFirestore = error.message) } }
             }
         }
     }

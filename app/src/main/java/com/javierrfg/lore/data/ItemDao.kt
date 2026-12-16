@@ -14,11 +14,17 @@ interface ItemDao {
     @Query("SELECT * FROM misiones WHERE userId = :userId ORDER BY completada ASC, id DESC")
     fun obtenerTodasPorUsuario(userId: String): Flow<List<Item>>
 
+    @Query("SELECT * FROM misiones WHERE userId = :userId ORDER BY completada ASC, id DESC")
+    suspend fun obtenerTodasUnaVez(userId: String): List<Item>
+
     @Query("SELECT * FROM misiones WHERE id = :itemId LIMIT 1")
     suspend fun obtenerPorId(itemId: Int): Item?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertar(item: Item)
+    suspend fun insertar(item: Item): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertarVarias(items: List<Item>)
 
     @Update
     suspend fun actualizar(item: Item)

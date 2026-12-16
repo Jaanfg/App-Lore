@@ -1,17 +1,23 @@
 package com.javierrfg.lore
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.javierrfg.lore.audio.LocalLoreFeedback
 import com.javierrfg.lore.audio.rememberLoreFeedbackManager
 import com.javierrfg.lore.data.AppDatabase
 import com.javierrfg.lore.data.location.ProveedorUbicacionGps
 import com.javierrfg.lore.navigation.AppNavigation
+import com.javierrfg.lore.notifications.NotificacionesLoreScheduler
 import com.javierrfg.lore.repository.AppRepository
 import com.javierrfg.lore.repository.GrimorioRepository
 import com.javierrfg.lore.repository.PreferenciasRepository
@@ -28,8 +34,21 @@ import com.javierrfg.lore.viewmodel.TableroViewModel
 import com.javierrfg.lore.viewmodel.TableroViewModelFactory
 
 class MainActivity : ComponentActivity() {
+
+    private val lanzadorPermisoNotificaciones = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { concedido ->
+        if (concedido) {
+            NotificacionesLoreScheduler.verificarAhoraSiPendiente(applicationContext)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Canal de notificaciones locales y solicitud de permiso en Android 13+
+        NotificacionesLoreScheduler.crearCanal(applicationContext)
+        solicitarPermisoNotificacionesSiCorresponde()
 
         // Persistencia local (Room -> AppRepository -> AppViewModel)
         val database = AppDatabase.getDatabase(applicationContext)
@@ -41,7 +60,7 @@ class MainActivity : ComponentActivity() {
         val grimorioRepository = GrimorioRepository(proveedorUbicacion)
         val grimorioFactory = GrimorioViewModelFactory(grimorioRepository)
 
-        // Tablero Medieval (Ccasillas + Cloud Firestore)
+        // Tablero Medieval (Casillas + Cloud Firestore)
         val tableroRepository = TableroRepository()
         val tableroFactory = TableroViewModelFactory(tableroRepository)
 
@@ -69,6 +88,18 @@ class MainActivity : ComponentActivity() {
                         preferenciasViewModel = preferenciasViewModel
                     )
                 }
+            }
+        }
+    }
+
+    private fun solicitarPermisoNotificacionesSiCorresponde() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val yaConcedido = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!yaConcedido) {
+                lanzadorPermisoNotificaciones.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }

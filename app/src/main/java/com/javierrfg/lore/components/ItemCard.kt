@@ -4,16 +4,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.javierrfg.lore.data.Item
 import com.javierrfg.lore.ui.theme.*
@@ -65,35 +62,65 @@ fun ItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = mision.asignatura.uppercase(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colores.primario,
-                    fontWeight = FontWeight.Bold
-                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = colores.primarioSuave,
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = LoreIcons.Asignatura,
+                            contentDescription = null,
+                            tint = colores.primario,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = mision.asignatura.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colores.primario,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = colores.acentoOroSuave,
                     border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.6f))
                 ) {
-                    Text(
-                        text = "+${mision.recompensaXp} XP",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colores.textoPrincipal,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = LoreIcons.Xp,
+                            contentDescription = null,
+                            tint = colores.acentoOro,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "+${mision.recompensaXp} XP",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colores.textoPrincipal
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Text(
                 text = mision.titulo,
                 style = MaterialTheme.typography.titleMedium,
-                color = colores.textoPrincipal,
-                fontWeight = FontWeight.Bold
+                color = colores.textoPrincipal
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -111,14 +138,13 @@ fun ItemCard(
                     Text(
                         text = mision.dificultad,
                         style = MaterialTheme.typography.labelSmall,
-                        color = colorRango,
-                        fontWeight = FontWeight.SemiBold
+                        color = colorRango
                     )
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Default.Schedule,
+                        imageVector = LoreIcons.Reloj,
                         contentDescription = null,
                         tint = colores.textoSecundario,
                         modifier = Modifier.size(14.dp)
@@ -142,7 +168,7 @@ fun ItemCard(
                 if (mision.completada) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Default.CheckCircle,
+                            imageVector = LoreIcons.Completado,
                             contentDescription = loreTexto("Misión completada", "Completed quest"),
                             tint = colores.exito,
                             modifier = Modifier.size(18.dp)
@@ -151,16 +177,24 @@ fun ItemCard(
                         Text(
                             text = loreTexto("Completada", "Completed"),
                             style = MaterialTheme.typography.labelMedium,
-                            color = colores.exito,
-                            fontWeight = FontWeight.Bold
+                            color = colores.exito
                         )
                     }
                 } else {
-                    Text(
-                        text = loreTexto("Estado: En progreso", "Status: In progress"),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colores.textoSecundario
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = LoreIcons.Reloj,
+                            contentDescription = loreTexto("En progreso", "In progress"),
+                            tint = colores.primario,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = loreTexto("En progreso", "In progress"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colores.textoSecundario
+                        )
+                    }
                 }
 
                 Button(
@@ -173,7 +207,7 @@ fun ItemCard(
                 ) {
                     Text(
                         text = loreTexto("Ver Misión", "View Quest"),
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.labelLarge
                     )
                 }
             }

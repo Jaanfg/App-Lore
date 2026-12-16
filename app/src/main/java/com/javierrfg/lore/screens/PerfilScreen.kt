@@ -1,5 +1,9 @@
 package com.javierrfg.lore.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -18,32 +22,18 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.CardGiftcard
-import androidx.compose.material.icons.filled.Contrast
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MonetizationOn
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -53,17 +43,25 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.javierrfg.lore.audio.EfectoSonidoLore
 import com.javierrfg.lore.audio.LocalLoreFeedback
 import com.javierrfg.lore.audio.PatronHapticoLore
+import com.javierrfg.lore.model.CatalogoTiendaGremio
+import com.javierrfg.lore.model.DatosPrivadosUsuario
+import com.javierrfg.lore.model.DatosRegistroLore
 import com.javierrfg.lore.model.EscalaTextoLore
 import com.javierrfg.lore.model.IdiomaLore
+import com.javierrfg.lore.model.OfertaTiendaGremio
 import com.javierrfg.lore.model.PreferenciasLore
+import com.javierrfg.lore.model.PrivacidadPerfil
 import com.javierrfg.lore.ui.theme.*
 import com.javierrfg.lore.viewmodel.AppUiState
+import com.javierrfg.lore.viewmodel.AuthUiState
 
 private data class AtributoAcademico(
     val nombre: String,
@@ -71,43 +69,63 @@ private data class AtributoAcademico(
     val progreso: Float
 )
 
+private enum class PestanaSantuario {
+    BOTIN_TIENDA,
+    MI_FICHA
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PerfilScreen(
     uiState: AppUiState,
-    correoUsuario: String,
+    authState: AuthUiState,
     preferencias: PreferenciasLore,
     onCambiarModoNocturno: (Boolean) -> Unit,
     onCambiarAltoContraste: (Boolean) -> Unit,
     onCambiarReducirAnimaciones: (Boolean) -> Unit,
-    onCambiarSonidosActivos: (Boolean) -> Unit = {},
-    onCambiarVibracionActiva: (Boolean) -> Unit = {},
+    onCambiarSonidosActivos: (Boolean) -> Unit,
+    onCambiarVibracionActiva: (Boolean) -> Unit,
     onCambiarEscalaTexto: (EscalaTextoLore) -> Unit,
     onCambiarIdioma: (IdiomaLore) -> Unit,
     onRestablecerPreferencias: () -> Unit,
+    onActualizarFotoPerfil: (Uri) -> Unit,
+    onActualizarDatosPerfil: (DatosRegistroLore, Uri?) -> Unit,
+    onActualizarPrivacidad: (PrivacidadPerfil) -> Unit,
     onAbrirCofre: () -> Unit,
-    onComprarEscudo: () -> Unit,
-    onComprarTitulo: () -> Unit,
+    onComprarOfertaTienda: (OfertaTiendaGremio) -> Unit,
+    onIrAGremio: () -> Unit,
     onLimpiarMensaje: () -> Unit,
     onCerrarSesion: () -> Unit,
     onVolver: () -> Unit
 ) {
     val colores = LocalLoreColors.current
     val grosorBorde = colores.bordeGrosorDp.dp
+    val esIngles = preferencias.idioma == IdiomaLore.INGLES
     val reducirAnimaciones = preferencias.reducirAnimaciones
+    val correoUsuario = authState.correoUsuario
+    val privados = authState.datosPrivados
     val esPerfilJavier = correoUsuario.trim().startsWith("javier@lore", ignoreCase = true)
     val jefesDerrotados = uiState.misiones.count { it.jefeDerrotado }
 
-    var contenidoVisible by remember { mutableStateOf(reducirAnimaciones) }
-    LaunchedEffect(Unit) {
-        contenidoVisible = true
+    val ofertasTienda = remember { CatalogoTiendaGremio.obtenerOfertasActuales() }
+    val textoRenovacionTienda = remember(esIngles) { CatalogoTiendaGremio.textoRenovacion(esIngles) }
+
+    var pestanaActiva by remember { mutableStateOf(PestanaSantuario.BOTIN_TIENDA) }
+    var mostrarEditarPerfil by remember { mutableStateOf(false) }
+    var mostrarSheetAjustes by remember { mutableStateOf(false) }
+    var mostrarPanelPrivacidad by remember { mutableStateOf(false) }
+
+    val selectorFotoRapida = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onActualizarFotoPerfil(uri)
     }
 
+    var contenidoVisible by remember { mutableStateOf(reducirAnimaciones) }
+    LaunchedEffect(Unit) { contenidoVisible = true }
+
     var ultimoMensajeRecompensa by remember { mutableStateOf("") }
-    LaunchedEffect(uiState.mensajeRecompensa) {
-        if (uiState.mensajeRecompensa != null) {
-            ultimoMensajeRecompensa = uiState.mensajeRecompensa
-        }
+    val mensajeAvisoActual = uiState.mensajeRecompensa ?: authState.mensajePerfil
+    LaunchedEffect(mensajeAvisoActual) {
+        if (mensajeAvisoActual != null) ultimoMensajeRecompensa = mensajeAvisoActual
     }
 
     val alfaEntrada by animateFloatAsState(
@@ -125,16 +143,17 @@ fun PerfilScreen(
     val cofrePresionado by interaccionCofre.collectIsPressedAsState()
     val escalaBtnCofre by animateFloatAsState(
         targetValue = if (cofrePresionado && uiState.llaves > 0 && !reducirAnimaciones) 0.96f else 1f,
-        animationSpec = if (reducirAnimaciones) {
-            snap()
-        } else {
-            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
-        },
+        animationSpec = if (reducirAnimaciones) snap() else spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
         label = "escalaBtnCofre"
     )
 
-    val mapaAtributos = linkedMapOf<String, Pair<String, Int>>()
+    val progresoNivelAnimado by animateFloatAsState(
+        targetValue = uiState.progresoNivel.coerceIn(0f, 1f),
+        animationSpec = if (reducirAnimaciones) snap() else tween(550, easing = FastOutSlowInEasing),
+        label = "progresoNivelSantuario"
+    )
 
+    val mapaAtributos = linkedMapOf<String, Pair<String, Int>>()
     if (esPerfilJavier) {
         mapaAtributos["lógica y algoritmos"] = "Lógica y Algoritmos" to 5
         mapaAtributos["diseño de interfaces (ui)"] = "Diseño de Interfaces (UI)" to 4
@@ -146,16 +165,11 @@ fun PerfilScreen(
         .groupBy { it.asignatura.trim().lowercase() }
         .forEach { (clave, misionesDeAsignatura) ->
             val nombreVisible = misionesDeAsignatura.first().asignatura.trim()
-            val xpAsignatura = misionesDeAsignatura.sumOf {
-                if (it.xpOtorgada > 0) it.xpOtorgada else it.recompensaXp
-            }
+            val xpAsignatura = misionesDeAsignatura.sumOf { if (it.xpOtorgada > 0) it.xpOtorgada else it.recompensaXp }
             val nivelesGanados = (xpAsignatura / 300) + 1
             val existente = mapaAtributos[clave]
-            if (existente != null) {
-                mapaAtributos[clave] = existente.first to (existente.second + nivelesGanados)
-            } else {
-                mapaAtributos[clave] = nombreVisible to nivelesGanados
-            }
+            mapaAtributos[clave] = if (existente != null) existente.first to (existente.second + nivelesGanados)
+            else nombreVisible to nivelesGanados
         }
 
     val puntosConcentracion = uiState.rachaDias + uiState.cofresAbiertos + jefesDerrotados
@@ -163,378 +177,665 @@ fun PerfilScreen(
 
     val listaAtributos = buildList {
         mapaAtributos.values.forEach { (nombre, nivel) ->
-            add(
-                AtributoAcademico(
-                    nombre = nombre,
-                    nivel = nivel,
-                    progreso = (nivel / 10f).coerceIn(0.1f, 1f)
-                )
-            )
+            add(AtributoAcademico(nombre, nivel, (nivel / 10f).coerceIn(0.1f, 1f)))
         }
         if (nivelConcentracion > 0) {
             add(
                 AtributoAcademico(
-                    nombre = loreTexto("Concentración y Enfoque", "Focus & Concentration"),
-                    nivel = nivelConcentracion,
-                    progreso = (nivelConcentracion / 10f).coerceIn(0.1f, 1f)
+                    loreTexto("Concentración y Enfoque", "Focus & Concentration"),
+                    nivelConcentracion,
+                    (nivelConcentracion / 10f).coerceIn(0.1f, 1f)
                 )
             )
         }
     }
 
-    Scaffold(
-        containerColor = colores.fondo,
-        topBar = {
-            Column {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colores.superficie,
-                        titleContentColor = colores.textoPrincipal
-                    ),
-                    navigationIcon = {
-                        IconButton(onClick = {
-                            onLimpiarMensaje()
-                            onVolver()
-                        }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = loreTexto("Volver", "Back"),
-                                tint = colores.primario
+    if (mostrarEditarPerfil) {
+        DialogoEditarPerfil(
+            datosActuales = privados,
+            avatarActual = authState.avatarParaMostrar,
+            onGuardar = { nuevosDatos, nuevaFoto ->
+                onActualizarDatosPerfil(nuevosDatos, nuevaFoto)
+                mostrarEditarPerfil = false
+            },
+            onCerrar = { mostrarEditarPerfil = false }
+        )
+    }
+
+    if (mostrarSheetAjustes) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { mostrarSheetAjustes = false },
+            sheetState = sheetState,
+            containerColor = colores.fondo,
+            contentColor = colores.textoPrincipal
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(LoreIcons.Preferencias, null, tint = colores.primario)
+                        Text(loreTexto("Ajustes y Privacidad", "Settings & Privacy"), style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal)
+                    }
+                    IconButton(onClick = { mostrarSheetAjustes = false }) {
+                        Icon(LoreIcons.Cerrar, loreTexto("Cerrar", "Close"), tint = colores.textoSecundario)
+                    }
+                }
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                    border = BorderStroke(grosorBorde, colores.borde)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { mostrarPanelPrivacidad = !mostrarPanelPrivacidad },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                                Icon(LoreIcons.Seguridad, null, tint = colores.primario)
+                                Column {
+                                    Text(loreTexto("Privacidad del Perfil", "Profile Privacy"), style = MaterialTheme.typography.titleMedium, color = colores.textoPrincipal)
+                                    Text(loreTexto("Decide qué datos pueden ver otros usuarios", "Choose which data other users can see"), style = MaterialTheme.typography.bodySmall, color = colores.textoSecundario)
+                                }
+                            }
+                            Text(
+                                text = if (mostrarPanelPrivacidad) loreTexto("Ocultar", "Hide") else loreTexto("Configurar", "Manage"),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colores.primario
                             )
                         }
-                    },
-                    title = {
-                        Text(
-                            text = loreTexto("Santuario del Héroe", "Hero's Sanctuary"),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colores.textoPrincipal
-                        )
+                        AnimatedVisibility(visible = mostrarPanelPrivacidad) {
+                            Column {
+                                HorizontalDivider(color = colores.borde, modifier = Modifier.padding(vertical = 8.dp))
+                                SelectorPrivacidadCompacto(privacidad = privados.privacidad, onCambio = onActualizarPrivacidad)
+                            }
+                        }
                     }
+                }
+
+                PanelAccesibilidadLore(
+                    preferencias = preferencias,
+                    onCambiarModoNocturno = onCambiarModoNocturno,
+                    onCambiarAltoContraste = onCambiarAltoContraste,
+                    onCambiarReducirAnimaciones = onCambiarReducirAnimaciones,
+                    onCambiarSonidosActivos = onCambiarSonidosActivos,
+                    onCambiarVibracionActiva = onCambiarVibracionActiva,
+                    onCambiarEscalaTexto = onCambiarEscalaTexto,
+                    onCambiarIdioma = onCambiarIdioma,
+                    onRestablecerPreferencias = onRestablecerPreferencias
                 )
-                HorizontalDivider(thickness = grosorBorde, color = colores.borde)
+
+                OutlinedButton(
+                    onClick = { mostrarSheetAjustes = false; mostrarEditarPerfil = true },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(grosorBorde, colores.primario),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Icon(LoreIcons.Editar, null, tint = colores.primario)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(loreTexto("Editar Datos del Perfil", "Edit Profile Details"), style = MaterialTheme.typography.labelLarge, color = colores.primario)
+                }
+
+                OutlinedButton(
+                    onClick = { mostrarSheetAjustes = false; onCerrarSesion() },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(grosorBorde, colores.error),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Icon(LoreIcons.CerrarSesion, null, tint = colores.error)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(loreTexto("Cerrar Sesión", "Sign Out"), style = MaterialTheme.typography.labelLarge, color = colores.error)
+                }
             }
         }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Cabecera del Heroe
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = alfaEntrada
-                        translationY = desplazamientoEntrada
-                    },
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = colores.primario),
-                border = BorderStroke(2.dp, colores.acentoOro)
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Text(
-                        text = uiState.tituloHeroe,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colores.sobrePrimario,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = correoUsuario.ifBlank { loreTexto("Usuario autenticado", "Signed-in user") },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colores.acentoOro
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = loreTexto(
-                            "Nivel ${uiState.nivelActual} • ${uiState.xpTotal} XP Acumulados",
-                            "Level ${uiState.nivelActual} • ${uiState.xpTotal} Total XP"
-                        ),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colores.sobrePrimario,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = loreTexto(
-                            "Misiones completadas: ${uiState.totalCompletadas} de ${uiState.misiones.size}",
-                            "Completed quests: ${uiState.totalCompletadas} of ${uiState.misiones.size}"
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colores.sobrePrimario.copy(alpha = 0.92f)
-                    )
-                    Text(
-                        text = loreTexto(
-                            "Racha automática: ${uiState.rachaDias} días consecutivos",
-                            "Auto streak: ${uiState.rachaDias} consecutive days"
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colores.sobrePrimario.copy(alpha = 0.92f)
-                    )
-                }
-            }
+    }
 
-            // Recursos del inventario
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TarjetaRecurso(
-                    titulo = loreTexto("Llaves", "Keys"),
-                    valor = "${uiState.llaves}",
-                    icono = Icons.Default.Key,
-                    colorIcono = colores.acentoOro,
-                    reducirAnimaciones = reducirAnimaciones,
-                    modifier = Modifier.weight(1f)
-                )
-                TarjetaRecurso(
-                    titulo = loreTexto("Monedas", "Coins"),
-                    valor = "${uiState.monedas}",
-                    icono = Icons.Default.MonetizationOn,
-                    colorIcono = colores.acentoOro,
-                    reducirAnimaciones = reducirAnimaciones,
-                    modifier = Modifier.weight(1f)
-                )
-                TarjetaRecurso(
-                    titulo = loreTexto("Escudos", "Shields"),
-                    valor = "${uiState.escudosRacha}",
-                    icono = Icons.Default.Shield,
-                    colorIcono = colores.primario,
-                    reducirAnimaciones = reducirAnimaciones,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // Panel de Accesibilidad, Tema Nocturno, Audio, Haptica e Idioma
-            PanelAccesibilidadLore(
-                preferencias = preferencias,
-                onCambiarModoNocturno = onCambiarModoNocturno,
-                onCambiarAltoContraste = onCambiarAltoContraste,
-                onCambiarReducirAnimaciones = onCambiarReducirAnimaciones,
-                onCambiarSonidosActivos = onCambiarSonidosActivos,
-                onCambiarVibracionActiva = onCambiarVibracionActiva,
-                onCambiarEscalaTexto = onCambiarEscalaTexto,
-                onCambiarIdioma = onCambiarIdioma,
-                onRestablecerPreferencias = onRestablecerPreferencias
-            )
-
-            AnimatedVisibility(
-                visible = uiState.mensajeRecompensa != null,
-                enter = if (reducirAnimaciones) EnterTransition.None else fadeIn(tween(220)) + expandVertically(tween(240)),
-                exit = if (reducirAnimaciones) ExitTransition.None else fadeOut(tween(180)) + shrinkVertically(tween(200))
-            ) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = colores.exitoSuave),
-                    border = BorderStroke(grosorBorde, colores.exito),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = uiState.mensajeRecompensa ?: ultimoMensajeRecompensa,
-                        modifier = Modifier.padding(14.dp),
-                        color = colores.exito,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            // Cofre del Gremio
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                border = BorderStroke(grosorBorde, colores.borde)
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CardGiftcard,
-                            contentDescription = null,
-                            tint = colores.primario
-                        )
-                        Text(
-                            text = loreTexto("Cofre del Gremio", "Guild Chest"),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colores.textoPrincipal
-                        )
-                    }
-                    Text(
-                        text = loreTexto(
-                            "Derrota jefes en tus misiones para obtener llaves. Cada cofre entrega experiencia extra, monedas o nuevos títulos para tu perfil. Cofres abiertos: ${uiState.cofresAbiertos}.",
-                            "Defeat mission bosses to earn keys. Each chest grants bonus XP, coins, or new titles for your profile. Chests opened: ${uiState.cofresAbiertos}."
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colores.textoSecundario
-                    )
-                    Button(
-                        onClick = onAbrirCofre,
-                        enabled = uiState.llaves > 0,
-                        interactionSource = interaccionCofre,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.acentoOro,
-                            contentColor = colores.sobreAcentoOro
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .scale(escalaBtnCofre)
-                    ) {
-                        Text(
-                            text = if (uiState.llaves > 0) {
-                                loreTexto("Abrir Cofre (Usa 1 Llave)", "Open Chest (Uses 1 Key)")
-                            } else {
-                                loreTexto("Sin llaves disponibles", "No keys available")
-                            },
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            // Tienda del Gremio
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                border = BorderStroke(grosorBorde, colores.borde)
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Storefront,
-                            contentDescription = null,
-                            tint = colores.primario
-                        )
-                        Text(
-                            text = loreTexto("Tienda del Gremio", "Guild Shop"),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colores.textoPrincipal
-                        )
-                    }
-
-                    FilaTienda(
-                        nombre = loreTexto("Escudo de Racha", "Streak Shield"),
-                        detalle = loreTexto(
-                            "Respalda tu racha de días consecutivos",
-                            "Protects your consecutive day streak"
-                        ),
-                        costo = 350,
-                        monedasUsuario = uiState.monedas,
-                        onComprar = onComprarEscudo
-                    )
-                    HorizontalDivider(color = colores.borde)
-                    FilaTienda(
-                        nombre = loreTexto("Título: Maestro del Gremio", "Title: Guild Master"),
-                        detalle = loreTexto(
-                            "Equipa rango de élite en tu perfil",
-                            "Equip an elite rank on your profile"
-                        ),
-                        costo = 600,
-                        monedasUsuario = uiState.monedas,
-                        onComprar = onComprarTitulo
-                    )
-                }
-            }
-
-            // Atributos Academicos
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                border = BorderStroke(grosorBorde, colores.borde)
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = loreTexto("Atributos Académicos", "Academic Attributes"),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = colores.textoPrincipal
-                    )
-
-                    if (listaAtributos.isEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = colores.textoSecundario,
-                                modifier = Modifier.size(28.dp)
-                            )
+    FondoPergaminoLore {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                Column {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = colores.superficie, titleContentColor = colores.textoPrincipal),
+                        navigationIcon = {
+                            IconButton(onClick = { onLimpiarMensaje(); onVolver() }) {
+                                Icon(LoreIcons.Volver, loreTexto("Volver", "Back"), tint = colores.primario)
+                            }
+                        },
+                        title = {
                             Text(
-                                text = loreTexto(
-                                    "No tienes atributos académicos aún",
-                                    "No academic attributes yet"
-                                ),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                                text = loreTexto("Santuario del Héroe", "Hero's Sanctuary"),
+                                style = MaterialTheme.typography.titleLarge,
                                 color = colores.textoPrincipal,
-                                textAlign = TextAlign.Center
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = loreTexto(
-                                    "Completa misiones para desbloquear atributos personalizados según tus propias asignaturas.",
-                                    "Complete quests to unlock custom attributes based on your own courses."
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colores.textoSecundario,
-                                textAlign = TextAlign.Center
-                            )
+                        },
+                        actions = {
+                            IconButton(onClick = { mostrarEditarPerfil = true }) {
+                                Icon(LoreIcons.Editar, loreTexto("Editar perfil", "Edit profile"), tint = colores.primario)
+                            }
+                            IconButton(onClick = { mostrarSheetAjustes = true }) {
+                                Icon(LoreIcons.Preferencias, loreTexto("Ajustes y privacidad", "Settings & privacy"), tint = colores.primario)
+                            }
                         }
-                    } else {
-                        listaAtributos.forEach { atributo ->
-                            AtributoBarra(
-                                nombre = atributo.nombre,
-                                nivel = atributo.nivel,
-                                progreso = atributo.progreso,
-                                reducirAnimaciones = reducirAnimaciones
+                    )
+                    HorizontalDivider(thickness = grosorBorde, color = colores.borde)
+                }
+            }
+        ) { paddingValues ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Cabecera compacta del Héroe
+                Card(
+                    modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = alfaEntrada; translationY = desplazamientoEntrada },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = colores.primario),
+                    border = BorderStroke(2.dp, colores.acentoOro)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(modifier = Modifier.clickable { selectorFotoRapida.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                                AvatarCircularLore(
+                                    avatarModel = authState.avatarParaMostrar,
+                                    iniciales = privados.iniciales,
+                                    tamano = 64.dp,
+                                    colorBorde = colores.acentoOro,
+                                    fondoIniciales = colores.acentoOro.copy(alpha = 0.25f),
+                                    colorIniciales = colores.sobrePrimario
+                                )
+                                Box(
+                                    modifier = Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(colores.acentoOro),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(LoreIcons.AgregarFoto, loreTexto("Cambiar foto", "Change photo"), tint = colores.sobreAcentoOro, modifier = Modifier.size(13.dp))
+                                }
+                            }
+
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = privados.nombreSaludo,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = colores.sobrePrimario,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (privados.nombreUsuario.isNotBlank()) {
+                                        Text(
+                                            text = "@${privados.nombreUsuario}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colores.acentoOro,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = colores.acentoOro.copy(alpha = 0.20f),
+                                    border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.65f))
+                                ) {
+                                    Text(
+                                        text = uiState.tituloHeroe,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colores.acentoOro,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+
+                                val lineaAcademica = listOf(privados.carrera, privados.institucion).filter { it.isNotBlank() }.joinToString(" · ")
+                                if (lineaAcademica.isNotBlank()) {
+                                    Text(
+                                        text = lineaAcademica,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colores.sobrePrimario.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = loreTexto("Nivel ${uiState.nivelActual} • ${uiState.xpTotal} XP", "Level ${uiState.nivelActual} • ${uiState.xpTotal} XP"),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colores.sobrePrimario
+                                )
+                                Text(
+                                    text = "${uiState.xpEnNivelActual}/${uiState.xpParaSiguienteNivel} XP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colores.acentoOro
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { progresoNivelAnimado },
+                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(6.dp)),
+                                color = colores.acentoOro,
+                                trackColor = colores.sobrePrimario.copy(alpha = 0.22f)
                             )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(loreTexto("Racha: ${uiState.rachaDias} días", "Streak: ${uiState.rachaDias} days"), style = MaterialTheme.typography.labelSmall, color = colores.sobrePrimario.copy(alpha = 0.90f))
+                                Text(loreTexto("Misiones: ${uiState.totalCompletadas}/${uiState.misiones.size}", "Quests: ${uiState.totalCompletadas}/${uiState.misiones.size}"), style = MaterialTheme.typography.labelSmall, color = colores.sobrePrimario.copy(alpha = 0.90f))
+                            }
+                        }
+                    }
+                }
+
+                // Inventario en barra compacta
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TarjetaRecurso(loreTexto("Llaves", "Keys"), "${uiState.llaves}", LoreIcons.Llave, colores.acentoOro, reducirAnimaciones, Modifier.weight(1f))
+                    TarjetaRecurso(loreTexto("Monedas", "Coins"), "${uiState.monedas}", LoreIcons.Moneda, colores.acentoOro, reducirAnimaciones, Modifier.weight(1f))
+                    TarjetaRecurso(loreTexto("Escudos", "Shields"), "${uiState.escudosRacha}", LoreIcons.Gremio, colores.primario, reducirAnimaciones, Modifier.weight(1f))
+                }
+
+                AnimatedVisibility(
+                    visible = mensajeAvisoActual != null,
+                    enter = if (reducirAnimaciones) EnterTransition.None else fadeIn(tween(220)) + expandVertically(tween(240)),
+                    exit = if (reducirAnimaciones) ExitTransition.None else fadeOut(tween(180)) + shrinkVertically(tween(200))
+                ) {
+                    Card(colors = CardDefaults.cardColors(containerColor = colores.exitoSuave), border = BorderStroke(grosorBorde, colores.exito), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(mensajeAvisoActual ?: ultimoMensajeRecompensa, modifier = Modifier.padding(12.dp), color = colores.exito, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
+                // Selector de 2 pestañas (Opción A)
+                SelectorPestanasSantuario(pestanaActiva = pestanaActiva, onSeleccionar = { pestanaActiva = it })
+
+                when (pestanaActiva) {
+                    PestanaSantuario.BOTIN_TIENDA -> {
+                        // Cofre del Gremio
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                            border = BorderStroke(grosorBorde, colores.acentoOro)
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(LoreIcons.Cofre, null, tint = colores.primario)
+                                        Text(loreTexto("Cofre del Gremio", "Guild Chest"), style = MaterialTheme.typography.titleMedium, color = colores.textoPrincipal)
+                                    }
+                                    Surface(shape = RoundedCornerShape(8.dp), color = colores.acentoOroSuave) {
+                                        Text(
+                                            text = loreTexto("Abiertos: ${uiState.cofresAbiertos}", "Opened: ${uiState.cofresAbiertos}"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colores.textoPrincipal,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    loreTexto("Usa tus llaves para obtener XP extra, monedas o nuevos títulos.", "Use your keys to earn bonus XP, coins, or new titles."),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colores.textoSecundario
+                                )
+                                Button(
+                                    onClick = onAbrirCofre,
+                                    enabled = uiState.llaves > 0,
+                                    interactionSource = interaccionCofre,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colores.acentoOro, contentColor = colores.sobreAcentoOro),
+                                    modifier = Modifier.fillMaxWidth().scale(escalaBtnCofre)
+                                ) {
+                                    Icon(LoreIcons.Llave, null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (uiState.llaves > 0) loreTexto("Abrir Cofre (Usa 1 Llave)", "Open Chest (Uses 1 Key)")
+                                        else loreTexto("Sin llaves disponibles", "No keys available"),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+                        }
+
+                        // Tienda del Gremio (rotación automática cada 2 días)
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                            border = BorderStroke(grosorBorde, colores.borde)
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                                        Icon(LoreIcons.Taberna, null, tint = colores.primario)
+                                        Text(loreTexto("Tienda del Gremio", "Guild Shop"), style = MaterialTheme.typography.titleMedium, color = colores.textoPrincipal)
+                                    }
+                                    Surface(shape = RoundedCornerShape(8.dp), color = colores.primarioSuave) {
+                                        Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Icon(LoreIcons.Renovar, null, tint = colores.primario, modifier = Modifier.size(13.dp))
+                                            Text(textoRenovacionTienda, style = MaterialTheme.typography.labelSmall, color = colores.primario)
+                                        }
+                                    }
+                                }
+
+                                ofertasTienda.forEachIndexed { indice, oferta ->
+                                    FilaTienda(
+                                        nombre = loreTexto(oferta.nombreEs, oferta.nombreEn),
+                                        detalle = loreTexto(oferta.detalleEs, oferta.detalleEn),
+                                        costo = oferta.costo,
+                                        monedasUsuario = uiState.monedas,
+                                        onComprar = { onComprarOfertaTienda(oferta) }
+                                    )
+                                    if (indice < ofertasTienda.lastIndex) HorizontalDivider(color = colores.borde)
+                                }
+                            }
+                        }
+                    }
+
+                    PestanaSantuario.MI_FICHA -> {
+                        // Atributos Académicos
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                            border = BorderStroke(grosorBorde, colores.borde)
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(LoreIcons.Estrellas, null, tint = colores.primario)
+                                    Text(loreTexto("Atributos Académicos", "Academic Attributes"), style = MaterialTheme.typography.titleMedium, color = colores.textoPrincipal)
+                                }
+
+                                if (listaAtributos.isEmpty()) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(LoreIcons.Bloqueado, null, tint = colores.textoSecundario, modifier = Modifier.size(28.dp))
+                                        Text(loreTexto("No tienes atributos académicos aún", "No academic attributes yet"), style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal, textAlign = TextAlign.Center)
+                                        Text(
+                                            loreTexto("Completa misiones para desbloquear atributos personalizados según tus propias asignaturas.", "Complete quests to unlock custom attributes based on your own courses."),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colores.textoSecundario,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                } else {
+                                    listaAtributos.forEach { atributo ->
+                                        AtributoBarra(atributo.nombre, atributo.nivel, atributo.progreso, reducirAnimaciones)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Resumen de visibilidad pública + acceso directo a El Gremio
+                        val publico = authState.perfilPublico
+                        val ubicacionPublica = listOf(publico.ciudad, publico.pais).filter { it.isNotBlank() }.joinToString(", ")
+                        val estudiosPublicos = listOf(publico.carrera, publico.institucion).filter { it.isNotBlank() }.joinToString(" · ")
+
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                            border = BorderStroke(grosorBorde, colores.acentoOro)
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(LoreIcons.Social, null, tint = colores.primario)
+                                        Text(loreTexto("Tu Ficha en El Gremio", "Your Guild Card"), style = MaterialTheme.typography.titleMedium, color = colores.textoPrincipal)
+                                    }
+                                    Surface(shape = RoundedCornerShape(8.dp), color = colores.primarioSuave) {
+                                        Text(
+                                            loreTexto("${authState.amigos.size} amigos", "${authState.amigos.size} friends"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colores.primario,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+
+                                Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = colores.fondo, border = BorderStroke(1.dp, colores.borde)) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = loreTexto("Visible como: ${publico.etiquetaPrincipal}", "Visible as: ${publico.etiquetaPrincipal}"),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = colores.textoPrincipal
+                                        )
+                                        if (ubicacionPublica.isNotBlank()) {
+                                            Text(ubicacionPublica, style = MaterialTheme.typography.bodySmall, color = colores.textoSecundario)
+                                        }
+                                        if (estudiosPublicos.isNotBlank()) {
+                                            Text(estudiosPublicos, style = MaterialTheme.typography.bodySmall, color = colores.textoSecundario)
+                                        }
+                                        if (ubicacionPublica.isBlank() && estudiosPublicos.isBlank()) {
+                                            Text(
+                                                loreTexto("Ubicación y estudios ocultos según tu privacidad.", "Location and studies hidden by your privacy settings."),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colores.textoSecundario
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = onIrAGremio,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(LoreIcons.Social, null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(loreTexto("Ir a El Gremio", "Open Guild"))
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            mostrarPanelPrivacidad = true
+                                            mostrarSheetAjustes = true
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(grosorBorde, colores.primario),
+                                        modifier = Modifier.weight(0.9f)
+                                    ) {
+                                        Icon(LoreIcons.Seguridad, null, tint = colores.primario, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(loreTexto("Privacidad", "Privacy"), color = colores.primario)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
 
-            OutlinedButton(
-                onClick = onCerrarSesion,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(grosorBorde, colores.error),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
+@Composable
+private fun SelectorPestanasSantuario(
+    pestanaActiva: PestanaSantuario,
+    onSeleccionar: (PestanaSantuario) -> Unit
+) {
+    val colores = LocalLoreColors.current
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = colores.superficie,
+        border = BorderStroke(colores.bordeGrosorDp.dp, colores.borde)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BotonPestanaSantuario(
+                titulo = loreTexto("Botín y Tienda", "Loot & Shop"),
+                icono = LoreIcons.Taberna,
+                activa = pestanaActiva == PestanaSantuario.BOTIN_TIENDA,
+                onClick = { onSeleccionar(PestanaSantuario.BOTIN_TIENDA) },
+                modifier = Modifier.weight(1f)
+            )
+            BotonPestanaSantuario(
+                titulo = loreTexto("Mi Ficha", "My Sheet"),
+                icono = LoreIcons.Perfil,
+                activa = pestanaActiva == PestanaSantuario.MI_FICHA,
+                onClick = { onSeleccionar(PestanaSantuario.MI_FICHA) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun BotonPestanaSantuario(
+    titulo: String,
+    icono: ImageVector,
+    activa: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colores = LocalLoreColors.current
+    Surface(
+        modifier = modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = if (activa) colores.primario else Color.Transparent,
+        border = if (activa) BorderStroke(1.dp, colores.acentoOro) else null
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icono, null, tint = if (activa) colores.acentoOro else colores.textoSecundario, modifier = Modifier.size(17.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = titulo,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (activa) colores.sobrePrimario else colores.textoPrincipal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun DialogoEditarPerfil(
+    datosActuales: DatosPrivadosUsuario,
+    avatarActual: Any?,
+    onGuardar: (DatosRegistroLore, Uri?) -> Unit,
+    onCerrar: () -> Unit
+) {
+    val colores = LocalLoreColors.current
+    val grosorBorde = colores.bordeGrosorDp.dp
+
+    var nombre by remember { mutableStateOf(datosActuales.nombre) }
+    var apellido by remember { mutableStateOf(datosActuales.apellido) }
+    var fechaNacimiento by remember { mutableStateOf(datosActuales.fechaNacimiento) }
+    var edadTexto by remember { mutableStateOf(if (datosActuales.edad > 0) "${datosActuales.edad}" else "") }
+    var pais by remember { mutableStateOf(datosActuales.pais) }
+    var ciudad by remember { mutableStateOf(datosActuales.ciudad) }
+    var carrera by remember { mutableStateOf(datosActuales.carrera) }
+    var institucion by remember { mutableStateOf(datosActuales.institucion) }
+    var nuevaFoto by remember { mutableStateOf<Uri?>(null) }
+
+    val selectorFoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) nuevaFoto = uri
+    }
+
+    Dialog(onDismissRequest = onCerrar) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+            border = BorderStroke(grosorBorde + 0.5.dp, colores.primario)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, tint = colores.error)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = loreTexto("Cerrar Sesión", "Sign Out"),
-                    color = colores.error,
-                    fontWeight = FontWeight.Bold
-                )
+                Text(loreTexto("Editar Perfil", "Edit Profile"), style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal)
+
+                Box(modifier = Modifier.align(Alignment.CenterHorizontally).clickable { selectorFoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                    AvatarCircularLore(nuevaFoto ?: avatarActual, datosActuales.iniciales, 72.dp, colores.acentoOro, colores.primarioSuave, colores.primario)
+                }
+
+                OutlinedTextField(value = nombre, onValueChange = { nombre = it }, label = { Text(loreTexto("Nombre *", "First name *")) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = loreTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = apellido, onValueChange = { apellido = it }, label = { Text(loreTexto("Apellido *", "Last name *")) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = loreTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = fechaNacimiento,
+                        onValueChange = { fechaNacimiento = it; CatalogoTiendaGremio.calcularEdadDesdeFecha(it)?.let { edadCalc -> edadTexto = "$edadCalc" } },
+                        label = { Text(loreTexto("Nacimiento", "Birth date")) },
+                        placeholder = { Text("dd-mm-aaaa") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = loreTextFieldColors(),
+                        modifier = Modifier.weight(1.4f)
+                    )
+                    OutlinedTextField(
+                        value = edadTexto,
+                        onValueChange = { edadTexto = it.filter { c -> c.isDigit() }.take(3) },
+                        label = { Text(loreTexto("Edad", "Age")) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = loreTextFieldColors(),
+                        modifier = Modifier.weight(0.8f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = pais, onValueChange = { pais = it }, label = { Text(loreTexto("País", "Country")) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = loreTextFieldColors(), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = ciudad, onValueChange = { ciudad = it }, label = { Text(loreTexto("Ciudad", "City")) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = loreTextFieldColors(), modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(value = carrera, onValueChange = { carrera = it }, label = { Text(loreTexto("Carrera", "Major")) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = loreTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = institucion, onValueChange = { institucion = it }, label = { Text(loreTexto("Institución", "Institution")) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = loreTextFieldColors(), modifier = Modifier.fillMaxWidth())
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onCerrar) { Text(loreTexto("Cancelar", "Cancel")) }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            onGuardar(
+                                DatosRegistroLore(
+                                    nombreUsuario = datosActuales.nombreUsuario,
+                                    nombre = nombre.trim(),
+                                    apellido = apellido.trim(),
+                                    fechaNacimiento = fechaNacimiento.trim(),
+                                    edad = edadTexto.toIntOrNull() ?: CatalogoTiendaGremio.calcularEdadDesdeFecha(fechaNacimiento) ?: datosActuales.edad,
+                                    pais = pais.trim(),
+                                    ciudad = ciudad.trim(),
+                                    carrera = carrera.trim(),
+                                    institucion = institucion.trim(),
+                                    privacidad = datosActuales.privacidad
+                                ),
+                                nuevaFoto
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario)
+                    ) {
+                        Icon(LoreIcons.Guardar, null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(loreTexto("Guardar", "Save"), style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
         }
     }
@@ -562,193 +863,90 @@ private fun PanelAccesibilidadLore(
         colors = CardDefaults.cardColors(containerColor = colores.superficie),
         border = BorderStroke(grosorBorde, colores.acentoOro)
     ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Tune,
-                        contentDescription = null,
-                        tint = colores.primario
-                    )
-                    Text(
-                        text = loreTexto("Accesibilidad y Preferencias", "Accessibility & Preferences"),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = colores.textoPrincipal
-                    )
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                    Icon(LoreIcons.Preferencias, null, tint = colores.primario)
+                    Text(loreTexto("Accesibilidad y Preferencias", "Accessibility & Preferences"), style = MaterialTheme.typography.titleMedium, color = colores.textoPrincipal)
                 }
-
                 IconButton(onClick = onRestablecerPreferencias) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = loreTexto("Restablecer preferencias", "Reset preferences"),
-                        tint = colores.textoSecundario
-                    )
+                    Icon(LoreIcons.Reintentar, loreTexto("Restablecer preferencias", "Reset preferences"), tint = colores.textoSecundario)
                 }
             }
 
-            FilaInterruptorPreferencia(
-                icono = Icons.Default.DarkMode,
-                titulo = loreTexto("Modo Nocturno", "Night Mode"),
-                activo = preferencias.modoNocturno,
-                onCambio = onCambiarModoNocturno
-            )
-
+            FilaInterruptorPreferencia(LoreIcons.ModoNocturno, loreTexto("Modo Nocturno", "Night Mode"), activo = preferencias.modoNocturno, onCambio = onCambiarModoNocturno)
             HorizontalDivider(color = colores.borde)
 
             FilaInterruptorPreferencia(
-                icono = Icons.Default.Contrast,
-                titulo = loreTexto("Alto contraste", "High Contrast"),
-                subtitulo = loreTexto(
-                    "Refuerza bordes y legibilidad de textos",
-                    "Sharpens borders and strengthens text readability"
-                ),
-                activo = preferencias.altoContraste,
-                onCambio = onCambiarAltoContraste
+                LoreIcons.AltoContraste,
+                loreTexto("Alto contraste", "High Contrast"),
+                loreTexto("Refuerza bordes y legibilidad de textos", "Sharpens borders and strengthens text readability"),
+                preferencias.altoContraste,
+                onCambiarAltoContraste
             )
-
             HorizontalDivider(color = colores.borde)
 
             FilaInterruptorPreferencia(
-                icono = Icons.Default.VisibilityOff,
-                titulo = loreTexto("Reducir animaciones", "Reduce Motion"),
-                subtitulo = loreTexto(
-                    "Minimiza movimientos, sacudidas y transiciones visuales",
-                    "Minimizes screen motion, shakes, and transitions"
-                ),
-                activo = preferencias.reducirAnimaciones,
-                onCambio = onCambiarReducirAnimaciones
+                LoreIcons.Accesibilidad,
+                loreTexto("Reducir animaciones", "Reduce Motion"),
+                loreTexto("Minimiza movimientos, sacudidas y transiciones visuales", "Minimizes screen motion, shakes, and transitions"),
+                preferencias.reducirAnimaciones,
+                onCambiarReducirAnimaciones
             )
-
             HorizontalDivider(color = colores.borde)
 
             FilaInterruptorPreferencia(
-                icono = Icons.AutoMirrored.Filled.VolumeUp,
-                titulo = loreTexto("Sonidos de la app", "App Sounds"),
-                subtitulo = loreTexto(
-                    "Efectos al lanzar dados, combatir jefes y abrir cofres",
-                    "Sound effects for rolling dice, boss fights, and chests"
-                ),
-                activo = preferencias.sonidosActivos,
-                onCambio = { activo ->
-                    onCambiarSonidosActivos(activo)
-                    if (activo) feedback.reproducirSonido(EfectoSonidoLore.CLIC_BOTON)
-                }
-            )
-
+                LoreIcons.SonidoActivo,
+                loreTexto("Sonidos de la app", "App Sounds"),
+                loreTexto("Efectos al lanzar dados, combatir jefes y abrir cofres", "Sound effects for rolling dice, boss fights, and chests"),
+                preferencias.sonidosActivos
+            ) { activo ->
+                onCambiarSonidosActivos(activo)
+                if (activo) feedback.reproducirSonido(EfectoSonidoLore.CLIC_BOTON)
+            }
             HorizontalDivider(color = colores.borde)
 
             FilaInterruptorPreferencia(
-                icono = Icons.Default.Vibration,
-                titulo = loreTexto("Vibración / Háptica", "Vibration / Haptics"),
-                subtitulo = loreTexto(
-                    "Respuesta táctil en golpes, victorias y recompensas",
-                    "Tactile feedback on hits, victories, and rewards"
-                ),
-                activo = preferencias.vibracionActiva,
-                onCambio = { activo ->
-                    onCambiarVibracionActiva(activo)
-                    if (activo) feedback.vibrar(PatronHapticoLore.LIGERO)
-                }
-            )
-
+                LoreIcons.Vibracion,
+                loreTexto("Vibración / Háptica", "Vibration / Haptics"),
+                loreTexto("Respuesta táctil en golpes, victorias y recompensas", "Tactile feedback on hits, victories, and rewards"),
+                preferencias.vibracionActiva
+            ) { activo ->
+                onCambiarVibracionActiva(activo)
+                if (activo) feedback.vibrar(PatronHapticoLore.LIGERO)
+            }
             HorizontalDivider(color = colores.borde)
 
-            // Selector de tamaño de texto
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.TextFields,
-                        contentDescription = null,
-                        tint = colores.primario,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = loreTexto("Tamaño de texto", "Text Size"),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colores.textoPrincipal
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(LoreIcons.TamanoTexto, null, tint = colores.primario, modifier = Modifier.size(20.dp))
+                    Text(loreTexto("Tamaño de texto", "Text Size"), style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
                 }
-
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(EscalaTextoLore.entries) { escala ->
-                        val seleccionada = preferencias.escalaTexto == escala
                         FilterChip(
-                            selected = seleccionada,
+                            selected = preferencias.escalaTexto == escala,
                             onClick = { onCambiarEscalaTexto(escala) },
-                            label = {
-                                Text(
-                                    text = escala.etiqueta(preferencias.idioma),
-                                    fontWeight = if (seleccionada) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = colores.primario,
-                                selectedLabelColor = colores.sobrePrimario
-                            )
+                            label = { Text(escala.etiqueta(preferencias.idioma), style = MaterialTheme.typography.labelMedium) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colores.primario, selectedLabelColor = colores.sobrePrimario)
                         )
                     }
                 }
             }
-
             HorizontalDivider(color = colores.borde)
 
-            // Selector de idioma
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Language,
-                        contentDescription = null,
-                        tint = colores.primario,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = loreTexto("Idioma de la interfaz", "Interface Language"),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colores.textoPrincipal
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(LoreIcons.Idioma, null, tint = colores.primario, modifier = Modifier.size(20.dp))
+                    Text(loreTexto("Idioma de la interfaz", "Interface Language"), style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IdiomaLore.entries.forEach { idioma ->
-                        val seleccionado = preferencias.idioma == idioma
                         FilterChip(
-                            selected = seleccionado,
+                            selected = preferencias.idioma == idioma,
                             onClick = { onCambiarIdioma(idioma) },
-                            label = {
-                                Text(
-                                    text = idioma.etiquetaNativa,
-                                    fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = colores.primario,
-                                selectedLabelColor = colores.sobrePrimario
-                            ),
+                            label = { Text(idioma.etiquetaNativa, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colores.primario, selectedLabelColor = colores.sobrePrimario),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -767,41 +965,16 @@ private fun FilaInterruptorPreferencia(
     onCambio: (Boolean) -> Unit
 ) {
     val colores = LocalLoreColors.current
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Icon(
-            imageVector = icono,
-            contentDescription = null,
-            tint = colores.primario,
-            modifier = Modifier.size(22.dp)
-        )
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(icono, null, tint = colores.primario, modifier = Modifier.size(22.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = titulo,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = colores.textoPrincipal
-            )
-            if (subtitulo.isNotBlank()) {
-                Text(
-                    text = subtitulo,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colores.textoSecundario
-                )
-            }
+            Text(titulo, style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
+            if (subtitulo.isNotBlank()) Text(subtitulo, style = MaterialTheme.typography.bodySmall, color = colores.textoSecundario)
         }
         Switch(
             checked = activo,
             onCheckedChange = onCambio,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = colores.sobrePrimario,
-                checkedTrackColor = colores.primario,
-                uncheckedBorderColor = colores.borde
-            )
+            colors = SwitchDefaults.colors(checkedThumbColor = colores.sobrePrimario, checkedTrackColor = colores.primario, uncheckedBorderColor = colores.borde)
         )
     }
 }
@@ -816,44 +989,20 @@ private fun TarjetaRecurso(
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.superficie),
-        border = BorderStroke(colores.bordeGrosorDp.dp, colores.borde)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(imageVector = icono, contentDescription = null, tint = colorIcono)
+    Card(modifier = modifier, shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = colores.superficie), border = BorderStroke(colores.bordeGrosorDp.dp, colores.borde)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Icon(icono, null, tint = colorIcono, modifier = Modifier.size(20.dp))
             AnimatedContent(
                 targetState = valor,
                 transitionSpec = {
-                    if (reducirAnimaciones) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 3 }) togetherWith
-                                (fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 3 })
-                    }
+                    if (reducirAnimaciones) EnterTransition.None togetherWith ExitTransition.None
+                    else (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 3 }) togetherWith (fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 3 })
                 },
                 label = "recursoAnim_$titulo"
             ) { cantidad ->
-                Text(
-                    text = cantidad,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = colores.textoPrincipal
-                )
+                Text(cantidad, style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal)
             }
-            Text(
-                text = titulo,
-                style = MaterialTheme.typography.labelSmall,
-                color = colores.textoSecundario
-            )
+            Text(titulo, style = MaterialTheme.typography.labelSmall, color = colores.textoSecundario)
         }
     }
 }
@@ -867,50 +1016,31 @@ private fun FilaTienda(
     onComprar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = nombre, fontWeight = FontWeight.Bold, color = colores.textoPrincipal)
-            Text(text = detalle, style = MaterialTheme.typography.bodySmall, color = colores.textoSecundario)
+            Text(nombre, style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
+            Text(detalle, style = MaterialTheme.typography.bodySmall, color = colores.textoSecundario)
         }
         Spacer(modifier = Modifier.width(8.dp))
         Button(
             onClick = onComprar,
             enabled = monedasUsuario >= costo,
             shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colores.primario,
-                contentColor = colores.sobrePrimario
-            ),
+            colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.MonetizationOn,
-                contentDescription = loreTexto("Monedas", "Coins"),
-                tint = colores.acentoOro,
-                modifier = Modifier.size(18.dp)
-            )
+            Icon(LoreIcons.Moneda, loreTexto("Monedas", "Coins"), tint = colores.acentoOro, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("$costo", fontWeight = FontWeight.Bold)
+            Text("$costo", style = MaterialTheme.typography.labelLarge)
         }
     }
 }
 
 @Composable
-private fun AtributoBarra(
-    nombre: String,
-    nivel: Int,
-    progreso: Float,
-    reducirAnimaciones: Boolean
-) {
+private fun AtributoBarra(nombre: String, nivel: Int, progreso: Float, reducirAnimaciones: Boolean) {
     val colores = LocalLoreColors.current
     var barraVisible by remember(nombre) { mutableStateOf(reducirAnimaciones) }
-    LaunchedEffect(nombre) {
-        barraVisible = true
-    }
+    LaunchedEffect(nombre) { barraVisible = true }
 
     val progresoAnimado by animateFloatAsState(
         targetValue = if (barraVisible || reducirAnimaciones) progreso.coerceIn(0f, 1f) else 0f,
@@ -919,24 +1049,13 @@ private fun AtributoBarra(
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(text = nombre, style = MaterialTheme.typography.bodyMedium, color = colores.textoPrincipal)
-            Text(
-                text = "NV. $nivel",
-                style = MaterialTheme.typography.labelLarge,
-                color = colores.primario,
-                fontWeight = FontWeight.Bold
-            )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(nombre, style = MaterialTheme.typography.bodyMedium, color = colores.textoPrincipal)
+            Text("NV. $nivel", style = MaterialTheme.typography.labelLarge, color = colores.primario)
         }
         LinearProgressIndicator(
             progress = { progresoAnimado },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(6.dp)),
+            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(6.dp)),
             color = colores.primario,
             trackColor = colores.primarioSuave
         )

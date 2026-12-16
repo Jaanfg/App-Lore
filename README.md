@@ -66,6 +66,6 @@
 - [x] **Fase 4 y 4.5:** Tablero Medieval interactivo, duelos de dados, jefes por campaña y puente unificado de progresión.
 - [x] **Fase 5:** Unificación visual completa con `LocalLoreColors`, Modo Nocturno, Alto Contraste, escalado de texto, reducción de movimiento, soporte ES/EN y persistencia en Jetpack DataStore.
 - [x] **Fase 6:** Sistema de audio (`SoundPool` + 8 efectos `.ogg`), retroalimentación háptica, controles en DataStore y micro-animaciones accesibles.
-- [ ] **Fase 7 (Siguiente):** Identidad del Héroe (registro en 2 pasos con datos académicos en Firestore, foto de perfil o avatares medievales y saludo personalizado en `InicioScreen`).
+- [ ] **Fase 7 (Siguiente):** Identidad del Héroe (registro en 2 pasos con datos académicos en Firestore, foto de perfil a elección del usuario —imagen propia o de internet— y saludo personalizado en `InicioScreen`).
 - [ ] **Fase 8:** Capa social (amigos, búsqueda de compañeros por institución y recomendaciones por proximidad GPS en campus con privacidad *opt-in*).
 - [ ] **Fase 9:** Expansión estratégica y gremios (*El Reino del Saber* y *El Oráculo del Grimorio*).

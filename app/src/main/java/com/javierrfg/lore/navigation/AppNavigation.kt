@@ -18,14 +18,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CardGiftcard
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Stars
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,10 +26,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -46,10 +39,14 @@ import androidx.navigation.navArgument
 import com.javierrfg.lore.audio.EfectoSonidoLore
 import com.javierrfg.lore.audio.LocalLoreFeedback
 import com.javierrfg.lore.audio.PatronHapticoLore
+import com.javierrfg.lore.model.TipoHazana
+import com.javierrfg.lore.model.TrofeoPublico
+import com.javierrfg.lore.notifications.NotificacionesLoreScheduler
 import com.javierrfg.lore.screens.*
 import com.javierrfg.lore.ui.theme.*
 import com.javierrfg.lore.viewmodel.AppViewModel
 import com.javierrfg.lore.viewmodel.AuthViewModel
+import com.javierrfg.lore.viewmodel.GremioViewModel
 import com.javierrfg.lore.viewmodel.GrimorioViewModel
 import com.javierrfg.lore.viewmodel.LogroTrofeo
 import com.javierrfg.lore.viewmodel.PreferenciasViewModel
@@ -57,42 +54,118 @@ import com.javierrfg.lore.viewmodel.RangoTrofeo
 import com.javierrfg.lore.viewmodel.TableroViewModel
 import kotlinx.coroutines.delay
 
+private const val RUTA_GREMIO = "gremio"
+private const val RUTA_CHAT_GREMIO = "gremio_chat/{amigoUid}"
+private fun crearRutaChatGremio(amigoUid: String): String = "gremio_chat/$amigoUid"
+
 @Composable
 fun AppNavigation(
     appViewModel: AppViewModel,
     authViewModel: AuthViewModel,
     grimorioViewModel: GrimorioViewModel,
     tableroViewModel: TableroViewModel,
-    preferenciasViewModel: PreferenciasViewModel
+    preferenciasViewModel: PreferenciasViewModel,
+    gremioViewModel: GremioViewModel = viewModel()
 ) {
     val navController = rememberNavController()
+    val context = LocalContext.current
     val uiState by appViewModel.uiState.collectAsState()
     val authState by authViewModel.authState.collectAsState()
     val grimorioState by grimorioViewModel.uiState.collectAsState()
     val tableroState by tableroViewModel.uiState.collectAsState()
+    val gremioState by gremioViewModel.uiState.collectAsState()
     val preferencias by preferenciasViewModel.preferencias.collectAsState()
     val reducirAnimaciones = preferencias.reducirAnimaciones
     val feedback = LocalLoreFeedback.current
 
-    val destinoInicial = if (authState.estaAutenticado) Rutas.INICIO else Rutas.LOGIN
+    val destinoInicial = when {
+        !authState.estaAutenticado -> Rutas.LOGIN
+        authState.requiereCompletarPerfil -> Rutas.REGISTRO
+        else -> Rutas.INICIO
+    }
 
     LaunchedEffect(authState.uid, authState.correoUsuario) {
         appViewModel.establecerUsuario(authState.uid, authState.correoUsuario)
         grimorioViewModel.establecerUsuario(authState.uid)
         tableroViewModel.establecerUsuario(authState.uid)
+        authViewModel.cargarFotoLocalGuardada(context, authState.uid)
+    }
+
+    // Programa/actualiza notificaciones locales (2 días antes, mismo día y atraso)
+    LaunchedEffect(authState.estaAutenticado, authState.uid, uiState.misiones) {
+        if (authState.estaAutenticado && authState.uid.isNotBlank()) {
+            NotificacionesLoreScheduler.sincronizarRecordatorios(
+                context = context,
+                uid = authState.uid,
+                misiones = uiState.misiones
+            )
+        } else {
+            NotificacionesLoreScheduler.cancelarRecordatorios(context)
+        }
+    }
+
+    LaunchedEffect(
+        authState.uid,
+        authState.perfilPublico.etiquetaPrincipal,
+        authState.perfilPublico.nombreUsuario,
+        authState.perfilPublico.fotoUrl,
+        authState.perfilPublico.amigosUids
+    ) {
+        gremioViewModel.establecerContextoUsuario(
+            uid = authState.uid,
+            nombreVisible = authState.perfilPublico.etiquetaPrincipal,
+            nombreUsuario = authState.perfilPublico.nombreUsuario,
+            fotoUrl = authState.perfilPublico.fotoUrl,
+            amigosUids = authState.perfilPublico.amigosUids
+        )
     }
 
     LaunchedEffect(uiState.nivelActual) {
         tableroViewModel.actualizarNivelJugador(uiState.nivelActual)
     }
 
+    LaunchedEffect(authState.uid, uiState.monedas, uiState.llaves) {
+        tableroViewModel.sincronizarEconomiaCompartida(uiState.monedas, uiState.llaves)
+    }
+
+    LaunchedEffect(tableroState.movimientosEconomiaPendientes) {
+        tableroState.movimientosEconomiaPendientes.forEach { movimiento ->
+            appViewModel.aplicarMovimientoTablero(movimiento.deltaMonedas, movimiento.deltaLlaves)
+            tableroViewModel.marcarMovimientoEconomiaAplicado(movimiento.id)
+        }
+    }
+
     LaunchedEffect(
-        tableroState.cargando,
-        tableroState.estado.uidUsuario,
-        tableroState.estado.biomaMaximoAlcanzado,
-        tableroState.estado.duelosGanados,
-        tableroState.estado.puertasSelladasAbiertas,
-        tableroState.estado.campanasCompletadas,
+        authState.uid, authState.perfilCargado, authState.requiereCompletarPerfil,
+        uiState.nivelActual, uiState.xpTotal, uiState.tituloHeroe,
+        uiState.rachaDias, uiState.totalCompletadas, uiState.misiones, uiState.logros
+    ) {
+        if (authState.estaAutenticado && authState.perfilCargado && !authState.requiereCompletarPerfil) {
+            val asignaturas = uiState.misiones.map { it.asignatura }.filter { it.isNotBlank() }
+            val trofeos = uiState.logros.filter { it.obtenido }.map { TrofeoPublico(it.id, it.titulo, it.rango.etiqueta) }
+            authViewModel.sincronizarResumenPublico(
+                nivelActual = uiState.nivelActual,
+                xpTotal = uiState.xpTotal,
+                tituloHeroe = uiState.tituloHeroe,
+                rachaDias = uiState.rachaDias,
+                misionesCompletadas = uiState.totalCompletadas,
+                totalMisiones = uiState.misiones.size,
+                asignaturas = asignaturas,
+                trofeosObtenidos = trofeos
+            )
+        }
+    }
+
+    LaunchedEffect(authState.uid, authState.perfilCargado, uiState.monedas, uiState.llaves, uiState.escudosRacha) {
+        if (authState.estaAutenticado && authState.perfilCargado) {
+            authViewModel.sincronizarInventarioPrivado(uiState.monedas, uiState.llaves, uiState.escudosRacha)
+        }
+    }
+
+    LaunchedEffect(
+        tableroState.cargando, tableroState.estado.uidUsuario,
+        tableroState.estado.biomaMaximoAlcanzado, tableroState.estado.duelosGanados,
+        tableroState.estado.puertasSelladasAbiertas, tableroState.estado.campanasCompletadas,
         tableroState.estado.misionesAportadas
     ) {
         if (!tableroState.cargando && tableroState.estado.uidUsuario.isNotBlank()) {
@@ -106,45 +179,55 @@ fun AppNavigation(
         }
     }
 
-    LaunchedEffect(authState.estaAutenticado) {
-        if (authState.estaAutenticado) {
-            navController.navigate(Rutas.INICIO) {
-                popUpTo(0) { inclusive = true }
-            }
-        } else {
-            navController.navigate(Rutas.LOGIN) {
-                popUpTo(0) { inclusive = true }
-            }
+    LaunchedEffect(authState.estaAutenticado, authState.requiereCompletarPerfil) {
+        val destino = when {
+            !authState.estaAutenticado -> Rutas.LOGIN
+            authState.requiereCompletarPerfil -> Rutas.REGISTRO
+            else -> Rutas.INICIO
+        }
+        if (navController.currentDestination?.route != destino) {
+            navController.navigate(destino) { popUpTo(0) { inclusive = true } }
         }
     }
 
     LaunchedEffect(authState.estaAutenticado, uiState.notificacionLogro) {
-        if (authState.estaAutenticado && uiState.notificacionLogro != null) {
+        val logro = uiState.notificacionLogro
+        if (authState.estaAutenticado && logro != null) {
             feedback.feedbackEvento(EfectoSonidoLore.TROFEO, PatronHapticoLore.EXITO)
+            gremioViewModel.publicarHazanaAutomatica(
+                claveUnica = "trofeo_${logro.id}",
+                tipo = TipoHazana.TROFEO,
+                titulo = "Desbloqueó el trofeo \"${logro.titulo}\"",
+                detalle = "Trofeo de ${logro.rango.etiqueta} desbloqueado en Lore"
+            )
             delay(4500L)
             appViewModel.descartarNotificacionLogro()
         }
     }
 
     LaunchedEffect(authState.estaAutenticado, uiState.notificacionNivel) {
-        if (authState.estaAutenticado && uiState.notificacionNivel != null) {
+        val nivel = uiState.notificacionNivel
+        if (authState.estaAutenticado && nivel != null) {
             feedback.feedbackEvento(EfectoSonidoLore.SUBIR_NIVEL, PatronHapticoLore.EXITO)
+            gremioViewModel.publicarHazanaAutomatica(
+                claveUnica = "nivel_$nivel",
+                tipo = TipoHazana.SUBIDA_NIVEL,
+                titulo = "Alcanzó el Nivel $nivel",
+                detalle = "Rango actual: ${uiState.tituloHeroe}"
+            )
             delay(4500L)
             appViewModel.descartarNotificacionNivel()
         }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        NavHost(
-            navController = navController,
-            startDestination = destinoInicial
-        ) {
+        NavHost(navController = navController, startDestination = destinoInicial) {
             composable(Rutas.LOGIN) {
                 LoginScreen(
                     authState = authState,
-                    onIniciarSesion = { correo, pass ->
-                        authViewModel.iniciarSesion(correo, pass)
-                    },
+                    onIniciarSesion = { correoOUsuario, pass -> authViewModel.iniciarSesion(correoOUsuario, pass) },
+                    onIniciarConGoogle = { idToken -> authViewModel.iniciarSesionConGoogle(idToken) },
+                    onErrorGoogle = { msg -> authViewModel.mostrarErrorGoogle(msg) },
                     onIrARegistro = {
                         authViewModel.limpiarError()
                         navController.navigate(Rutas.REGISTRO)
@@ -156,13 +239,22 @@ fun AppNavigation(
             composable(Rutas.REGISTRO) {
                 RegistroScreen(
                     authState = authState,
-                    onRegistrar = { correo, pass, confirmar ->
-                        authViewModel.registrarUsuario(correo, pass, confirmar)
+                    esCompletarPerfilGoogle = authState.estaAutenticado && authState.requiereCompletarPerfil,
+                    onVerificarUsuario = { authViewModel.verificarDisponibilidadUsuario(it) },
+                    onResetearDisponibilidad = { authViewModel.resetearDisponibilidadUsuario() },
+                    onRegistrarLore = { datos, pass, confirmar, fotoUri ->
+                        authViewModel.registrarCuentaLore(context, datos, pass, confirmar, fotoUri)
                     },
+                    onCompletarPerfilGoogle = { datos, fotoUri ->
+                        authViewModel.completarPerfilGoogle(context, datos, fotoUri)
+                    },
+                    onIniciarConGoogle = { authViewModel.iniciarSesionConGoogle(it) },
+                    onErrorGoogle = { authViewModel.mostrarErrorGoogle(it) },
                     onVolverALogin = {
                         authViewModel.limpiarError()
                         navController.popBackStack()
                     },
+                    onCerrarSesionGoogle = { authViewModel.cerrarSesion() },
                     onLimpiarError = { authViewModel.limpiarError() }
                 )
             }
@@ -170,13 +262,16 @@ fun AppNavigation(
             composable(Rutas.INICIO) {
                 InicioScreen(
                     uiState = uiState,
-                    correoUsuario = authState.correoUsuario,
+                    nombreSaludo = authState.nombreSaludo,
+                    inicialesUsuario = authState.datosPrivados.iniciales,
+                    avatarUsuario = authState.avatarParaMostrar,
                     totalCronicasNube = grimorioState.cronicas.size,
                     dadosDisponiblesTablero = tableroState.estado.dadosDisponibles,
+                    cantidadAmigos = authState.amigos.size,
                     onIrATablero = { navController.navigate(Rutas.TABLERO) },
                     onIrAGrimorio = { navController.navigate(Rutas.GRIMORIO) },
+                    onIrAGremio = { navController.navigate(RUTA_GREMIO) },
                     onIrAListado = { navController.navigate(Rutas.LISTADO) },
-                    onIrAFormulario = { navController.navigate(Rutas.FORMULARIO_NUEVO) },
                     onIrACalendario = { navController.navigate(Rutas.CALENDARIO) },
                     onIrAPerfil = { navController.navigate(Rutas.PERFIL) },
                     onIrARecompensas = { navController.navigate(Rutas.RECOMPENSAS) },
@@ -184,17 +279,73 @@ fun AppNavigation(
                 )
             }
 
+            composable(RUTA_GREMIO) {
+                GremioScreen(
+                    gremioState = gremioState,
+                    authState = authState,
+                    onPublicarHazana = { titulo, detalle ->
+                        gremioViewModel.publicarHazanaManual(titulo, detalle)
+                    },
+                    onAlternarAplauso = { gremioViewModel.alternarAplauso(it) },
+                    onEliminarHazana = { gremioViewModel.eliminarHazana(it) },
+                    onBuscarAmigos = { authViewModel.buscarUsuariosParaAmistad(it) },
+                    onLimpiarBusquedaAmigos = { authViewModel.limpiarBusquedaAmigos() },
+                    onAgregarAmigo = { authViewModel.agregarAmigo(it) },
+                    onEliminarAmigo = { authViewModel.eliminarAmigo(it) },
+                    onAbrirPerfilAmigo = { authViewModel.abrirPerfilAmigo(it) },
+                    onCerrarPerfilAmigo = { authViewModel.limpiarPerfilAmigoSeleccionado() },
+                    onAbrirChat = { amigoUid ->
+                        gremioViewModel.abrirChatConAmigo(amigoUid)
+                        navController.navigate(crearRutaChatGremio(amigoUid))
+                    },
+                    onLimpiarMensajes = {
+                        gremioViewModel.limpiarMensajesEstado()
+                        authViewModel.limpiarMensajePerfil()
+                        authViewModel.limpiarError()
+                    },
+                    onVolver = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = RUTA_CHAT_GREMIO,
+                arguments = listOf(navArgument("amigoUid") { type = NavType.StringType })
+            ) { backStackEntry ->
+                val amigoUid = backStackEntry.arguments?.getString("amigoUid").orEmpty()
+                LaunchedEffect(amigoUid) {
+                    if (amigoUid.isNotBlank()) gremioViewModel.abrirChatConAmigo(amigoUid)
+                }
+                val amigo = authState.amigos.find { it.uid == amigoUid }
+                    ?: authState.resultadosBusquedaAmigos.find { it.uid == amigoUid }
+
+                ChatGremioScreen(
+                    amigo = amigo,
+                    amigoUid = amigoUid,
+                    uidPropio = authState.uid,
+                    gremioState = gremioState,
+                    onEnviarMensaje = { texto -> gremioViewModel.enviarMensajeChat(amigoUid, texto) },
+                    onVerPerfilAmigo = {
+                        if (amigoUid.isNotBlank()) {
+                            authViewModel.abrirPerfilAmigo(amigoUid)
+                            navController.popBackStack()
+                        }
+                    },
+                    onVolver = {
+                        gremioViewModel.cerrarChatActivo()
+                        navController.popBackStack()
+                    }
+                )
+            }
+
             composable(Rutas.TABLERO) {
                 TableroScreen(
                     uiState = tableroState,
-                    onLanzarDado = { usarCargado -> tableroViewModel.lanzarDado(usarCargado) },
-                    onSeleccionarBifurcacion = { destinoId ->
-                        tableroViewModel.seleccionarRutaBifurcacion(destinoId)
-                    },
+                    onLanzarDado = { tableroViewModel.lanzarDado(it) },
+                    onSeleccionarBifurcacion = { tableroViewModel.seleccionarRutaBifurcacion(it) },
                     onResolverMinijuego = { gano, monedas, esEspecial ->
                         tableroViewModel.resolverResultadoMinijuego(gano, monedas, esEspecial)
                     },
-                    onComprarEnTaberna = { item -> tableroViewModel.comprarEnTaberna(item) },
+                    onComprarEnTaberna = { tableroViewModel.comprarEnTaberna(it) },
                     onAbrirTaberna = { tableroViewModel.abrirTabernaSiCorresponde() },
                     onUsarPocion = { tableroViewModel.usarPocionLimpiarPantano() },
                     onIniciarBloqueEnfoque = { titulo, seg, dados, mon, escudo, dano ->
@@ -212,12 +363,8 @@ fun AppNavigation(
                 GrimorioScreen(
                     uiState = grimorioState,
                     onNuevaCronica = { navController.navigate(Rutas.GRIMORIO_NUEVO) },
-                    onEditarCronica = { cronicaId ->
-                        navController.navigate(Rutas.crearRutaEditarGrimorio(cronicaId))
-                    },
-                    onEliminarCronica = { cronicaId ->
-                        grimorioViewModel.eliminarCronica(cronicaId)
-                    },
+                    onEditarCronica = { navController.navigate(Rutas.crearRutaEditarGrimorio(it)) },
+                    onEliminarCronica = { grimorioViewModel.eliminarCronica(it) },
                     onReintentarCarga = { grimorioViewModel.reintentarCargarCronicas() },
                     onLimpiarFeedback = { grimorioViewModel.limpiarMensajeFeedback() },
                     onVolver = { navController.popBackStack() }
@@ -228,23 +375,13 @@ fun AppNavigation(
                 GrimorioFormularioScreen(
                     uiState = grimorioState,
                     cronicaAEditar = null,
-                    onBuscarLibros = { consulta -> grimorioViewModel.buscarLibros(consulta) },
+                    onBuscarLibros = { grimorioViewModel.buscarLibros(it) },
                     onReintentarBusqueda = { grimorioViewModel.reintentarBusquedaLibros() },
                     onCapturarGps = { grimorioViewModel.capturarUbicacionGps() },
                     onPermisoGpsDenegado = { grimorioViewModel.registrarPermisoGpsDenegado() },
                     onPrecargarGps = { lat, lon -> grimorioViewModel.precargarCoordenadas(lat, lon) },
                     onGuardar = { id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion ->
-                        grimorioViewModel.guardarCronica(
-                            idExistente = id,
-                            titulo = titulo,
-                            asignatura = asignatura,
-                            notas = notas,
-                            nombreSantuario = santuario,
-                            libro = libro,
-                            latitud = lat,
-                            longitud = lon,
-                            fechaCreacionOriginal = fechaCreacion
-                        )
+                        grimorioViewModel.guardarCronica(id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion)
                     },
                     onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
                     onVolver = { navController.popBackStack() }
@@ -256,27 +393,16 @@ fun AppNavigation(
                 arguments = listOf(navArgument("cronicaId") { type = NavType.StringType })
             ) { backStackEntry ->
                 val cronicaId = backStackEntry.arguments?.getString("cronicaId").orEmpty()
-                val cronicaExistente = grimorioViewModel.obtenerCronicaPorId(cronicaId)
                 GrimorioFormularioScreen(
                     uiState = grimorioState,
-                    cronicaAEditar = cronicaExistente,
-                    onBuscarLibros = { consulta -> grimorioViewModel.buscarLibros(consulta) },
+                    cronicaAEditar = grimorioViewModel.obtenerCronicaPorId(cronicaId),
+                    onBuscarLibros = { grimorioViewModel.buscarLibros(it) },
                     onReintentarBusqueda = { grimorioViewModel.reintentarBusquedaLibros() },
                     onCapturarGps = { grimorioViewModel.capturarUbicacionGps() },
                     onPermisoGpsDenegado = { grimorioViewModel.registrarPermisoGpsDenegado() },
                     onPrecargarGps = { lat, lon -> grimorioViewModel.precargarCoordenadas(lat, lon) },
                     onGuardar = { id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion ->
-                        grimorioViewModel.guardarCronica(
-                            idExistente = id,
-                            titulo = titulo,
-                            asignatura = asignatura,
-                            notas = notas,
-                            nombreSantuario = santuario,
-                            libro = libro,
-                            latitud = lat,
-                            longitud = lon,
-                            fechaCreacionOriginal = fechaCreacion
-                        )
+                        grimorioViewModel.guardarCronica(id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion)
                     },
                     onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
                     onVolver = { navController.popBackStack() }
@@ -288,9 +414,7 @@ fun AppNavigation(
                     uiState = uiState,
                     onBuscarCambio = { appViewModel.actualizarBusqueda(it) },
                     onFiltroSeleccionado = { appViewModel.seleccionarFiltro(it) },
-                    onSeleccionarMision = { idMision ->
-                        navController.navigate(Rutas.crearRutaDetalle(idMision))
-                    },
+                    onSeleccionarMision = { navController.navigate(Rutas.crearRutaDetalle(it)) },
                     onIrAFormulario = { navController.navigate(Rutas.FORMULARIO_NUEVO) },
                     onVolver = { navController.popBackStack() }
                 )
@@ -299,12 +423,8 @@ fun AppNavigation(
             composable(Rutas.CALENDARIO) {
                 CalendarioScreen(
                     uiState = uiState,
-                    onSeleccionarMision = { idMision ->
-                        navController.navigate(Rutas.crearRutaDetalle(idMision))
-                    },
-                    onCrearMisionEnFecha = { fecha ->
-                        navController.navigate(Rutas.crearRutaFormularioConFecha(fecha))
-                    },
+                    onSeleccionarMision = { navController.navigate(Rutas.crearRutaDetalle(it)) },
+                    onCrearMisionEnFecha = { navController.navigate(Rutas.crearRutaFormularioConFecha(it)) },
                     onVolver = { navController.popBackStack() }
                 )
             }
@@ -314,14 +434,7 @@ fun AppNavigation(
                     misionAEditar = null,
                     fechaPreseleccionada = null,
                     onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
-                        appViewModel.guardarMision(
-                            idExistente = null,
-                            titulo = titulo,
-                            asignatura = asignatura,
-                            dificultad = dificultad,
-                            descripcion = descripcion,
-                            fechaEntrega = fecha
-                        )
+                        appViewModel.guardarMision(null, titulo, asignatura, dificultad, descripcion, fecha)
                         navController.popBackStack()
                     },
                     onVolver = { navController.popBackStack() }
@@ -332,19 +445,11 @@ fun AppNavigation(
                 route = Rutas.FORMULARIO_CON_FECHA,
                 arguments = listOf(navArgument("fecha") { type = NavType.StringType })
             ) { backStackEntry ->
-                val fechaElegida = backStackEntry.arguments?.getString("fecha")
                 FormularioScreen(
                     misionAEditar = null,
-                    fechaPreseleccionada = fechaElegida,
+                    fechaPreseleccionada = backStackEntry.arguments?.getString("fecha"),
                     onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
-                        appViewModel.guardarMision(
-                            idExistente = null,
-                            titulo = titulo,
-                            asignatura = asignatura,
-                            dificultad = dificultad,
-                            descripcion = descripcion,
-                            fechaEntrega = fecha
-                        )
+                        appViewModel.guardarMision(null, titulo, asignatura, dificultad, descripcion, fecha)
                         navController.popBackStack()
                     },
                     onVolver = { navController.popBackStack() }
@@ -362,13 +467,8 @@ fun AppNavigation(
                     fechaPreseleccionada = null,
                     onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
                         appViewModel.guardarMision(
-                            idExistente = misionExistente?.id,
-                            titulo = titulo,
-                            asignatura = asignatura,
-                            dificultad = dificultad,
-                            descripcion = descripcion,
-                            fechaEntrega = fecha,
-                            completadaActual = misionExistente?.completada ?: false
+                            misionExistente?.id, titulo, asignatura, dificultad, descripcion, fecha,
+                            misionExistente?.completada ?: false
                         )
                         navController.popBackStack()
                     },
@@ -388,31 +488,27 @@ fun AppNavigation(
                     xpDisponibleUsuario = uiState.xpTotal,
                     onVictoriaJefe = { misionGanada, apuesta ->
                         if (!misionGanada.completada) {
-                            tableroViewModel.registrarRecompensaMision(
-                                dificultad = misionGanada.dificultad,
-                                tituloMision = misionGanada.titulo
+                            tableroViewModel.registrarRecompensaMision(misionGanada.dificultad, misionGanada.titulo)
+                            gremioViewModel.publicarHazanaAutomatica(
+                                claveUnica = "mision_jefe_${misionGanada.id}",
+                                tipo = TipoHazana.JEFE_MISION,
+                                titulo = "Derrotó al jefe de \"${misionGanada.titulo}\"",
+                                detalle = "${misionGanada.asignatura} · Dificultad ${misionGanada.dificultad}"
                             )
                         }
                         appViewModel.registrarVictoriaJefe(misionGanada, apuesta)
                     },
-                    onApuestaPerdida = { montoPerdido ->
-                        appViewModel.penalizarApuestaPerdida(montoPerdido)
-                    },
+                    onApuestaPerdida = { appViewModel.penalizarApuestaPerdida(it) },
                     onCompletarSinBatalla = { misionCompletada ->
                         if (!misionCompletada.completada) {
-                            tableroViewModel.registrarRecompensaMision(
-                                dificultad = misionCompletada.dificultad,
-                                tituloMision = misionCompletada.titulo
-                            )
+                            tableroViewModel.registrarRecompensaMision(misionCompletada.dificultad, misionCompletada.titulo)
                         }
                         appViewModel.completarSinBatalla(misionCompletada)
                     },
                     onReabrirMision = { appViewModel.reabrirMision(it) },
-                    onEditarMision = { id ->
-                        navController.navigate(Rutas.crearRutaEditar(id))
-                    },
-                    onEliminarMision = { misionAEliminar ->
-                        appViewModel.eliminarMision(misionAEliminar)
+                    onEditarMision = { navController.navigate(Rutas.crearRutaEditar(it)) },
+                    onEliminarMision = {
+                        appViewModel.eliminarMision(it)
                         navController.popBackStack()
                     },
                     onVolver = { navController.popBackStack() }
@@ -422,7 +518,7 @@ fun AppNavigation(
             composable(Rutas.PERFIL) {
                 PerfilScreen(
                     uiState = uiState,
-                    correoUsuario = authState.correoUsuario,
+                    authState = authState,
                     preferencias = preferencias,
                     onCambiarModoNocturno = { preferenciasViewModel.cambiarModoNocturno(it) },
                     onCambiarAltoContraste = { preferenciasViewModel.cambiarAltoContraste(it) },
@@ -432,53 +528,48 @@ fun AppNavigation(
                     onCambiarEscalaTexto = { preferenciasViewModel.cambiarEscalaTexto(it) },
                     onCambiarIdioma = { preferenciasViewModel.cambiarIdioma(it) },
                     onRestablecerPreferencias = { preferenciasViewModel.restablecerTodo() },
+                    onActualizarFotoPerfil = { authViewModel.actualizarFotoPerfil(context, it) },
+                    onActualizarDatosPerfil = { datos, foto -> authViewModel.actualizarPerfilExistente(context, datos, foto) },
+                    onActualizarPrivacidad = { authViewModel.actualizarPrivacidad(it) },
                     onAbrirCofre = { appViewModel.abrirCofre() },
-                    onComprarEscudo = {
-                        feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.EXITO)
-                        appViewModel.comprarEscudoRacha()
+                    onComprarOfertaTienda = { oferta ->
+                        val sonido = if (oferta.tituloDesbloqueado != null) EfectoSonidoLore.VICTORIA else EfectoSonidoLore.CLIC_BOTON
+                        feedback.feedbackEvento(sonido, PatronHapticoLore.EXITO)
+                        appViewModel.comprarOfertaTienda(oferta)
                     },
-                    onComprarTitulo = {
-                        feedback.feedbackEvento(EfectoSonidoLore.VICTORIA, PatronHapticoLore.EXITO)
-                        appViewModel.comprarTituloMaestro()
+                    onIrAGremio = { navController.navigate(RUTA_GREMIO) },
+                    onLimpiarMensaje = {
+                        appViewModel.limpiarMensajeRecompensa()
+                        authViewModel.limpiarMensajePerfil()
                     },
-                    onLimpiarMensaje = { appViewModel.limpiarMensajeRecompensa() },
                     onCerrarSesion = { authViewModel.cerrarSesion() },
                     onVolver = { navController.popBackStack() }
                 )
             }
 
             composable(Rutas.RECOMPENSAS) {
-                RecompensasScreen(
-                    uiState = uiState,
-                    onVolver = { navController.popBackStack() }
-                )
+                RecompensasScreen(uiState = uiState, onVolver = { navController.popBackStack() })
             }
         }
 
         Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             AnimatedVisibility(
                 visible = authState.estaAutenticado && uiState.notificacionNivel != null,
-                enter = if (reducirAnimaciones) EnterTransition.None else slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-                exit = if (reducirAnimaciones) ExitTransition.None else slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+                enter = if (reducirAnimaciones) EnterTransition.None else slideInVertically { -it } + fadeIn(),
+                exit = if (reducirAnimaciones) ExitTransition.None else slideOutVertically { -it } + fadeOut()
             ) {
                 uiState.notificacionNivel?.let { nivelAlcanzado ->
-                    NotificacionNivelBanner(
-                        nivel = nivelAlcanzado,
-                        onCerrar = { appViewModel.descartarNotificacionNivel() }
-                    )
+                    NotificacionNivelBanner(nivel = nivelAlcanzado, onCerrar = { appViewModel.descartarNotificacionNivel() })
                 }
             }
 
             AnimatedVisibility(
                 visible = authState.estaAutenticado && uiState.notificacionLogro != null,
-                enter = if (reducirAnimaciones) EnterTransition.None else slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-                exit = if (reducirAnimaciones) ExitTransition.None else slideOutVertically(targetOffsetY = { -it }) + fadeOut()
+                enter = if (reducirAnimaciones) EnterTransition.None else slideInVertically { -it } + fadeIn(),
+                exit = if (reducirAnimaciones) ExitTransition.None else slideOutVertically { -it } + fadeOut()
             ) {
                 uiState.notificacionLogro?.let { logro ->
                     NotificacionTrofeoBanner(
@@ -494,10 +585,7 @@ fun AppNavigation(
         }
 
         if (uiState.animacionLlaveActiva) {
-            DialogoAnimacionLlave(
-                reducirAnimaciones = reducirAnimaciones,
-                onCerrar = { appViewModel.cerrarAnimacionLlave() }
-            )
+            DialogoAnimacionLlave(reducirAnimaciones = reducirAnimaciones, onCerrar = { appViewModel.cerrarAnimacionLlave() })
         }
 
         if (uiState.resultadoCofreAnimado != null) {
@@ -511,10 +599,7 @@ fun AppNavigation(
 }
 
 @Composable
-private fun NotificacionNivelBanner(
-    nivel: Int,
-    onCerrar: () -> Unit
-) {
+private fun NotificacionNivelBanner(nivel: Int, onCerrar: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -522,175 +607,78 @@ private fun NotificacionNivelBanner(
         border = BorderStroke(2.dp, LoreOroMedieval),
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(LoreOroMedieval.copy(alpha = 0.25f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Stars,
-                    contentDescription = loreTexto("Nivel alcanzado", "Level reached"),
-                    tint = LoreOroMedieval,
-                    modifier = Modifier.size(28.dp)
-                )
+        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(LoreOroMedieval.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+                Icon(LoreIcons.Estrellas, loreTexto("Nivel alcanzado", "Level reached"), tint = LoreOroMedieval, modifier = Modifier.size(28.dp))
             }
-
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = loreTexto("ASCENSO DE NIVEL", "LEVEL UP"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = StudyAmberSoft,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    text = loreTexto("Has alcanzado el Nivel $nivel", "You reached Level $nivel"),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = loreTexto(
-                        "Tu poder también sube frente a los Jefes de la Ciudadela",
-                        "Your strength against Citadel Bosses also grows"
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.85f)
-                )
+                Text(loreTexto("ASCENSO DE NIVEL", "LEVEL UP"), style = MaterialTheme.typography.labelSmall, color = StudyAmberSoft)
+                Text(loreTexto("Has alcanzado el Nivel $nivel", "You reached Level $nivel"), style = MaterialTheme.typography.titleSmall, color = Color.White)
+                Text(loreTexto("Tu poder también sube frente a los Jefes de la Ciudadela", "Your strength against Citadel Bosses also grows"), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
             }
-
             IconButton(onClick = onCerrar) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = loreTexto("Cerrar notificación", "Close notification"),
-                    tint = Color.White.copy(alpha = 0.8f)
-                )
+                Icon(LoreIcons.Cerrar, loreTexto("Cerrar notificación", "Close notification"), tint = Color.White.copy(alpha = 0.8f))
             }
         }
     }
 }
 
 @Composable
-private fun NotificacionTrofeoBanner(
-    logro: LogroTrofeo,
-    onAbrirRecompensas: () -> Unit,
-    onCerrar: () -> Unit
-) {
+private fun NotificacionTrofeoBanner(logro: LogroTrofeo, onAbrirRecompensas: () -> Unit, onCerrar: () -> Unit) {
     val colorTrofeo = when (logro.rango) {
         RangoTrofeo.BRONCE -> RankBronze
         RangoTrofeo.PLATA -> RankSilver
         RangoTrofeo.ORO -> RankGold
     }
-
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onAbrirRecompensas() },
+        modifier = Modifier.fillMaxWidth().clickable { onAbrirRecompensas() },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = LoreTintaNoche),
         border = BorderStroke(2.dp, colorTrofeo),
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colorTrofeo.copy(alpha = 0.22f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.EmojiEvents,
-                    contentDescription = loreTexto("Trofeo desbloqueado", "Trophy unlocked"),
-                    tint = colorTrofeo,
-                    modifier = Modifier.size(28.dp)
-                )
+        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(colorTrofeo.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                Icon(LoreIcons.Trofeo, loreTexto("Trofeo desbloqueado", "Trophy unlocked"), tint = colorTrofeo, modifier = Modifier.size(28.dp))
             }
-
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = loreTexto(
-                        "LOGRO CUMPLIDO • TROFEO DE ${logro.rango.etiqueta.uppercase()}",
-                        "ACHIEVEMENT UNLOCKED • ${logro.rango.etiqueta.uppercase()} TROPHY"
-                    ),
+                    text = loreTexto("LOGRO CUMPLIDO • TROFEO DE ${logro.rango.etiqueta.uppercase()}", "ACHIEVEMENT UNLOCKED • ${logro.rango.etiqueta.uppercase()} TROPHY"),
                     style = MaterialTheme.typography.labelSmall,
-                    color = colorTrofeo,
-                    fontWeight = FontWeight.ExtraBold
+                    color = colorTrofeo
                 )
-                Text(
-                    text = logro.titulo,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = loreTexto(
-                        "Toca para ver tu vitrina de trofeos",
-                        "Tap to open your trophy showcase"
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.75f)
-                )
+                Text(logro.titulo, style = MaterialTheme.typography.titleSmall, color = Color.White)
+                Text(loreTexto("Toca para ver tu vitrina de trofeos", "Tap to open your trophy showcase"), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.75f))
             }
-
             IconButton(onClick = onCerrar) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = loreTexto("Cerrar notificación", "Close notification"),
-                    tint = Color.White.copy(alpha = 0.8f)
-                )
+                Icon(LoreIcons.Cerrar, loreTexto("Cerrar notificación", "Close notification"), tint = Color.White.copy(alpha = 0.8f))
             }
         }
     }
 }
 
 @Composable
-private fun DialogoAnimacionLlave(
-    reducirAnimaciones: Boolean,
-    onCerrar: () -> Unit
-) {
+private fun DialogoAnimacionLlave(reducirAnimaciones: Boolean, onCerrar: () -> Unit) {
     val colores = LocalLoreColors.current
     val feedback = LocalLoreFeedback.current
     val escala = remember { Animatable(if (reducirAnimaciones) 1f else 0.3f) }
     val rotacion = remember { Animatable(if (reducirAnimaciones) 0f else -25f) }
 
-    LaunchedEffect(Unit) {
-        feedback.feedbackEvento(EfectoSonidoLore.VICTORIA, PatronHapticoLore.EXITO)
-    }
+    LaunchedEffect(Unit) { feedback.feedbackEvento(EfectoSonidoLore.VICTORIA, PatronHapticoLore.EXITO) }
 
     LaunchedEffect(reducirAnimaciones) {
         if (!reducirAnimaciones) {
-            escala.animateTo(
-                targetValue = 1.15f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessLow
-                )
-            )
-            escala.animateTo(1f, animationSpec = tween(200))
+            escala.animateTo(1.15f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow))
+            escala.animateTo(1f, tween(200))
         }
     }
 
     LaunchedEffect(reducirAnimaciones) {
         if (!reducirAnimaciones) {
-            rotacion.animateTo(22f, animationSpec = tween(260))
-            rotacion.animateTo(-16f, animationSpec = tween(220))
-            rotacion.animateTo(10f, animationSpec = tween(180))
-            rotacion.animateTo(0f, animationSpec = tween(160))
+            rotacion.animateTo(22f, tween(260))
+            rotacion.animateTo(-16f, tween(220))
+            rotacion.animateTo(10f, tween(180))
+            rotacion.animateTo(0f, tween(160))
         }
     }
 
@@ -702,66 +690,34 @@ private fun DialogoAnimacionLlave(
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(92.dp)
-                        .scale(escala.value)
-                        .clip(CircleShape)
-                        .background(colores.acentoOroSuave),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Key,
-                        contentDescription = loreTexto("Llave obtenida", "Key obtained"),
-                        tint = colores.acentoOro,
-                        modifier = Modifier
-                            .size(54.dp)
-                            .rotate(rotacion.value)
-                    )
+                Box(modifier = Modifier.size(92.dp).scale(escala.value).clip(CircleShape).background(colores.acentoOroSuave), contentAlignment = Alignment.Center) {
+                    Icon(LoreIcons.Llave, loreTexto("Llave obtenida", "Key obtained"), tint = colores.acentoOro, modifier = Modifier.size(54.dp).rotate(rotacion.value))
                 }
-
-                Text(
-                    text = loreTexto("Botín de Misión Obtenido", "Quest Loot Earned"),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = colores.textoPrincipal,
-                    textAlign = TextAlign.Center
-                )
-
+                Text(loreTexto("Botín de Misión Obtenido", "Quest Loot Earned"), style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal, textAlign = TextAlign.Center)
                 Text(
                     text = loreTexto(
-                        "Derrotaste al jefe y sumaste +1 Llave para el Santuario del Héroe, además de Dados y monedas para avanzar en tu Tablero Medieval.",
-                        "You defeated the boss and earned +1 Key for the Hero's Sanctuary, plus Dice and coins for your Medieval Board."
+                        "Derrotaste al jefe y sumaste +1 Llave, monedas y Dados a tu inventario compartido con el Tablero Medieval.",
+                        "You defeated the boss and earned +1 Key, coins, and Dice for your shared inventory and Medieval Board."
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colores.textoSecundario,
                     textAlign = TextAlign.Center
                 )
-
                 Spacer(modifier = Modifier.height(4.dp))
-
                 Button(
                     onClick = {
                         feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
                         onCerrar()
                     },
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primario,
-                        contentColor = colores.sobrePrimario
-                    ),
+                    colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = loreTexto("Guardar en Inventario", "Store in Inventory"),
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text(loreTexto("Guardar en Inventario", "Store in Inventory"), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -769,11 +725,7 @@ private fun DialogoAnimacionLlave(
 }
 
 @Composable
-private fun DialogoAnimacionCofre(
-    mensajeRecompensa: String,
-    reducirAnimaciones: Boolean,
-    onCerrar: () -> Unit
-) {
+private fun DialogoAnimacionCofre(mensajeRecompensa: String, reducirAnimaciones: Boolean, onCerrar: () -> Unit) {
     val colores = LocalLoreColors.current
     val feedback = LocalLoreFeedback.current
     var cofreAbierto by remember { mutableStateOf(reducirAnimaciones) }
@@ -781,10 +733,7 @@ private fun DialogoAnimacionCofre(
 
     val escalaCofre by animateFloatAsState(
         targetValue = if (cofreAbierto && !reducirAnimaciones) 1.15f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
         label = "escalaCofre"
     )
 
@@ -792,34 +741,27 @@ private fun DialogoAnimacionCofre(
         if (!reducirAnimaciones) {
             repeat(4) {
                 feedback.vibrar(PatronHapticoLore.LIGERO)
-                sacudidaX.animateTo(12f, animationSpec = tween(75))
-                sacudidaX.animateTo(-12f, animationSpec = tween(75))
+                sacudidaX.animateTo(12f, tween(75))
+                sacudidaX.animateTo(-12f, tween(75))
             }
-            sacudidaX.animateTo(0f, animationSpec = tween(60))
+            sacudidaX.animateTo(0f, tween(60))
             cofreAbierto = true
         }
     }
 
     LaunchedEffect(cofreAbierto) {
-        if (cofreAbierto) {
-            feedback.feedbackEvento(EfectoSonidoLore.COFRE_ABRIR, PatronHapticoLore.EXITO)
-        }
+        if (cofreAbierto) feedback.feedbackEvento(EfectoSonidoLore.COFRE_ABRIR, PatronHapticoLore.EXITO)
     }
 
     Dialog(onDismissRequest = { if (cofreAbierto) onCerrar() }) {
         Card(
             shape = RoundedCornerShape(22.dp),
             colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(
-                width = 2.dp,
-                color = if (cofreAbierto) colores.acentoOro else colores.primario
-            ),
+            border = BorderStroke(2.dp, if (cofreAbierto) colores.acentoOro else colores.primario),
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -833,50 +775,27 @@ private fun DialogoAnimacionCofre(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (cofreAbierto) Icons.Default.LockOpen else Icons.Default.CardGiftcard,
+                        imageVector = if (cofreAbierto) LoreIcons.CandadoAbierto else LoreIcons.Cofre,
                         contentDescription = loreTexto("Cofre del Gremio", "Guild Chest"),
                         tint = if (cofreAbierto) colores.acentoOro else colores.primario,
                         modifier = Modifier.size(54.dp)
                     )
                     if (cofreAbierto) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = colores.primario,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .align(Alignment.TopEnd)
-                                .padding(4.dp)
-                        )
+                        Icon(LoreIcons.MagiaIa, null, tint = colores.primario, modifier = Modifier.size(24.dp).align(Alignment.TopEnd).padding(4.dp))
                     }
                 }
-
                 Text(
-                    text = if (cofreAbierto) {
-                        loreTexto("Cofre Desbloqueado", "Chest Unlocked")
-                    } else {
-                        loreTexto("Abriendo Cofre...", "Opening Chest...")
-                    },
+                    text = if (cofreAbierto) loreTexto("Cofre Desbloqueado", "Chest Unlocked") else loreTexto("Abriendo Cofre...", "Opening Chest..."),
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
                     color = colores.textoPrincipal,
                     textAlign = TextAlign.Center
                 )
-
                 Text(
-                    text = if (cofreAbierto) {
-                        mensajeRecompensa
-                    } else {
-                        loreTexto(
-                            "Usando tu llave del gremio para abrir el botín...",
-                            "Using your guild key to open the loot..."
-                        )
-                    },
+                    text = if (cofreAbierto) mensajeRecompensa else loreTexto("Usando tu llave del gremio para abrir el botín...", "Using your guild key to open the loot..."),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colores.textoSecundario,
                     textAlign = TextAlign.Center
                 )
-
                 if (cofreAbierto) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Button(
@@ -885,16 +804,10 @@ private fun DialogoAnimacionCofre(
                             onCerrar()
                         },
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.acentoOro,
-                            contentColor = colores.sobreAcentoOro
-                        ),
+                        colors = ButtonDefaults.buttonColors(containerColor = colores.acentoOro, contentColor = colores.sobreAcentoOro),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = loreTexto("Reclamar Recompensa", "Claim Reward"),
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text(loreTexto("Reclamar Recompensa", "Claim Reward"), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

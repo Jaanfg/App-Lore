@@ -17,10 +17,10 @@ enum class TipoCasilla(
     CAMINO_REAL("Camino Real", "Avance seguro con recompensa base de monedas."),
     COFRE_GREMIO("Cofre del Gremio", "Entrega monedas, objetos útiles o un dado adicional."),
     PUERTA_SELLADA("Puerta Sellada", "Atajo directo hacia la Ciudadela. Exige 1 Llave."),
-    TRAMPA_FOSO("Trampa de Foso", "Hace retroceder casillas o descuenta monedas. Se evita con Escudo."),
+    TRAMPA_FOSO("Trampa de Foso", "Hace retroceder casillas o descuenta monedas. Se evita con Escudo de Trampa."),
     PANTANO_MALDICION("Pantano Maldito", "Aplica Ralentizado: reduce a la mitad tu próximo dado."),
     EMBOSCADA_BANDIDOS("Emboscada de Bandidos", "Dispara un duelo rápido de dados para defender tu botín."),
-    TABERNA_MERCADER("Taberna del Mercader", "Tienda temporal para comprar Escudos, Pociones, Llaves o Dados."),
+    TABERNA_MERCADER("Taberna del Mercader", "Tienda táctica para comprar Escudos de Trampa, Pociones o Dados Cargados."),
     CASILLA_DUELO("Arena de Duelo", "Desafío de dados con gran recompensa extra si ganas."),
     CIUDADELA_JEFE("Ciudadela del Jefe", "Desafía al Jefe de la campaña según tu nivel académico.")
 }
@@ -30,11 +30,16 @@ enum class ItemTaberna(
     val descripcion: String,
     val costoMonedas: Int
 ) {
-    ESCUDO("Escudo del Gremio", "Bloquea automáticamente una Trampa de Foso.", 35),
-    POCION("Poción Purificadora", "Limpia al instante el estado Ralentizado del Pantano.", 30),
-    LLAVE("Llave de Atajo", "Permite cruzar la Puerta Sellada del Pantano Maldito.", 55),
-    DADO_CARGADO("Dado Cargado", "Asegura un tiro alto (4, 5 o 6) en tu siguiente avance.", 45)
+    ESCUDO("Escudo de Trampa", "Bloquea automáticamente una Trampa de Foso en el tablero.", 40),
+    POCION("Poción Purificadora", "Limpia al instante el estado Ralentizado del Pantano.", 35),
+    DADO_CARGADO("Dado Cargado", "Asegura un tiro alto (4, 5 o 6) en tu siguiente turno.", 60)
 }
+
+data class MovimientoEconomiaTablero(
+    val id: Long,
+    val deltaMonedas: Int = 0,
+    val deltaLlaves: Int = 0
+)
 
 data class JefeCiudadela(
     val campanaNumero: Int,
@@ -46,43 +51,15 @@ data class JefeCiudadela(
 
 object CatalogoJefesCiudadela {
 
-    /**
-     * Si el Jefe supera al estudiante por 3 o mas niveles, lo derrota con facilidad
-     * y lo obliga a subir de nivel completando misiones en sus asignaturas.
-     */
     const val MARGEN_DERROTA_AUTOMATICA = 3
 
     fun obtenerJefeParaCampana(campanasCompletadas: Int): JefeCiudadela {
         val numeroCampana = campanasCompletadas + 1
         return when (campanasCompletadas) {
-            0 -> JefeCiudadela(
-                campanaNumero = 1,
-                nombre = "Centinela del Umbral",
-                titulo = "Guardián de la Primera Entrega",
-                nivelRequerido = 3,
-                vidaMaxima = 100
-            )
-            1 -> JefeCiudadela(
-                campanaNumero = 2,
-                nombre = "Vigía de los Susurros",
-                titulo = "Custodio del Semestre Medio",
-                nivelRequerido = 6,
-                vidaMaxima = 130
-            )
-            2 -> JefeCiudadela(
-                campanaNumero = 3,
-                nombre = "Señor de la Procrastinación",
-                titulo = "Tirano del Pantano",
-                nivelRequerido = 9,
-                vidaMaxima = 160
-            )
-            3 -> JefeCiudadela(
-                campanaNumero = 4,
-                nombre = "Archiduque del Semestre",
-                titulo = "Señor de la Ciudadela",
-                nivelRequerido = 11,
-                vidaMaxima = 200
-            )
+            0 -> JefeCiudadela(1, "Centinela del Umbral", "Guardián de la Primera Entrega", 3, 100)
+            1 -> JefeCiudadela(2, "Vigía de los Susurros", "Custodio del Semestre Medio", 6, 130)
+            2 -> JefeCiudadela(3, "Señor de la Procrastinación", "Tirano del Pantano", 9, 160)
+            3 -> JefeCiudadela(4, "Archiduque del Semestre", "Señor de la Ciudadela", 11, 200)
             else -> {
                 val extra = campanasCompletadas - 3
                 JefeCiudadela(
@@ -109,10 +86,6 @@ data class CasillaTablero(
     val requiereLlave: Boolean = false
 )
 
-/**
- * Estado persistente del tablero en Cloud Firestore:
- * usuarios/{uid}/tablero/estado
- */
 data class EstadoTablero(
     val uidUsuario: String = "",
     val casillaActualId: Int = 0,
@@ -129,7 +102,6 @@ data class EstadoTablero(
     val vidaJefeMaxima: Int = 100,
     val campanasCompletadas: Int = 0,
     val bloquesEnfoqueCompletados: Int = 0,
-    // Metricas para desbloquear trofeos en RecompensasScreen
     val duelosGanados: Int = 0,
     val puertasSelladasAbiertas: Int = 0,
     val biomaMaximoAlcanzado: Int = 0,
@@ -137,10 +109,6 @@ data class EstadoTablero(
     val ultimaActualizacion: Long = 0L
 )
 
-/**
- * Eventos que pueden ocurrir en el tablero durante el juego que la interfaz y los minijuegos consumen
- * sin depender de la logica de Firestore.
- */
 sealed class EventoTablero {
     data object Ninguno : EventoTablero()
 
@@ -182,10 +150,6 @@ sealed class EventoTablero {
     ) : EventoTablero()
 }
 
-/**
- * Grafo del mapa medieval de Lore,
- * 4 biomas y 2 bifurcaciones.
- */
 object MapaMedievalLore {
 
     const val CASILLA_INICIO_ID = 0
@@ -246,7 +210,5 @@ object MapaMedievalLore {
 
     private val mapaPorId: Map<Int, CasillaTablero> = casillas.associateBy { it.id }
 
-    fun obtenerCasilla(id: Int): CasillaTablero {
-        return mapaPorId[id] ?: casillas.first()
-    }
+    fun obtenerCasilla(id: Int): CasillaTablero = mapaPorId[id] ?: casillas.first()
 }

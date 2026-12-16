@@ -16,21 +16,13 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,9 +31,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.javierrfg.lore.R
 import com.javierrfg.lore.ui.theme.*
@@ -51,13 +45,16 @@ import com.javierrfg.lore.viewmodel.AppUiState
 @Composable
 fun InicioScreen(
     uiState: AppUiState,
-    correoUsuario: String,
+    nombreSaludo: String,
+    inicialesUsuario: String,
+    avatarUsuario: Any?,
     totalCronicasNube: Int,
     dadosDisponiblesTablero: Int,
+    cantidadAmigos: Int,
     onIrATablero: () -> Unit,
     onIrAGrimorio: () -> Unit,
+    onIrAGremio: () -> Unit,
     onIrAListado: () -> Unit,
-    onIrAFormulario: () -> Unit,
     onIrACalendario: () -> Unit,
     onIrAPerfil: () -> Unit,
     onIrARecompensas: () -> Unit,
@@ -68,9 +65,7 @@ fun InicioScreen(
     val reducirAnimaciones = LocalLorePreferencias.current.reducirAnimaciones
 
     var contenidoVisible by remember { mutableStateOf(reducirAnimaciones) }
-    LaunchedEffect(Unit) {
-        contenidoVisible = true
-    }
+    LaunchedEffect(Unit) { contenidoVisible = true }
 
     val alfaEntrada by animateFloatAsState(
         targetValue = if (contenidoVisible || reducirAnimaciones) 1f else 0f,
@@ -92,11 +87,7 @@ fun InicioScreen(
     val tableroPresionado by interaccionTablero.collectIsPressedAsState()
     val escalaTablero by animateFloatAsState(
         targetValue = if (tableroPresionado && !reducirAnimaciones) 0.97f else 1f,
-        animationSpec = if (reducirAnimaciones) {
-            snap()
-        } else {
-            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
-        },
+        animationSpec = if (reducirAnimaciones) snap() else spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
         label = "escalaBtnTablero"
     )
 
@@ -104,13 +95,11 @@ fun InicioScreen(
     val grimorioPresionado by interaccionGrimorio.collectIsPressedAsState()
     val escalaGrimorio by animateFloatAsState(
         targetValue = if (grimorioPresionado && !reducirAnimaciones) 0.97f else 1f,
-        animationSpec = if (reducirAnimaciones) {
-            snap()
-        } else {
-            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
-        },
+        animationSpec = if (reducirAnimaciones) snap() else spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
         label = "escalaBtnGrimorio"
     )
+
+    val saludoVisible = nombreSaludo.trim().ifBlank { loreTexto("Aventurero", "Adventurer") }
 
     FondoPergaminoLore {
         Scaffold(
@@ -118,9 +107,7 @@ fun InicioScreen(
             topBar = {
                 Column {
                     TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = colores.superficie
-                        ),
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = colores.superficie),
                         title = {
                             Image(
                                 painter = painterResource(id = R.drawable.logo_lore),
@@ -131,11 +118,7 @@ fun InicioScreen(
                         },
                         actions = {
                             IconButton(onClick = onCerrarSesion) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                                    contentDescription = loreTexto("Cerrar sesión", "Sign out"),
-                                    tint = colores.error
-                                )
+                                Icon(LoreIcons.CerrarSesion, loreTexto("Cerrar sesión", "Sign out"), tint = colores.error)
                             }
                         }
                     )
@@ -149,110 +132,97 @@ fun InicioScreen(
                     .padding(paddingValues)
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Tarjeta de bienvenida
+                // Tarjeta de bienvenida tocable -> abre el Santuario del Héroe
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer {
-                            alpha = alfaEntrada
-                            translationY = desplazamientoEntrada
-                        },
+                        .graphicsLayer { alpha = alfaEntrada; translationY = desplazamientoEntrada }
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(onClick = onIrAPerfil),
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = colores.primario),
                     border = BorderStroke(grosorBorde, colores.acentoOro),
                     elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
                 ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Text(
-                            text = loreTexto("Bienvenido, Aventurero", "Welcome, Adventurer"),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = colores.sobrePrimario,
-                            fontWeight = FontWeight.ExtraBold
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AvatarCircularLore(
+                            avatarModel = avatarUsuario,
+                            iniciales = inicialesUsuario,
+                            tamano = 52.dp,
+                            colorBorde = colores.acentoOro,
+                            fondoIniciales = colores.acentoOro.copy(alpha = 0.25f),
+                            colorIniciales = colores.sobrePrimario
                         )
-                        if (correoUsuario.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = loreTexto(
-                                    "Sesión activa: $correoUsuario",
-                                    "Active session: $correoUsuario"
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colores.acentoOro
-                            )
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(loreTexto("Bienvenido,", "Welcome,"), style = MaterialTheme.typography.labelMedium, color = colores.acentoOro)
+                            Text(saludoVisible, style = MaterialTheme.typography.headlineSmall, color = colores.sobrePrimario, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = loreTexto(
-                                "Organiza tus entregas, registra tus crónicas de estudio en la nube y avanza por el tablero medieval.",
-                                "Organize your assignments, log your study chronicles in the cloud, and advance across the medieval board."
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colores.sobrePrimario.copy(alpha = 0.92f)
-                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = colores.acentoOro.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, colores.acentoOro)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(loreTexto("Santuario", "Sanctuary"), style = MaterialTheme.typography.labelMedium, color = colores.sobrePrimario)
+                                Icon(LoreIcons.FlechaDerecha, loreTexto("Abrir Santuario del Héroe", "Open Hero's Sanctuary"), tint = colores.acentoOro, modifier = Modifier.size(18.dp))
+                            }
+                        }
                     }
                 }
 
                 // Tarjeta de Nivel y Barra de Experiencia
                 Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            alpha = alfaEntrada
-                            translationY = desplazamientoEntrada * 1.15f
-                        },
+                    modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = alfaEntrada; translationY = desplazamientoEntrada * 1.15f },
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = colores.superficie),
                     border = BorderStroke(grosorBorde, colores.borde),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = loreTexto("Nivel Actual", "Current Level"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colores.textoSecundario
-                                )
-                                Text(
-                                    text = loreTexto(
-                                        "Nivel ${uiState.nivelActual} - ${uiState.tituloHeroe}",
-                                        "Level ${uiState.nivelActual} - ${uiState.tituloHeroe}"
-                                    ),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = colores.textoPrincipal
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = colores.acentoOroSuave,
-                                border = BorderStroke(1.dp, colores.acentoOro)
-                            ) {
-                                AnimatedContent(
-                                    targetState = uiState.xpTotal,
-                                    transitionSpec = {
-                                        if (reducirAnimaciones) {
-                                            EnterTransition.None togetherWith ExitTransition.None
-                                        } else {
-                                            (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 3 }) togetherWith
-                                                    (fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 3 })
-                                        }
-                                    },
-                                    label = "xpTotalInicioAnim"
-                                ) { xp ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(shape = RoundedCornerShape(12.dp), color = colores.primarioSuave, border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.25f))) {
+                                    Icon(LoreIcons.InsigniaNivel, null, tint = colores.primario, modifier = Modifier.padding(8.dp).size(22.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(loreTexto("Nivel Actual", "Current Level"), style = MaterialTheme.typography.labelSmall, color = colores.textoSecundario)
                                     Text(
-                                        text = "$xp XP",
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        text = loreTexto("Nivel ${uiState.nivelActual} · ${uiState.tituloHeroe}", "Level ${uiState.nivelActual} · ${uiState.tituloHeroe}"),
+                                        style = MaterialTheme.typography.titleMedium,
                                         color = colores.textoPrincipal,
-                                        fontWeight = FontWeight.ExtraBold
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            Surface(shape = RoundedCornerShape(12.dp), color = colores.acentoOroSuave, border = BorderStroke(1.dp, colores.acentoOro)) {
+                                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Icon(LoreIcons.Xp, null, tint = colores.acentoOro, modifier = Modifier.size(16.dp))
+                                    AnimatedContent(
+                                        targetState = uiState.xpTotal,
+                                        transitionSpec = {
+                                            if (reducirAnimaciones) EnterTransition.None togetherWith ExitTransition.None
+                                            else (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 3 }) togetherWith (fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 3 })
+                                        },
+                                        label = "xpTotalInicioAnim"
+                                    ) { xp ->
+                                        Text("$xp XP", style = MaterialTheme.typography.labelLarge, color = colores.textoPrincipal)
+                                    }
                                 }
                             }
                         }
@@ -261,10 +231,7 @@ fun InicioScreen(
 
                         LinearProgressIndicator(
                             progress = { progresoXpAnimado },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(8.dp)),
+                            modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(8.dp)),
                             color = colores.acentoOro,
                             trackColor = colores.borde
                         )
@@ -272,9 +239,9 @@ fun InicioScreen(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = loreTexto(
-                                "${uiState.xpEnNivelActual} / ${uiState.xpParaSiguienteNivel} XP para el siguiente nivel",
-                                "${uiState.xpEnNivelActual} / ${uiState.xpParaSiguienteNivel} XP to next level"
+                            text = textoConNegrita(
+                                loreTexto("**${uiState.xpEnNivelActual} / ${uiState.xpParaSiguienteNivel} XP** para el siguiente nivel", "**${uiState.xpEnNivelActual} / ${uiState.xpParaSiguienteNivel} XP** to next level"),
+                                colores.textoPrincipal
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = colores.textoSecundario
@@ -282,32 +249,11 @@ fun InicioScreen(
                     }
                 }
 
-                // Resumen rapido
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TarjetaMetricaInicio(
-                        valor = "${uiState.totalPendientes}",
-                        etiqueta = loreTexto("Pendientes", "Pending"),
-                        colorValor = colores.primario,
-                        reducirAnimaciones = reducirAnimaciones,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TarjetaMetricaInicio(
-                        valor = "${uiState.totalCompletadas}",
-                        etiqueta = loreTexto("Completadas", "Completed"),
-                        colorValor = colores.exito,
-                        reducirAnimaciones = reducirAnimaciones,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TarjetaMetricaInicio(
-                        valor = "$totalCronicasNube",
-                        etiqueta = loreTexto("Crónicas", "Chronicles"),
-                        colorValor = colores.acentoOro,
-                        reducirAnimaciones = reducirAnimaciones,
-                        modifier = Modifier.weight(1f)
-                    )
+                // Resumen rápido
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TarjetaMetricaInicio(LoreIcons.Pendientes, "${uiState.totalPendientes}", loreTexto("Pendientes", "Pending"), colores.primario, colores.primarioSuave, reducirAnimaciones, Modifier.weight(1f))
+                    TarjetaMetricaInicio(LoreIcons.Completado, "${uiState.totalCompletadas}", loreTexto("Completadas", "Completed"), colores.exito, colores.exitoSuave, reducirAnimaciones, Modifier.weight(1f))
+                    TarjetaMetricaInicio(LoreIcons.Grimorio, "$totalCronicasNube", loreTexto("Crónicas", "Chronicles"), colores.acentoOro, colores.acentoOroSuave, reducirAnimaciones, Modifier.weight(1f))
                 }
 
                 // Tablero Medieval
@@ -315,25 +261,20 @@ fun InicioScreen(
                     onClick = onIrATablero,
                     interactionSource = interaccionTablero,
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primario,
-                        contentColor = colores.sobrePrimario
-                    ),
+                    colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario),
                     border = BorderStroke(grosorBorde, colores.acentoOro),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .scale(escalaTablero)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().height(58.dp).scale(escalaTablero)
                 ) {
-                    Icon(Icons.Default.Map, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = loreTexto(
-                            "Tablero Medieval ($dadosDisponiblesTablero dados)",
-                            "Medieval Board ($dadosDisponiblesTablero dice)"
-                        ),
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Icon(LoreIcons.Tablero, null, modifier = Modifier.size(22.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(loreTexto("Tablero Medieval", "Medieval Board"), style = MaterialTheme.typography.titleMedium, color = colores.sobrePrimario, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Surface(shape = RoundedCornerShape(10.dp), color = colores.acentoOro.copy(alpha = 0.22f), border = BorderStroke(1.dp, colores.acentoOro)) {
+                        Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(LoreIcons.Dados, null, tint = colores.acentoOro, modifier = Modifier.size(15.dp))
+                            Text(loreTexto("$dadosDisponiblesTablero dados", "$dadosDisponiblesTablero dice"), style = MaterialTheme.typography.labelMedium, color = colores.sobrePrimario)
+                        }
+                    }
                 }
 
                 // Grimorio de Estudio
@@ -341,130 +282,56 @@ fun InicioScreen(
                     onClick = onIrAGrimorio,
                     interactionSource = interaccionGrimorio,
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.acentoOro,
-                        contentColor = colores.sobreAcentoOro
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .scale(escalaGrimorio)
+                    colors = ButtonDefaults.buttonColors(containerColor = colores.acentoOro, contentColor = colores.sobreAcentoOro),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().height(56.dp).scale(escalaGrimorio)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = loreTexto(
-                            "Grimorio de Estudio (Nube y GPS)",
-                            "Study Grimoire (Cloud & GPS)"
-                        ),
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Icon(LoreIcons.Grimorio, null, modifier = Modifier.size(22.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(loreTexto("Grimorio de Estudio", "Study Grimoire"), style = MaterialTheme.typography.titleMedium, color = colores.sobreAcentoOro, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(LoreIcons.FlechaDerecha, null, tint = colores.sobreAcentoOro, modifier = Modifier.size(22.dp))
                 }
 
-                // Accesos principales
-                Button(
-                    onClick = onIrAListado,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.superficie,
-                        contentColor = colores.primario
-                    ),
-                    border = BorderStroke(grosorBorde, colores.primario),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.List, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = loreTexto("Tablero de Misiones Activas", "Active Quests Board"),
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                // El Gremio (Tablón de Hazañas, Chat y Amigos)
+                BotonMenuInicio(
+                    icono = LoreIcons.Social,
+                    titulo = loreTexto("El Gremio", "The Guild"),
+                    badge = if (cantidadAmigos > 0) loreTexto("$cantidadAmigos amigos", "$cantidadAmigos friends") else null,
+                    colorIcono = colores.primario,
+                    fondoIcono = colores.primarioSuave,
+                    colorBorde = colores.acentoOro,
+                    onClick = onIrAGremio
+                )
 
-                OutlinedButton(
-                    onClick = onIrAFormulario,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colores.superficie,
-                        contentColor = colores.textoPrincipal
-                    ),
-                    border = BorderStroke(grosorBorde, colores.acentoOro),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                ) {
-                    Icon(Icons.Default.AddCircle, contentDescription = null, tint = colores.acentoOro)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = loreTexto("Crear Nueva Misión", "Create New Quest"),
-                        fontWeight = FontWeight.Bold,
-                        color = colores.textoPrincipal
-                    )
-                }
+                // Tablero de Misiones
+                BotonMenuInicio(
+                    icono = LoreIcons.ListadoMisiones,
+                    titulo = loreTexto("Tablero de Misiones", "Quests Board"),
+                    colorIcono = colores.primario,
+                    fondoIcono = colores.primarioSuave,
+                    colorBorde = colores.primario,
+                    onClick = onIrAListado
+                )
 
-                OutlinedButton(
-                    onClick = onIrACalendario,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colores.superficie,
-                        contentColor = colores.primario
-                    ),
-                    border = BorderStroke(grosorBorde, colores.borde),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                ) {
-                    Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = colores.primario)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = loreTexto("Calendario de Misiones", "Quests Calendar"),
-                        color = colores.textoPrincipal,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                // Calendario
+                BotonMenuInicio(
+                    icono = LoreIcons.Calendario,
+                    titulo = loreTexto("Calendario", "Calendar"),
+                    colorIcono = colores.primario,
+                    fondoIcono = colores.primarioSuave,
+                    colorBorde = colores.borde,
+                    onClick = onIrACalendario
+                )
 
-                OutlinedButton(
-                    onClick = onIrAPerfil,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colores.superficie,
-                        contentColor = colores.primario
-                    ),
-                    border = BorderStroke(grosorBorde, colores.borde),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                ) {
-                    Icon(Icons.Default.Person, contentDescription = null, tint = colores.primario)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = loreTexto("Santuario del Héroe", "Hero's Sanctuary"),
-                        color = colores.textoPrincipal,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onIrARecompensas,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colores.superficie,
-                        contentColor = colores.textoPrincipal
-                    ),
-                    border = BorderStroke(grosorBorde, colores.acentoOro),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                ) {
-                    Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = colores.acentoOro)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = loreTexto("Recompensas y Logros", "Rewards & Trophies"),
-                        color = colores.textoPrincipal,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                // Logros
+                BotonMenuInicio(
+                    icono = LoreIcons.Trofeo,
+                    titulo = loreTexto("Logros", "Achievements"),
+                    colorIcono = colores.acentoOro,
+                    fondoIcono = colores.acentoOroSuave,
+                    colorBorde = colores.acentoOro,
+                    onClick = onIrARecompensas
+                )
             }
         }
     }
@@ -472,51 +339,65 @@ fun InicioScreen(
 
 @Composable
 private fun TarjetaMetricaInicio(
+    icono: ImageVector,
     valor: String,
     etiqueta: String,
     colorValor: Color,
+    fondoIcono: Color,
     reducirAnimaciones: Boolean,
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
-
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.superficie),
-        border = BorderStroke(colores.bordeGrosorDp.dp, colores.borde)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 14.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+    Card(modifier = modifier, shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = colores.superficie), border = BorderStroke(colores.bordeGrosorDp.dp, colores.borde)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Surface(shape = RoundedCornerShape(10.dp), color = fondoIcono) {
+                Icon(icono, null, tint = colorValor, modifier = Modifier.padding(6.dp).size(18.dp))
+            }
             AnimatedContent(
                 targetState = valor,
                 transitionSpec = {
-                    if (reducirAnimaciones) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 3 }) togetherWith
-                                (fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 3 })
-                    }
+                    if (reducirAnimaciones) EnterTransition.None togetherWith ExitTransition.None
+                    else (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 3 }) togetherWith (fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 3 })
                 },
                 label = "metricaInicioAnim"
             ) { numero ->
-                Text(
-                    text = numero,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colorValor,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                Text(numero, style = MaterialTheme.typography.headlineSmall, color = colorValor)
             }
-            Text(
-                text = etiqueta,
-                style = MaterialTheme.typography.labelSmall,
-                color = colores.textoSecundario,
-                fontWeight = FontWeight.Medium
-            )
+            Text(etiqueta, style = MaterialTheme.typography.labelSmall, color = colores.textoSecundario, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+@Composable
+private fun BotonMenuInicio(
+    icono: ImageVector,
+    titulo: String,
+    badge: String? = null,
+    colorIcono: Color,
+    fondoIcono: Color,
+    colorBorde: Color,
+    onClick: () -> Unit
+) {
+    val colores = LocalLoreColors.current
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = colores.superficie, contentColor = colores.textoPrincipal),
+        border = BorderStroke(colores.bordeGrosorDp.dp, colorBorde),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().height(56.dp)
+    ) {
+        Surface(shape = RoundedCornerShape(10.dp), color = fondoIcono) {
+            Icon(icono, null, tint = colorIcono, modifier = Modifier.padding(6.dp).size(20.dp))
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(titulo, style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!badge.isNullOrBlank()) {
+            Surface(shape = RoundedCornerShape(8.dp), color = colores.primarioSuave) {
+                Text(badge, style = MaterialTheme.typography.labelSmall, color = colores.primario, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        Icon(LoreIcons.FlechaDerecha, null, tint = colores.textoSecundario, modifier = Modifier.size(20.dp))
     }
 }

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.javierrfg.lore.data.Item
 import com.javierrfg.lore.data.ProgresoUsuario
+import com.javierrfg.lore.model.OfertaTiendaGremio
 import com.javierrfg.lore.repository.AppRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +13,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -39,12 +42,9 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
     private val _metricasTablero = MutableStateFlow(MetricasTableroLogros())
+    private val progresoMutex = Mutex()
 
-    private val localeChile: Locale = Locale.Builder()
-        .setLanguage("es")
-        .setRegion("CL")
-        .build()
-
+    private val localeChile: Locale = Locale.Builder().setLanguage("es").setRegion("CL").build()
     private val zonaChile: TimeZone = TimeZone.getTimeZone("America/Santiago")
 
     private var userIdActual: String = ""
@@ -55,6 +55,15 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
     private var primeraCargaAcademica = true
     private var primeraCargaTablero = true
     private var nivelAnteriorRegistrado: Int? = null
+
+    private fun ProgresoUsuario.esVacioPorDefecto(): Boolean {
+        return monedas == 0 &&
+                llaves == 0 &&
+                xpExtra == 0 &&
+                cofresAbiertos == 0 &&
+                escudosRacha == 0 &&
+                tituloHeroe == "Aprendiz del Código"
+    }
 
     fun establecerUsuario(uid: String, correo: String) {
         if (uid == userIdActual && observacionJob?.isActive == true) return
@@ -75,9 +84,45 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
         observacionJob = viewModelScope.launch {
             val esPerfilJavier = correo.trim().startsWith("javier@lore", ignoreCase = true)
-            val progresoGuardado = repository.obtenerProgresoSiExiste(uid)
 
-            if (esPerfilJavier && (progresoGuardado == null || (progresoGuardado.xpExtra == 0 && progresoGuardado.cofresAbiertos == 0))) {
+            // 1. Revisa estado local y respaldo en Firestore antes de inicializar
+            val progresoLocalInicial = repository.obtenerProgresoSiExiste(uid)
+            val misionesLocalesIniciales = repository.obtenerMisionesLocalesUnaVez(uid)
+            val respaldoNube = repository.descargarRespaldoNube(uid)
+
+            // 2. Restaura desde Firestore si Room está vacío (por reinstalación o nuevo dispositivo)
+            if (respaldoNube != null) {
+                if (misionesLocalesIniciales.isEmpty() && respaldoNube.misiones.isNotEmpty()) {
+                    repository.restaurarMisionesLocales(respaldoNube.misiones)
+                }
+                if (respaldoNube.progreso != null &&
+                    (progresoLocalInicial == null || progresoLocalInicial.esVacioPorDefecto())
+                ) {
+                    repository.guardarProgresoSoloLocal(respaldoNube.progreso)
+                }
+            }
+
+            // 3. Verifica el estado final tras restauración y sincroniza hacia la nube si es necesario
+            val progresoFinal = repository.obtenerProgresoSiExiste(uid)
+            val misionesFinales = repository.obtenerMisionesLocalesUnaVez(uid)
+
+            if (progresoFinal == null) {
+                val progresoInicial = if (esPerfilJavier) {
+                    ProgresoUsuario(
+                        userId = uid,
+                        xpExtra = 1300,
+                        monedas = 120,
+                        llaves = 2,
+                        tituloHeroe = "Paladín del Código"
+                    )
+                } else {
+                    ProgresoUsuario(userId = uid)
+                }
+                repository.guardarProgreso(progresoInicial)
+            } else if (esPerfilJavier &&
+                progresoFinal.esVacioPorDefecto() &&
+                respaldoNube?.progreso == null
+            ) {
                 repository.guardarProgreso(
                     ProgresoUsuario(
                         userId = uid,
@@ -87,23 +132,38 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                         tituloHeroe = "Paladín del Código"
                     )
                 )
-            } else if (progresoGuardado == null) {
-                repository.guardarProgreso(ProgresoUsuario(userId = uid))
+            } else if (respaldoNube?.progreso == null) {
+                // Primera sincronización de datos locales previos hacia Firestore
+                repository.respaldarProgresoEnNube(progresoFinal)
             }
 
+            if (misionesFinales.isNotEmpty() && (respaldoNube == null || respaldoNube.misiones.isEmpty())) {
+                repository.respaldarMisionesEnNube(misionesFinales)
+            }
+
+            // 4. Inicia observación reactiva con los datos ya restaurados
             combine(
                 repository.obtenerMisionesPorUsuario(uid),
                 repository.observarProgreso(uid),
                 _metricasTablero
             ) { listaMisiones, progreso, metricasTablero ->
-                Triple(
-                    listaMisiones,
-                    progreso ?: ProgresoUsuario(userId = uid),
-                    metricasTablero
-                )
+                Triple(listaMisiones, progreso ?: ProgresoUsuario(userId = uid), metricasTablero)
             }.collect { (listaMisiones, progreso, metricasTablero) ->
                 actualizarEstado(listaMisiones, progreso, metricasTablero)
             }
+        }
+    }
+
+    suspend fun aplicarMovimientoTablero(deltaMonedas: Int, deltaLlaves: Int) {
+        if (userIdActual.isBlank() || (deltaMonedas == 0 && deltaLlaves == 0)) return
+        progresoMutex.withLock {
+            val progreso = repository.obtenerProgresoActual(userIdActual)
+            repository.guardarProgreso(
+                progreso.copy(
+                    monedas = (progreso.monedas + deltaMonedas).coerceAtLeast(0),
+                    llaves = (progreso.llaves + deltaLlaves).coerceAtLeast(0)
+                )
+            )
         }
     }
 
@@ -130,20 +190,13 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         var nivel = 1
         var xpRestante = xpTotal.coerceAtLeast(0)
         var xpRequerida = 500
-
         while (xpRestante >= xpRequerida) {
             xpRestante -= xpRequerida
             nivel++
             xpRequerida = 500 + (nivel - 1) * 250
         }
-
         val porcentaje = (xpRestante.toFloat() / xpRequerida.toFloat()).coerceIn(0f, 1f)
-        return CalculoNivel(
-            nivel = nivel,
-            xpEnNivelActual = xpRestante,
-            xpParaSiguienteNivel = xpRequerida,
-            progresoNivel = porcentaje
-        )
+        return CalculoNivel(nivel, xpRestante, xpRequerida, porcentaje)
     }
 
     private fun actualizarEstado(
@@ -156,10 +209,6 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         val calculoNivel = calcularNivelProgresivo(xpTotal)
 
         val nivel = calculoNivel.nivel
-        val xpEnNivel = calculoNivel.xpEnNivelActual
-        val xpPorNivel = calculoNivel.xpParaSiguienteNivel
-        val porcentajeNivel = calculoNivel.progresoNivel
-
         val completadas = listaMisiones.count { it.completada }
         val pendientes = listaMisiones.count { !it.completada }
         val jefesDerrotados = listaMisiones.count { it.jefeDerrotado }
@@ -177,7 +226,6 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         )
 
         var nuevoNivelAlcanzado: Int? = null
-
         val logrosAcademicos = logrosCalculados.filter { it.categoria == CategoriaLogro.ACADEMICO }
         val logrosTablero = logrosCalculados.filter { it.categoria == CategoriaLogro.TABLERO }
 
@@ -192,7 +240,6 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                     idsLogrosNotificados.add(logro.id)
                     colaNotificacionesLogros.addLast(logro)
                 }
-
             if (nivelAnteriorRegistrado != null && nivel > nivelAnteriorRegistrado!!) {
                 nuevoNivelAlcanzado = nivel
             }
@@ -214,22 +261,17 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         }
 
         _uiState.update { estadoActual ->
-            val filtradas = aplicarFiltros(
-                lista = listaMisiones,
-                busqueda = estadoActual.textoBusqueda,
-                filtro = estadoActual.filtroSeleccionado
-            )
-            val notificacionActiva = estadoActual.notificacionLogro
-                ?: colaNotificacionesLogros.removeFirstOrNull()
+            val filtradas = aplicarFiltros(listaMisiones, estadoActual.textoBusqueda, estadoActual.filtroSeleccionado)
+            val notificacionActiva = estadoActual.notificacionLogro ?: colaNotificacionesLogros.removeFirstOrNull()
 
             estadoActual.copy(
                 misiones = listaMisiones,
                 misionesFiltradas = filtradas,
                 xpTotal = xpTotal,
                 nivelActual = nivel,
-                xpEnNivelActual = xpEnNivel,
-                xpParaSiguienteNivel = xpPorNivel,
-                progresoNivel = porcentajeNivel,
+                xpEnNivelActual = calculoNivel.xpEnNivelActual,
+                xpParaSiguienteNivel = calculoNivel.xpParaSiguienteNivel,
+                progresoNivel = calculoNivel.progresoNivel,
                 totalCompletadas = completadas,
                 totalPendientes = pendientes,
                 rachaDias = rachaCalculada,
@@ -255,163 +297,23 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         rachaDias: Int,
         nivelActual: Int,
         metricasTablero: MetricasTableroLogros
-    ): List<LogroTrofeo> {
-        return listOf(
-
-            LogroTrofeo(
-                id = 1,
-                titulo = "Primer Paso Académico",
-                requisito = "Registra tu primera misión por asignatura",
-                premioDescripcion = "Trofeo de Bronce • Inicio del Aventurero",
-                rango = RangoTrofeo.BRONCE,
-                progresoActual = totalMisiones,
-                meta = 1,
-                categoria = CategoriaLogro.ACADEMICO
-            ),
-            LogroTrofeo(
-                id = 2,
-                titulo = "Primera Entrega Cumplida",
-                requisito = "Completa 1 misión académica",
-                premioDescripcion = "Trofeo de Bronce • Cumplimiento Inicial",
-                rango = RangoTrofeo.BRONCE,
-                progresoActual = totalCompletadas,
-                meta = 1,
-                categoria = CategoriaLogro.ACADEMICO
-            ),
-            LogroTrofeo(
-                id = 3,
-                titulo = "Cazador de Jefes",
-                requisito = "Derrota a 1 jefe mediante Batalla de Enfoque",
-                premioDescripcion = "Trofeo de Bronce • Primera Victoria",
-                rango = RangoTrofeo.BRONCE,
-                progresoActual = jefesDerrotados,
-                meta = 1,
-                categoria = CategoriaLogro.ACADEMICO
-            ),
-            LogroTrofeo(
-                id = 4,
-                titulo = "Explorador del Gremio",
-                requisito = "Abre tu primer Cofre del Gremio en el perfil",
-                premioDescripcion = "Trofeo de Plata • Rango de Gremio",
-                rango = RangoTrofeo.PLATA,
-                progresoActual = cofresAbiertos,
-                meta = 1,
-                categoria = CategoriaLogro.ACADEMICO
-            ),
-            LogroTrofeo(
-                id = 5,
-                titulo = "Ascenso a Nivel 2",
-                requisito = "Alcanza 500 XP acumulados",
-                premioDescripcion = "Trofeo de Plata • Estudiante Avanzado",
-                rango = RangoTrofeo.PLATA,
-                progresoActual = xpTotal,
-                meta = 500,
-                categoria = CategoriaLogro.ACADEMICO
-            ),
-            LogroTrofeo(
-                id = 6,
-                titulo = "Constancia Activa",
-                requisito = "Alcanza una racha de 3 días consecutivos",
-                premioDescripcion = "Trofeo de Plata • Disciplina Semestral",
-                rango = RangoTrofeo.PLATA,
-                progresoActual = rachaDias,
-                meta = 3,
-                categoria = CategoriaLogro.ACADEMICO
-            ),
-            LogroTrofeo(
-                id = 7,
-                titulo = "Maestro Cazador",
-                requisito = "Derrota a 3 jefes en Batalla de Enfoque",
-                premioDescripcion = "Trofeo de Oro • Dominio del Enfoque",
-                rango = RangoTrofeo.ORO,
-                progresoActual = jefesDerrotados,
-                meta = 3,
-                categoria = CategoriaLogro.ACADEMICO
-            ),
-            LogroTrofeo(
-                id = 8,
-                titulo = "Cumplidor Destacado",
-                requisito = "Completa 5 misiones académicas",
-                premioDescripcion = "Trofeo de Oro • Constancia en Entregas",
-                rango = RangoTrofeo.ORO,
-                progresoActual = totalCompletadas,
-                meta = 5,
-                categoria = CategoriaLogro.ACADEMICO
-            ),
-            LogroTrofeo(
-                id = 9,
-                titulo = "Aventurero Consolidado",
-                requisito = "Alcanza el Nivel 5",
-                premioDescripcion = "Trofeo de Oro • Rango de Nivel 5",
-                rango = RangoTrofeo.ORO,
-                progresoActual = nivelActual,
-                meta = 5,
-                categoria = CategoriaLogro.ACADEMICO
-            ),
-
-            // --- LOGROS DEL TABLERO MEDIEVAL (10 a 15) ---
-            LogroTrofeo(
-                id = 10,
-                titulo = "Explorador del Bosque",
-                requisito = "Alcanza el Bioma 2 (Bosque de los Susurros) en el Tablero",
-                premioDescripcion = "Trofeo de Bronce • Travesía Iniciada",
-                rango = RangoTrofeo.BRONCE,
-                progresoActual = metricasTablero.biomaMaximoAlcanzado,
-                meta = 1,
-                categoria = CategoriaLogro.TABLERO
-            ),
-            LogroTrofeo(
-                id = 11,
-                titulo = "Motor de Campaña",
-                requisito = "Aporta dados al tablero completando 2 misiones de tus ramos",
-                premioDescripcion = "Trofeo de Bronce • Estudio en Marcha",
-                rango = RangoTrofeo.BRONCE,
-                progresoActual = metricasTablero.misionesAportadas,
-                meta = 2,
-                categoria = CategoriaLogro.TABLERO
-            ),
-            LogroTrofeo(
-                id = 12,
-                titulo = "Invicto en Duelos",
-                requisito = "Gana 2 duelos o emboscadas de dados en el Tablero",
-                premioDescripcion = "Trofeo de Plata • Mano Firme",
-                rango = RangoTrofeo.PLATA,
-                progresoActual = metricasTablero.duelosGanados,
-                meta = 2,
-                categoria = CategoriaLogro.TABLERO
-            ),
-            LogroTrofeo(
-                id = 13,
-                titulo = "Maestro de la Puerta Sellada",
-                requisito = "Abre 1 Puerta Sellada usando una Llave en el Pantano Maldito",
-                premioDescripcion = "Trofeo de Plata • Estratega del Atajo",
-                rango = RangoTrofeo.PLATA,
-                progresoActual = metricasTablero.puertasSelladasAbiertas,
-                meta = 1,
-                categoria = CategoriaLogro.TABLERO
-            ),
-            LogroTrofeo(
-                id = 14,
-                titulo = "Asedio a la Ciudadela",
-                requisito = "Llega al Bioma 4 (Ciudadela del Jefe) en el Tablero",
-                premioDescripcion = "Trofeo de Oro • Frontera del Trono",
-                rango = RangoTrofeo.ORO,
-                progresoActual = metricasTablero.biomaMaximoAlcanzado,
-                meta = 3,
-                categoria = CategoriaLogro.TABLERO
-            ),
-            LogroTrofeo(
-                id = 15,
-                titulo = "Conquistador de la Ciudadela",
-                requisito = "Derrota a 1 Jefe de la Ciudadela y completa una campaña",
-                premioDescripcion = "Trofeo de Oro • Leyenda del Tablero",
-                rango = RangoTrofeo.ORO,
-                progresoActual = metricasTablero.campanasCompletadas,
-                meta = 1,
-                categoria = CategoriaLogro.TABLERO
-            )
-        )
-    }
+    ): List<LogroTrofeo> = listOf(
+        LogroTrofeo(1, "Primer Paso Académico", "Registra tu primera misión por asignatura", "Trofeo de Bronce • Inicio del Aventurero", RangoTrofeo.BRONCE, totalMisiones, 1, CategoriaLogro.ACADEMICO),
+        LogroTrofeo(2, "Primera Entrega Cumplida", "Completa 1 misión académica", "Trofeo de Bronce • Cumplimiento Inicial", RangoTrofeo.BRONCE, totalCompletadas, 1, CategoriaLogro.ACADEMICO),
+        LogroTrofeo(3, "Cazador de Jefes", "Derrota a 1 jefe mediante Batalla de Enfoque", "Trofeo de Bronce • Primera Victoria", RangoTrofeo.BRONCE, jefesDerrotados, 1, CategoriaLogro.ACADEMICO),
+        LogroTrofeo(4, "Explorador del Gremio", "Abre tu primer Cofre del Gremio en el perfil", "Trofeo de Plata • Rango de Gremio", RangoTrofeo.PLATA, cofresAbiertos, 1, CategoriaLogro.ACADEMICO),
+        LogroTrofeo(5, "Ascenso a Nivel 2", "Alcanza 500 XP acumulados", "Trofeo de Plata • Estudiante Avanzado", RangoTrofeo.PLATA, xpTotal, 500, CategoriaLogro.ACADEMICO),
+        LogroTrofeo(6, "Constancia Activa", "Alcanza una racha de 3 días consecutivos", "Trofeo de Plata • Disciplina Semestral", RangoTrofeo.PLATA, rachaDias, 3, CategoriaLogro.ACADEMICO),
+        LogroTrofeo(7, "Maestro Cazador", "Derrota a 3 jefes en Batalla de Enfoque", "Trofeo de Oro • Dominio del Enfoque", RangoTrofeo.ORO, jefesDerrotados, 3, CategoriaLogro.ACADEMICO),
+        LogroTrofeo(8, "Cumplidor Destacado", "Completa 5 misiones académicas", "Trofeo de Oro • Constancia en Entregas", RangoTrofeo.ORO, totalCompletadas, 5, CategoriaLogro.ACADEMICO),
+        LogroTrofeo(9, "Aventurero Consolidado", "Alcanza el Nivel 5", "Trofeo de Oro • Rango de Nivel 5", RangoTrofeo.ORO, nivelActual, 5, CategoriaLogro.ACADEMICO),
+        LogroTrofeo(10, "Explorador del Bosque", "Alcanza el Bioma 2 (Bosque de los Susurros) en el Tablero", "Trofeo de Bronce • Travesía Iniciada", RangoTrofeo.BRONCE, metricasTablero.biomaMaximoAlcanzado, 1, CategoriaLogro.TABLERO),
+        LogroTrofeo(11, "Motor de Campaña", "Aporta dados al tablero completando 2 misiones de tus ramos", "Trofeo de Bronce • Estudio en Marcha", RangoTrofeo.BRONCE, metricasTablero.misionesAportadas, 2, CategoriaLogro.TABLERO),
+        LogroTrofeo(12, "Invicto en Duelos", "Gana 2 duelos o emboscadas de dados en el Tablero", "Trofeo de Plata • Mano Firme", RangoTrofeo.PLATA, metricasTablero.duelosGanados, 2, CategoriaLogro.TABLERO),
+        LogroTrofeo(13, "Maestro de la Puerta Sellada", "Abre 1 Puerta Sellada usando una Llave en el Pantano Maldito", "Trofeo de Plata • Estratega del Atajo", RangoTrofeo.PLATA, metricasTablero.puertasSelladasAbiertas, 1, CategoriaLogro.TABLERO),
+        LogroTrofeo(14, "Asedio a la Ciudadela", "Llega al Bioma 4 (Ciudadela del Jefe) en el Tablero", "Trofeo de Oro • Frontera del Trono", RangoTrofeo.ORO, metricasTablero.biomaMaximoAlcanzado, 3, CategoriaLogro.TABLERO),
+        LogroTrofeo(15, "Conquistador de la Ciudadela", "Derrota a 1 Jefe de la Ciudadela y completa una campaña", "Trofeo de Oro • Leyenda del Tablero", RangoTrofeo.ORO, metricasTablero.campanasCompletadas, 1, CategoriaLogro.TABLERO)
+    )
 
     fun descartarNotificacionLogro() {
         val siguiente = colaNotificacionesLogros.removeFirstOrNull()
@@ -430,16 +332,11 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         _uiState.update { it.copy(resultadoCofreAnimado = null) }
     }
 
-    private fun crearFormatoFechaChile(): SimpleDateFormat {
-        return SimpleDateFormat("dd-M-yyyy", localeChile).apply {
-            timeZone = zonaChile
-        }
-    }
+    private fun crearFormatoFechaChile(): SimpleDateFormat =
+        SimpleDateFormat("dd-M-yyyy", localeChile).apply { timeZone = zonaChile }
 
-    private fun obtenerFechaHoy(): String {
-        val calendario = Calendar.getInstance(zonaChile, localeChile)
-        return crearFormatoFechaChile().format(calendario.time)
-    }
+    private fun obtenerFechaHoy(): String =
+        crearFormatoFechaChile().format(Calendar.getInstance(zonaChile, localeChile).time)
 
     private fun calcularRachaAutomatica(listaMisiones: List<Item>): Pair<Int, Boolean> {
         val fechasUnicas = listaMisiones
@@ -452,16 +349,13 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         val hoyTexto = formato.format(calendario.time)
         val aseguradaHoy = fechasUnicas.contains(hoyTexto)
 
-        if (!aseguradaHoy) {
-            calendario.add(Calendar.DAY_OF_YEAR, -1)
-        }
+        if (!aseguradaHoy) calendario.add(Calendar.DAY_OF_YEAR, -1)
 
         var diasConsecutivos = 0
         while (fechasUnicas.contains(formato.format(calendario.time))) {
             diasConsecutivos++
             calendario.add(Calendar.DAY_OF_YEAR, -1)
         }
-
         return Pair(diasConsecutivos, aseguradaHoy)
     }
 
@@ -469,11 +363,7 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         _uiState.update { estado ->
             estado.copy(
                 textoBusqueda = nuevoTexto,
-                misionesFiltradas = aplicarFiltros(
-                    lista = estado.misiones,
-                    busqueda = nuevoTexto,
-                    filtro = estado.filtroSeleccionado
-                )
+                misionesFiltradas = aplicarFiltros(estado.misiones, nuevoTexto, estado.filtroSeleccionado)
             )
         }
     }
@@ -482,25 +372,16 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         _uiState.update { estado ->
             estado.copy(
                 filtroSeleccionado = filtro,
-                misionesFiltradas = aplicarFiltros(
-                    lista = estado.misiones,
-                    busqueda = estado.textoBusqueda,
-                    filtro = filtro
-                )
+                misionesFiltradas = aplicarFiltros(estado.misiones, estado.textoBusqueda, filtro)
             )
         }
     }
 
-    private fun aplicarFiltros(
-        lista: List<Item>,
-        busqueda: String,
-        filtro: String
-    ): List<Item> {
+    private fun aplicarFiltros(lista: List<Item>, busqueda: String, filtro: String): List<Item> {
         return lista.filter { mision ->
             val coincideTexto = busqueda.isBlank() ||
                     mision.titulo.contains(busqueda, ignoreCase = true) ||
                     mision.asignatura.contains(busqueda, ignoreCase = true)
-
             val coincideFiltro = when (filtro) {
                 "Pendientes" -> !mision.completada
                 "Completadas" -> mision.completada
@@ -523,7 +404,6 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         completadaActual: Boolean = false
     ) {
         if (userIdActual.isBlank()) return
-
         val xpCalculada = when {
             dificultad.contains("Oro", ignoreCase = true) -> 500
             dificultad.contains("Plata", ignoreCase = true) -> 300
@@ -532,31 +412,8 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
         viewModelScope.launch {
             if (idExistente == null || idExistente == 0) {
-                val nuevaMision = Item(
-                    userId = userIdActual,
-                    titulo = titulo.trim(),
-                    asignatura = asignatura.trim(),
-                    dificultad = dificultad,
-                    recompensaXp = xpCalculada,
-                    descripcion = descripcion.trim(),
-                    fechaEntrega = fechaEntrega.trim(),
-                    completada = false
-                )
-                repository.insertarMision(nuevaMision)
-            } else {
-                val existente = obtenerMisionLocal(idExistente)
-                val misionEditada = if (existente != null) {
-                    existente.copy(
-                        titulo = titulo.trim(),
-                        asignatura = asignatura.trim(),
-                        dificultad = dificultad,
-                        recompensaXp = xpCalculada,
-                        descripcion = descripcion.trim(),
-                        fechaEntrega = fechaEntrega.trim()
-                    )
-                } else {
+                repository.insertarMision(
                     Item(
-                        id = idExistente,
                         userId = userIdActual,
                         titulo = titulo.trim(),
                         asignatura = asignatura.trim(),
@@ -564,9 +421,29 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                         recompensaXp = xpCalculada,
                         descripcion = descripcion.trim(),
                         fechaEntrega = fechaEntrega.trim(),
-                        completada = completadaActual
+                        completada = false
                     )
-                }
+                )
+            } else {
+                val existente = obtenerMisionLocal(idExistente)
+                val misionEditada = existente?.copy(
+                    titulo = titulo.trim(),
+                    asignatura = asignatura.trim(),
+                    dificultad = dificultad,
+                    recompensaXp = xpCalculada,
+                    descripcion = descripcion.trim(),
+                    fechaEntrega = fechaEntrega.trim()
+                ) ?: Item(
+                    id = idExistente,
+                    userId = userIdActual,
+                    titulo = titulo.trim(),
+                    asignatura = asignatura.trim(),
+                    dificultad = dificultad,
+                    recompensaXp = xpCalculada,
+                    descripcion = descripcion.trim(),
+                    fechaEntrega = fechaEntrega.trim(),
+                    completada = completadaActual
+                )
                 repository.actualizarMision(misionEditada)
             }
         }
@@ -574,13 +451,11 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
     fun registrarVictoriaJefe(mision: Item, apuestaXp: Int) {
         if (userIdActual.isBlank() || mision.completada) return
-
         val monedasGanadas = when {
             mision.dificultad.contains("Oro", ignoreCase = true) -> 100
             mision.dificultad.contains("Plata", ignoreCase = true) -> 60
             else -> 30
         }
-
         val xpFinal = mision.recompensaXp + apuestaXp
 
         viewModelScope.launch {
@@ -592,13 +467,15 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                     fechaCompletada = obtenerFechaHoy()
                 )
             )
-            val progresoActual = repository.obtenerProgresoActual(userIdActual)
-            repository.guardarProgreso(
-                progresoActual.copy(
-                    monedas = progresoActual.monedas + monedasGanadas,
-                    llaves = progresoActual.llaves + 1
+            progresoMutex.withLock {
+                val progresoActual = repository.obtenerProgresoActual(userIdActual)
+                repository.guardarProgreso(
+                    progresoActual.copy(
+                        monedas = progresoActual.monedas + monedasGanadas,
+                        llaves = progresoActual.llaves + 1
+                    )
                 )
-            )
+            }
             _uiState.update { it.copy(animacionLlaveActiva = true) }
         }
     }
@@ -606,18 +483,24 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
     fun penalizarApuestaPerdida(apuestaXp: Int) {
         if (userIdActual.isBlank() || apuestaXp <= 0) return
         viewModelScope.launch {
-            val progresoActual = repository.obtenerProgresoActual(userIdActual)
-            repository.guardarProgreso(
-                progresoActual.copy(
-                    xpExtra = progresoActual.xpExtra - apuestaXp
+            progresoMutex.withLock {
+                val progresoActual = repository.obtenerProgresoActual(userIdActual)
+                repository.guardarProgreso(
+                    progresoActual.copy(xpExtra = progresoActual.xpExtra - apuestaXp)
                 )
-            )
+            }
         }
     }
 
     fun completarSinBatalla(mision: Item) {
-        if (mision.completada) return
+        if (userIdActual.isBlank() || mision.completada) return
         val xpReducida = (mision.recompensaXp * 0.4f).toInt()
+        val monedasBase = when {
+            mision.dificultad.contains("Oro", ignoreCase = true) -> 35
+            mision.dificultad.contains("Plata", ignoreCase = true) -> 20
+            else -> 10
+        }
+
         viewModelScope.launch {
             repository.actualizarMision(
                 mision.copy(
@@ -627,129 +510,125 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                     fechaCompletada = obtenerFechaHoy()
                 )
             )
+            progresoMutex.withLock {
+                val progresoActual = repository.obtenerProgresoActual(userIdActual)
+                repository.guardarProgreso(
+                    progresoActual.copy(monedas = progresoActual.monedas + monedasBase)
+                )
+            }
         }
     }
 
     fun reabrirMision(mision: Item) {
         viewModelScope.launch {
             repository.actualizarMision(
-                mision.copy(
-                    completada = false,
-                    jefeDerrotado = false,
-                    xpOtorgada = 0,
-                    fechaCompletada = ""
-                )
+                mision.copy(completada = false, jefeDerrotado = false, xpOtorgada = 0, fechaCompletada = "")
             )
         }
     }
 
     fun eliminarMision(mision: Item) {
-        viewModelScope.launch {
-            repository.eliminarMision(mision)
-        }
+        viewModelScope.launch { repository.eliminarMision(mision) }
     }
 
     fun abrirCofre() {
         if (userIdActual.isBlank()) return
         viewModelScope.launch {
-            val progreso = repository.obtenerProgresoActual(userIdActual)
-            if (progreso.llaves <= 0) {
-                _uiState.update { it.copy(mensajeRecompensa = "Necesitas al menos 1 llave para abrir un cofre.") }
-                return@launch
-            }
+            var mensajeResultado: String? = null
+            var cofreAbierto = false
 
-            val numeroCofre = progreso.cofresAbiertos + 1
-            val (nuevoProgreso, mensaje) = when (numeroCofre % 3) {
-                1 -> {
-                    val tituloNuevo = "Estratega Semestral"
-                    Pair(
+            progresoMutex.withLock {
+                val progreso = repository.obtenerProgresoActual(userIdActual)
+                if (progreso.llaves <= 0) {
+                    mensajeResultado = "Necesitas al menos 1 llave para abrir un cofre."
+                    return@withLock
+                }
+
+                val numeroCofre = progreso.cofresAbiertos + 1
+                val (nuevoProgreso, mensaje) = when (numeroCofre % 3) {
+                    1 -> {
+                        val tituloNuevo = "Estratega Semestral"
                         progreso.copy(
                             llaves = progreso.llaves - 1,
                             cofresAbiertos = numeroCofre,
                             xpExtra = progreso.xpExtra + 120,
                             tituloHeroe = tituloNuevo
-                        ),
-                        "Obtuviste +120 XP y el título \"$tituloNuevo\"."
-                    )
-                }
-                2 -> {
-                    Pair(
+                        ) to "Obtuviste +120 XP y el título \"$tituloNuevo\"."
+                    }
+                    2 -> {
                         progreso.copy(
                             llaves = progreso.llaves - 1,
                             cofresAbiertos = numeroCofre,
                             monedas = progreso.monedas + 75
-                        ),
-                        "Obtuviste +75 monedas para la Tienda del Gremio."
-                    )
-                }
-                else -> {
-                    val tituloNuevo = "Arquitecto del Código"
-                    Pair(
+                        ) to "Obtuviste +75 monedas para la Tienda del Gremio."
+                    }
+                    else -> {
+                        val tituloNuevo = "Arquitecto del Código"
                         progreso.copy(
                             llaves = progreso.llaves - 1,
                             cofresAbiertos = numeroCofre,
                             xpExtra = progreso.xpExtra + 150,
                             escudosRacha = progreso.escudosRacha + 1,
                             tituloHeroe = tituloNuevo
-                        ),
-                        "Cofre épico: +150 XP, +1 Escudo de Racha y título \"$tituloNuevo\"."
+                        ) to "Cofre épico: +150 XP, +1 Escudo de Racha y título \"$tituloNuevo\"."
+                    }
+                }
+
+                repository.guardarProgreso(nuevoProgreso)
+                mensajeResultado = mensaje
+                cofreAbierto = true
+            }
+
+            mensajeResultado?.let { msg ->
+                _uiState.update {
+                    it.copy(
+                        mensajeRecompensa = msg,
+                        resultadoCofreAnimado = if (cofreAbierto) msg else it.resultadoCofreAnimado
                     )
                 }
             }
+        }
+    }
 
-            repository.guardarProgreso(nuevoProgreso)
-            _uiState.update {
-                it.copy(
-                    mensajeRecompensa = mensaje,
-                    resultadoCofreAnimado = mensaje
+    fun comprarOfertaTienda(oferta: OfertaTiendaGremio) {
+        if (userIdActual.isBlank()) return
+        viewModelScope.launch {
+            var mensaje: String? = null
+            progresoMutex.withLock {
+                val progreso = repository.obtenerProgresoActual(userIdActual)
+                if (progreso.monedas < oferta.costo) {
+                    mensaje = "Monedas insuficientes. Necesitas ${oferta.costo} monedas."
+                    return@withLock
+                }
+                val actualizado = progreso.copy(
+                    monedas = progreso.monedas - oferta.costo,
+                    escudosRacha = progreso.escudosRacha + oferta.escudosBonus,
+                    llaves = progreso.llaves + oferta.llavesBonus,
+                    xpExtra = progreso.xpExtra + oferta.xpBonus,
+                    tituloHeroe = oferta.tituloDesbloqueado ?: progreso.tituloHeroe
                 )
+                repository.guardarProgreso(actualizado)
+                mensaje = "Compraste \"${oferta.nombreEs}\" por ${oferta.costo} monedas."
             }
+            mensaje?.let { msg -> _uiState.update { it.copy(mensajeRecompensa = msg) } }
         }
     }
 
     fun comprarEscudoRacha() {
-        if (userIdActual.isBlank()) return
-        val costo = 350
-        viewModelScope.launch {
-            val progreso = repository.obtenerProgresoActual(userIdActual)
-            if (progreso.monedas < costo) {
-                _uiState.update { it.copy(mensajeRecompensa = "Monedas insuficientes. Necesitas $costo monedas.") }
-                return@launch
-            }
-            repository.guardarProgreso(
-                progreso.copy(
-                    monedas = progreso.monedas - costo,
-                    escudosRacha = progreso.escudosRacha + 1
-                )
-            )
-            _uiState.update { it.copy(mensajeRecompensa = "Compraste 1 Escudo de Racha por $costo monedas.") }
-        }
+        comprarOfertaTienda(
+            OfertaTiendaGremio("escudo_racha", "Escudo de Racha", "Streak Shield", "", "", 350, escudosBonus = 1)
+        )
     }
 
     fun comprarTituloMaestro() {
-        if (userIdActual.isBlank()) return
-        val costo = 600
-        viewModelScope.launch {
-            val progreso = repository.obtenerProgresoActual(userIdActual)
-            if (progreso.monedas < costo) {
-                _uiState.update { it.copy(mensajeRecompensa = "Monedas insuficientes. Necesitas $costo monedas.") }
-                return@launch
-            }
-            repository.guardarProgreso(
-                progreso.copy(
-                    monedas = progreso.monedas - costo,
-                    tituloHeroe = "Maestro del Gremio"
-                )
-            )
-            _uiState.update { it.copy(mensajeRecompensa = "Desbloqueaste y equipaste el título \"Maestro del Gremio\".") }
-        }
+        comprarOfertaTienda(
+            OfertaTiendaGremio("titulo_maestro_gremio", "Título: Maestro del Gremio", "Title: Guild Master", "", "", 600, tituloDesbloqueado = "Maestro del Gremio")
+        )
     }
 
     fun limpiarMensajeRecompensa() {
         _uiState.update { it.copy(mensajeRecompensa = null) }
     }
 
-    fun obtenerMisionLocal(id: Int): Item? {
-        return _uiState.value.misiones.find { it.id == id }
-    }
+    fun obtenerMisionLocal(id: Int): Item? = _uiState.value.misiones.find { it.id == id }
 }

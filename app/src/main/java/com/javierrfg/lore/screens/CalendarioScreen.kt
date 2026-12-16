@@ -9,15 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -125,226 +116,222 @@ fun CalendarioScreen(
 
     val semanas = remember(celdasMes) { celdasMes.chunked(7) }
 
-    Scaffold(
-        containerColor = colores.fondo,
-        topBar = {
-            Column {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colores.superficie,
-                        titleContentColor = colores.textoPrincipal
-                    ),
-                    navigationIcon = {
-                        IconButton(onClick = onVolver) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = loreTexto("Volver", "Back"),
-                                tint = colores.primario
-                            )
-                        }
-                    },
-                    title = {
-                        Text(
-                            text = loreTexto("Calendario de Misiones", "Quests Calendar"),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colores.textoPrincipal
-                        )
-                    },
-                    actions = {
-                        TextButton(
-                            onClick = {
-                                anioMostrado = anioHoy
-                                mesMostrado = mesHoy
-                                fechaSeleccionada = fechaHoy
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Today,
-                                contentDescription = loreTexto("Ir a hoy", "Go to today"),
-                                tint = colores.primario,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = loreTexto("Hoy", "Today"),
-                                color = colores.primario,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                )
-                HorizontalDivider(thickness = grosorBorde, color = colores.borde)
-            }
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { onCrearMisionEnFecha(fechaSeleccionada) },
-                containerColor = colores.acentoOro,
-                contentColor = colores.sobreAcentoOro,
-                shape = RoundedCornerShape(16.dp),
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = loreTexto("Agregar misión", "Add quest")
-                    )
-                },
-                text = {
-                    Text(
-                        text = loreTexto("Agendar aquí", "Schedule here"),
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            )
-        }
-    ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(top = 14.dp, bottom = 92.dp)
-        ) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                    border = BorderStroke(grosorBorde, colores.borde),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    if (mesMostrado == 0) {
-                                        mesMostrado = 11
-                                        anioMostrado--
-                                    } else {
-                                        mesMostrado--
-                                    }
-                                }
-                            ) {
+    FondoPergaminoLore {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                Column {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = colores.superficie,
+                            titleContentColor = colores.textoPrincipal
+                        ),
+                        navigationIcon = {
+                            IconButton(onClick = onVolver) {
                                 Icon(
-                                    imageVector = Icons.Default.ChevronLeft,
-                                    contentDescription = loreTexto("Mes anterior", "Previous month"),
+                                    imageVector = LoreIcons.Volver,
+                                    contentDescription = loreTexto("Volver", "Back"),
                                     tint = colores.primario
                                 )
                             }
-
+                        },
+                        title = {
                             Text(
-                                text = "${nombresMeses[mesMostrado]} $anioMostrado",
+                                text = loreTexto("Calendario de Misiones", "Quests Calendar"),
                                 style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.ExtraBold,
                                 color = colores.textoPrincipal
                             )
-
-                            IconButton(
+                        },
+                        actions = {
+                            TextButton(
                                 onClick = {
-                                    if (mesMostrado == 11) {
-                                        mesMostrado = 0
-                                        anioMostrado++
-                                    } else {
-                                        mesMostrado++
-                                    }
+                                    anioMostrado = anioHoy
+                                    mesMostrado = mesHoy
+                                    fechaSeleccionada = fechaHoy
                                 }
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.ChevronRight,
-                                    contentDescription = loreTexto("Mes siguiente", "Next month"),
-                                    tint = colores.primario
+                                    imageVector = LoreIcons.Hoy,
+                                    contentDescription = loreTexto("Ir a hoy", "Go to today"),
+                                    tint = colores.primario,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                            }
-                        }
-
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            diasSemana.forEach { inicial ->
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = inicial,
-                                    modifier = Modifier.weight(1f),
-                                    textAlign = TextAlign.Center,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colores.textoSecundario
+                                    text = loreTexto("Hoy", "Today"),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colores.primario
                                 )
                             }
                         }
-
-                        HorizontalDivider(color = colores.borde)
-
-                        semanas.forEach { semana ->
+                    )
+                    HorizontalDivider(thickness = grosorBorde, color = colores.borde)
+                }
+            },
+            floatingActionButton = {
+                ExtendedFloatingActionButton(
+                    onClick = { onCrearMisionEnFecha(fechaSeleccionada) },
+                    containerColor = colores.acentoOro,
+                    contentColor = colores.sobreAcentoOro,
+                    shape = RoundedCornerShape(16.dp),
+                    icon = {
+                        Icon(
+                            imageVector = LoreIcons.Agregar,
+                            contentDescription = loreTexto("Agregar misión", "Add quest")
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = loreTexto("Agendar aquí", "Schedule here"),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                )
+            }
+        ) { paddingValues ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(top = 14.dp, bottom = 92.dp)
+            ) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                        border = BorderStroke(grosorBorde, colores.borde),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                semana.forEach { dia ->
-                                    if (dia == null) {
-                                        Spacer(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(46.dp)
-                                        )
-                                    } else {
-                                        val fechaCelda = formatearFechaChile(anioMostrado, mesMostrado, dia)
-                                        val misionesCelda = misionesPorFecha[fechaCelda].orEmpty()
-                                        val tienePendientes = misionesCelda.any { !it.completada }
-                                        val tieneCompletadas = misionesCelda.any { it.completada }
-                                        val esSeleccionado = fechaCelda == fechaSeleccionada
-                                        val esHoy = fechaCelda == fechaHoy
+                                IconButton(
+                                    onClick = {
+                                        if (mesMostrado == 0) {
+                                            mesMostrado = 11
+                                            anioMostrado--
+                                        } else {
+                                            mesMostrado--
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = LoreIcons.FlechaIzquierda,
+                                        contentDescription = loreTexto("Mes anterior", "Previous month"),
+                                        tint = colores.primario
+                                    )
+                                }
 
-                                        CeldaDiaCalendario(
-                                            dia = dia,
-                                            esSeleccionado = esSeleccionado,
-                                            esHoy = esHoy,
-                                            tienePendientes = tienePendientes,
-                                            tieneCompletadas = tieneCompletadas,
-                                            onClick = { fechaSeleccionada = fechaCelda },
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                Text(
+                                    text = "${nombresMeses[mesMostrado]} $anioMostrado",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = colores.textoPrincipal
+                                )
+
+                                IconButton(
+                                    onClick = {
+                                        if (mesMostrado == 11) {
+                                            mesMostrado = 0
+                                            anioMostrado++
+                                        } else {
+                                            mesMostrado++
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = LoreIcons.FlechaDerecha,
+                                        contentDescription = loreTexto("Mes siguiente", "Next month"),
+                                        tint = colores.primario
+                                    )
+                                }
+                            }
+
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                diasSemana.forEach { inicial ->
+                                    Text(
+                                        text = inicial,
+                                        modifier = Modifier.weight(1f),
+                                        textAlign = TextAlign.Center,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colores.textoSecundario
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = colores.borde)
+
+                            semanas.forEach { semana ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    semana.forEach { dia ->
+                                        if (dia == null) {
+                                            Spacer(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(46.dp)
+                                            )
+                                        } else {
+                                            val fechaCelda = formatearFechaChile(anioMostrado, mesMostrado, dia)
+                                            val misionesCelda = misionesPorFecha[fechaCelda].orEmpty()
+                                            val tienePendientes = misionesCelda.any { !it.completada }
+                                            val tieneCompletadas = misionesCelda.any { it.completada }
+                                            val esSeleccionado = fechaCelda == fechaSeleccionada
+                                            val esHoy = fechaCelda == fechaHoy
+
+                                            CeldaDiaCalendario(
+                                                dia = dia,
+                                                esSeleccionado = esSeleccionado,
+                                                esHoy = esHoy,
+                                                tienePendientes = tienePendientes,
+                                                tieneCompletadas = tieneCompletadas,
+                                                onClick = { fechaSeleccionada = fechaCelda },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            LeyendaPunto(
-                                color = colores.acentoOro,
-                                texto = loreTexto("Pendiente", "Pending")
-                            )
-                            Spacer(modifier = Modifier.width(16.dp))
-                            LeyendaPunto(
-                                color = colores.exito,
-                                texto = loreTexto("Completada", "Completed")
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                LeyendaPunto(
+                                    color = colores.acentoOro,
+                                    texto = loreTexto("Pendiente", "Pending")
+                                )
+                                Spacer(modifier = Modifier.width(16.dp))
+                                LeyendaPunto(
+                                    color = colores.exito,
+                                    texto = loreTexto("Completada", "Completed")
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
-                            text = "${formatearFechaLegibleChile(fechaSeleccionada, nombresMeses, esIngles)} ($fechaSeleccionada)",
+                            text = formatearFechaLegibleChile(fechaSeleccionada, nombresMeses, esIngles),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
                             color = colores.textoPrincipal
                         )
                         Text(
@@ -363,112 +350,69 @@ fun CalendarioScreen(
                             color = colores.textoSecundario
                         )
                     }
-
-                    OutlinedButton(
-                        onClick = { onCrearMisionEnFecha(fechaSeleccionada) },
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = colores.superficie
-                        ),
-                        border = BorderStroke(grosorBorde, colores.primario),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            tint = colores.primario,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = loreTexto("Nueva", "New"),
-                            color = colores.primario,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
                 }
-            }
 
-            if (misionesDelDia.isEmpty()) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                        border = BorderStroke(grosorBorde, colores.borde)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                if (misionesDelDia.isEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                            border = BorderStroke(grosorBorde, colores.borde)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Event,
-                                contentDescription = null,
-                                tint = colores.textoSecundario,
-                                modifier = Modifier.size(30.dp)
-                            )
-                            Text(
-                                text = loreTexto("Día libre de misiones", "Quest-free day"),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colores.textoPrincipal
-                            )
-                            Text(
-                                text = loreTexto(
-                                    "Toca \"Agendar aquí\" para registrar una entrega o examen en esta fecha.",
-                                    "Tap \"Schedule here\" to add an assignment or exam on this date."
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colores.textoSecundario,
-                                textAlign = TextAlign.Center
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = LoreIcons.Evento,
+                                    contentDescription = null,
+                                    tint = colores.textoSecundario,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                                Text(
+                                    text = loreTexto("Día libre de misiones", "Quest-free day"),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colores.textoPrincipal
+                                )
+                            }
                         }
                     }
-                }
-            } else {
-                items(misionesDelDia, key = { it.id }) { mision ->
-                    TarjetaMisionCalendario(
-                        mision = mision,
-                        fechaVisible = normalizarFechaChile(mision.fechaEntrega) ?: mision.fechaEntrega,
-                        esNocturno = esNocturno,
-                        onClick = { onSeleccionarMision(mision.id) }
-                    )
-                }
-            }
-
-            if (misionesSinFechaCalendario.isNotEmpty()) {
-                item {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = loreTexto(
-                            "Otras misiones sin fecha de calendario",
-                            "Other quests without a calendar date"
-                        ),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colores.textoSecundario
-                    )
-                    Text(
-                        text = loreTexto(
-                            "Ábrelas y presiona Editar para asignarles una fecha del calendario.",
-                            "Open them and tap Edit to assign a calendar date."
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colores.textoSecundario
-                    )
+                } else {
+                    items(misionesDelDia, key = { it.id }) { mision ->
+                        TarjetaMisionCalendario(
+                            mision = mision,
+                            fechaVisible = normalizarFechaChile(mision.fechaEntrega) ?: mision.fechaEntrega,
+                            esNocturno = esNocturno,
+                            onClick = { onSeleccionarMision(mision.id) }
+                        )
+                    }
                 }
 
-                items(misionesSinFechaCalendario, key = { "sin_fecha_${it.id}" }) { mision ->
-                    TarjetaMisionCalendario(
-                        mision = mision,
-                        fechaVisible = mision.fechaEntrega,
-                        esNocturno = esNocturno,
-                        onClick = { onSeleccionarMision(mision.id) }
-                    )
+                if (misionesSinFechaCalendario.isNotEmpty()) {
+                    item {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = loreTexto(
+                                "Otras misiones sin fecha de calendario",
+                                "Other quests without a calendar date"
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colores.textoSecundario
+                        )
+                    }
+
+                    items(misionesSinFechaCalendario, key = { "sin_fecha_${it.id}" }) { mision ->
+                        TarjetaMisionCalendario(
+                            mision = mision,
+                            fechaVisible = mision.fechaEntrega,
+                            esNocturno = esNocturno,
+                            onClick = { onSeleccionarMision(mision.id) }
+                        )
+                    }
                 }
             }
         }
@@ -604,7 +548,7 @@ private fun TarjetaMisionCalendario(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Icon(
-                imageVector = if (mision.completada) Icons.Default.CheckCircle else Icons.Default.Schedule,
+                imageVector = if (mision.completada) LoreIcons.Completado else LoreIcons.Reloj,
                 contentDescription = null,
                 tint = if (mision.completada) colores.exito else colores.primario,
                 modifier = Modifier.size(24.dp)
@@ -614,7 +558,6 @@ private fun TarjetaMisionCalendario(
                 Text(
                     text = mision.titulo,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
                     color = colores.textoPrincipal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -636,8 +579,7 @@ private fun TarjetaMisionCalendario(
                     text = "+${mision.recompensaXp} XP",
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelSmall,
-                    color = colorDificultad,
-                    fontWeight = FontWeight.ExtraBold
+                    color = colorDificultad
                 )
             }
         }
