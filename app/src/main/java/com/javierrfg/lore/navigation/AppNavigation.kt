@@ -1,5 +1,10 @@
 package com.javierrfg.lore.navigation
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -30,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -43,6 +49,7 @@ import com.javierrfg.lore.audio.PatronHapticoLore
 import com.javierrfg.lore.components.TutorialInteractivoDialog
 import com.javierrfg.lore.model.TipoHazana
 import com.javierrfg.lore.model.TrofeoPublico
+import com.javierrfg.lore.notifications.FcmTokenManager
 import com.javierrfg.lore.notifications.NotificacionesLoreScheduler
 import com.javierrfg.lore.screens.*
 import com.javierrfg.lore.ui.theme.*
@@ -55,6 +62,7 @@ import com.javierrfg.lore.viewmodel.PreferenciasViewModel
 import com.javierrfg.lore.viewmodel.RangoTrofeo
 import com.javierrfg.lore.viewmodel.TableroViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val RUTA_VERIFICAR_CORREO = "verificar_correo"
 private const val RUTA_GREMIO = "gremio"
@@ -76,6 +84,7 @@ fun AppNavigation(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val rutaActual = backStackEntry?.destination?.route
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val uiState by appViewModel.uiState.collectAsState()
     val authState by authViewModel.authState.collectAsState()
     val grimorioState by grimorioViewModel.uiState.collectAsState()
@@ -84,6 +93,21 @@ fun AppNavigation(
     val preferencias by preferenciasViewModel.preferencias.collectAsState()
     val reducirAnimaciones = preferencias.reducirAnimaciones
     val feedback = LocalLoreFeedback.current
+
+    val lanzadorPermisoNotificaciones = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* el sistema gestiona el permiso */ }
+
+    val cerrarSesionSeguro: () -> Unit = {
+        val uidActual = authState.uid
+        coroutineScope.launch {
+            FcmTokenManager.chatAbiertoConUid = ""
+            if (uidActual.isNotBlank()) {
+                FcmTokenManager.desvincularTokenDispositivo(uidActual)
+            }
+            authViewModel.cerrarSesion()
+        }
+    }
 
     val destinoInicial = when {
         !authState.estaAutenticado -> Rutas.LOGIN
@@ -97,6 +121,22 @@ fun AppNavigation(
         grimorioViewModel.establecerUsuario(authState.uid)
         tableroViewModel.establecerUsuario(authState.uid)
         authViewModel.cargarFotoLocalGuardada(context, authState.uid)
+    }
+
+    LaunchedEffect(authState.estaAutenticado, authState.requiereVerificarCorreo, authState.uid) {
+        FcmTokenManager.asegurarCanalesNotificacion(context)
+        if (authState.estaAutenticado && !authState.requiereVerificarCorreo && authState.uid.isNotBlank()) {
+            FcmTokenManager.registrarTokenDispositivo(authState.uid)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val tienePermiso = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!tienePermiso) {
+                    lanzadorPermisoNotificaciones.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
     }
 
     LaunchedEffect(authState.estaAutenticado, authState.requiereVerificarCorreo, authState.uid, uiState.misiones) {
@@ -269,7 +309,7 @@ fun AppNavigation(
                         authViewModel.limpiarError()
                         navController.popBackStack()
                     },
-                    onCerrarSesionGoogle = { authViewModel.cerrarSesion() },
+                    onCerrarSesionGoogle = cerrarSesionSeguro,
                     onLimpiarError = { authViewModel.limpiarError() }
                 )
             }
@@ -279,7 +319,7 @@ fun AppNavigation(
                     authState = authState,
                     onComprobarVerificacion = { authViewModel.comprobarVerificacionCorreo() },
                     onReenviarCorreo = { authViewModel.reenviarCorreoVerificacion() },
-                    onCerrarSesion = { authViewModel.cerrarSesion() }
+                    onCerrarSesion = cerrarSesionSeguro
                 )
             }
 
@@ -300,7 +340,7 @@ fun AppNavigation(
                     onIrACalendario = { navController.navigate(Rutas.CALENDARIO) },
                     onIrAPerfil = { navController.navigate(Rutas.PERFIL) },
                     onIrARecompensas = { navController.navigate(Rutas.RECOMPENSAS) },
-                    onCerrarSesion = { authViewModel.cerrarSesion() }
+                    onCerrarSesion = cerrarSesionSeguro
                 )
             }
 
@@ -355,6 +395,9 @@ fun AppNavigation(
                 val amigoUid = backStackEntry.arguments?.getString("amigoUid").orEmpty()
                 LaunchedEffect(amigoUid) {
                     if (amigoUid.isNotBlank()) gremioViewModel.abrirChatConAmigo(amigoUid)
+                }
+                DisposableEffect(amigoUid) {
+                    onDispose { gremioViewModel.cerrarChatActivo() }
                 }
                 val amigo = authState.amigos.find { it.uid == amigoUid }
                     ?: authState.resultadosBusquedaAmigos.find { it.uid == amigoUid }
@@ -632,6 +675,7 @@ fun AppNavigation(
                     onIrAGremio = { navController.navigate(RUTA_GREMIO) },
                     onAbrirTutorial = { appViewModel.abrirTutorialManual() },
                     onEliminarCuenta = { contrasena, googleIdToken ->
+                        FcmTokenManager.chatAbiertoConUid = ""
                         authViewModel.eliminarCuenta(
                             context = context,
                             contrasena = contrasena,
@@ -648,7 +692,7 @@ fun AppNavigation(
                         appViewModel.limpiarMensajeRecompensa()
                         authViewModel.limpiarMensajePerfil()
                     },
-                    onCerrarSesion = { authViewModel.cerrarSesion() },
+                    onCerrarSesion = cerrarSesionSeguro,
                     onVolver = { navController.popBackStack() }
                 )
             }

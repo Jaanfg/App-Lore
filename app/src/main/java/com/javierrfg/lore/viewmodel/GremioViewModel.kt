@@ -7,6 +7,8 @@ import com.javierrfg.lore.model.MensajeChatGremio
 import com.javierrfg.lore.model.ResumenChatGremio
 import com.javierrfg.lore.model.SolicitudAmistad
 import com.javierrfg.lore.model.TipoHazana
+import com.javierrfg.lore.notifications.FcmTokenManager
+import com.javierrfg.lore.notifications.PushNotificationSender
 import com.javierrfg.lore.repository.GremioRepository
 import com.javierrfg.lore.repository.ResultadoEnvioSolicitud
 import kotlinx.coroutines.Job
@@ -90,6 +92,11 @@ class GremioViewModel(
 
     private val clavesAutoPublicadas = mutableSetOf<String>()
 
+    override fun onCleared() {
+        FcmTokenManager.chatAbiertoConUid = ""
+        super.onCleared()
+    }
+
     fun establecerContextoUsuario(
         uid: String,
         nombreVisible: String,
@@ -107,6 +114,7 @@ class GremioViewModel(
 
         if (uid.isBlank()) {
             uidActual = ""
+            FcmTokenManager.chatAbiertoConUid = ""
             tablonJob?.cancel()
             chatsJob?.cancel()
             mensajesJob?.cancel()
@@ -341,6 +349,12 @@ class GremioViewModel(
                     val mensaje = if (resultado == ResultadoEnvioSolicitud.YA_EXISTE_SOLICITUD_RECIBIDA) {
                         "Esta persona ya te envió una solicitud de amistad."
                     } else {
+                        viewModelScope.launch {
+                            PushNotificationSender.enviarNotificacionSolicitudAmistad(
+                                paraUid = paraUid,
+                                nombreEmisor = nombreAutorActual
+                            )
+                        }
                         "Solicitud de amistad enviada."
                     }
                     _uiState.update {
@@ -372,6 +386,12 @@ class GremioViewModel(
             repository.aceptarSolicitudAmistad(solicitud).fold(
                 onSuccess = {
                     onAmistadMutuaConfirmada()
+                    viewModelScope.launch {
+                        PushNotificationSender.enviarNotificacionSolicitudAceptada(
+                            paraUid = solicitud.deUid,
+                            nombreAceptador = nombreAutorActual
+                        )
+                    }
                     _uiState.update {
                         it.copy(
                             procesandoSolicitudId = null,
@@ -424,6 +444,7 @@ class GremioViewModel(
 
     fun abrirChatConAmigo(amigoUid: String) {
         if (uidActual.isBlank() || amigoUid.isBlank()) return
+        FcmTokenManager.chatAbiertoConUid = amigoUid
         marcarChatComoLeido(amigoUid)
 
         if (_uiState.value.amigoChatActivoUid == amigoUid && mensajesJob?.isActive == true) return
@@ -473,6 +494,7 @@ class GremioViewModel(
     }
 
     fun cerrarChatActivo() {
+        FcmTokenManager.chatAbiertoConUid = ""
         mensajesJob?.cancel()
         _uiState.update {
             it.copy(
@@ -485,17 +507,25 @@ class GremioViewModel(
 
     fun enviarMensajeChat(amigoUid: String, texto: String) {
         if (uidActual.isBlank() || amigoUid.isBlank() || texto.isBlank()) return
+        val textoLimpio = texto.trim()
         viewModelScope.launch {
             _uiState.update { it.copy(enviandoMensaje = true, mensajeError = null) }
             val res = repository.enviarMensajeChat(
                 uidEmisor = uidActual,
                 nombreEmisor = nombreAutorActual,
                 uidReceptor = amigoUid,
-                texto = texto
+                texto = textoLimpio
             )
             res.fold(
                 onSuccess = {
                     _uiState.update { it.copy(enviandoMensaje = false) }
+                    viewModelScope.launch {
+                        PushNotificationSender.enviarNotificacionChat(
+                            paraUid = amigoUid,
+                            nombreEmisor = nombreAutorActual,
+                            textoMensaje = textoLimpio
+                        )
+                    }
                 },
                 onFailure = { err ->
                     _uiState.update {
