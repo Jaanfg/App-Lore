@@ -7,6 +7,7 @@ import com.javierrfg.lore.data.location.ResultadoUbicacion
 import com.javierrfg.lore.model.CronicaGrimorio
 import com.javierrfg.lore.model.LibroReferencia
 import com.javierrfg.lore.repository.GrimorioRepository
+import com.javierrfg.lore.util.GrimorioDocumentoHelper
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -102,7 +103,6 @@ class GrimorioViewModel(
     fun obtenerCronicaPorId(cronicaId: String): CronicaGrimorio? {
         return _uiState.value.cronicas.find { it.id == cronicaId }
     }
-
 
     // CONSUMO DE API EXTERNA
 
@@ -263,7 +263,12 @@ class GrimorioViewModel(
         libro: LibroReferencia?,
         latitud: Double?,
         longitud: Double?,
-        fechaCreacionOriginal: Long = 0L
+        fechaCreacionOriginal: Long = 0L,
+        documentoNombre: String = "",
+        documentoTipo: String = "",
+        documentoRutaLocal: String = "",
+        progresoLecturaActual: Int = 0,
+        progresoLecturaTotal: Int = 0
     ) {
         if (uidActual.isBlank()) {
             _uiState.update {
@@ -271,6 +276,8 @@ class GrimorioViewModel(
             }
             return
         }
+
+        val rutaAnterior = idExistente?.let { obtenerCronicaPorId(it)?.documentoRutaLocal }.orEmpty()
 
         viewModelScope.launch {
             _uiState.update {
@@ -294,6 +301,11 @@ class GrimorioViewModel(
                 libroAnio = libro?.anioPublicacion,
                 latitud = latitud,
                 longitud = longitud,
+                documentoNombre = documentoNombre.trim(),
+                documentoTipo = documentoTipo.trim(),
+                documentoRutaLocal = documentoRutaLocal.trim(),
+                progresoLecturaActual = progresoLecturaActual.coerceAtLeast(0),
+                progresoLecturaTotal = progresoLecturaTotal.coerceAtLeast(0),
                 fechaCreacion = fechaCreacionOriginal
             )
 
@@ -305,6 +317,9 @@ class GrimorioViewModel(
 
             resultado.fold(
                 onSuccess = {
+                    if (rutaAnterior.isNotBlank() && rutaAnterior != documentoRutaLocal) {
+                        GrimorioDocumentoHelper.eliminarArchivoLocal(rutaAnterior)
+                    }
                     val mensaje = if (idExistente.isNullOrBlank()) {
                         "Crónica guardada en Cloud Firestore."
                     } else {
@@ -333,13 +348,42 @@ class GrimorioViewModel(
         }
     }
 
+    fun actualizarProgresoLectura(cronicaId: String, actual: Int, total: Int) {
+        if (uidActual.isBlank() || cronicaId.isBlank()) return
+        val actualSeguro = actual.coerceAtLeast(0)
+        val totalSeguro = total.coerceAtLeast(0)
+
+        _uiState.update { state ->
+            state.copy(
+                cronicas = state.cronicas.map { cronica ->
+                    if (cronica.id == cronicaId) {
+                        cronica.copy(
+                            progresoLecturaActual = actualSeguro,
+                            progresoLecturaTotal = totalSeguro
+                        )
+                    } else {
+                        cronica
+                    }
+                }
+            )
+        }
+
+        viewModelScope.launch {
+            repository.actualizarProgresoLectura(uidActual, cronicaId, actualSeguro, totalSeguro)
+        }
+    }
+
     fun eliminarCronica(cronicaId: String) {
         if (uidActual.isBlank()) return
+        val rutaLocal = obtenerCronicaPorId(cronicaId)?.documentoRutaLocal.orEmpty()
 
         viewModelScope.launch {
             val resultado = repository.eliminarCronica(uidActual, cronicaId)
             resultado.fold(
                 onSuccess = {
+                    if (rutaLocal.isNotBlank()) {
+                        GrimorioDocumentoHelper.eliminarArchivoLocal(rutaLocal)
+                    }
                     _uiState.update {
                         it.copy(mensajeFeedback = "Crónica eliminada de la nube.")
                     }

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,13 +42,16 @@ import com.javierrfg.lore.model.CronicaGrimorio
 import com.javierrfg.lore.model.IdiomaLore
 import com.javierrfg.lore.model.LibroReferencia
 import com.javierrfg.lore.ui.theme.*
+import com.javierrfg.lore.util.GrimorioDocumentoHelper
 import com.javierrfg.lore.viewmodel.GrimorioUiState
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GrimorioFormularioScreen(
     uiState: GrimorioUiState,
+    uidUsuario: String,
     cronicaAEditar: CronicaGrimorio?,
     onBuscarLibros: (String) -> Unit,
     onReintentarBusqueda: () -> Unit,
@@ -62,7 +67,12 @@ fun GrimorioFormularioScreen(
         libro: LibroReferencia?,
         latitud: Double?,
         longitud: Double?,
-        fechaCreacionOriginal: Long
+        fechaCreacionOriginal: Long,
+        documentoNombre: String,
+        documentoTipo: String,
+        documentoRutaLocal: String,
+        progresoLecturaActual: Int,
+        progresoLecturaTotal: Int
     ) -> Unit,
     onLimpiarEstadoFormulario: () -> Unit,
     onVolver: () -> Unit
@@ -72,6 +82,7 @@ fun GrimorioFormularioScreen(
     val esIngles = LocalLorePreferencias.current.idioma == IdiomaLore.INGLES
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val esEdicion = cronicaAEditar != null
 
     // Campos del formulario
@@ -105,26 +116,103 @@ fun GrimorioFormularioScreen(
         )
     }
 
+    // Estado del documento local PDF / EPUB
+    val rutaOriginalGuardada = remember(cronicaAEditar?.id) {
+        cronicaAEditar?.documentoRutaLocal.orEmpty()
+    }
+    var documentoNombre by remember(cronicaAEditar?.id) {
+        mutableStateOf(cronicaAEditar?.documentoNombre.orEmpty())
+    }
+    var documentoTipo by remember(cronicaAEditar?.id) {
+        mutableStateOf(cronicaAEditar?.documentoTipo.orEmpty())
+    }
+    var documentoRutaLocal by remember(cronicaAEditar?.id) {
+        mutableStateOf(cronicaAEditar?.documentoRutaLocal.orEmpty())
+    }
+    var progresoLecturaActual by remember(cronicaAEditar?.id) {
+        mutableIntStateOf(cronicaAEditar?.progresoLecturaActual ?: 0)
+    }
+    var progresoLecturaTotal by remember(cronicaAEditar?.id) {
+        mutableIntStateOf(cronicaAEditar?.progresoLecturaTotal ?: 0)
+    }
+    var importandoDocumento by remember { mutableStateOf(false) }
+    var errorDocumento by remember { mutableStateOf<String?>(null) }
+
+    val rutasTemporalesImportadas = remember { mutableListOf<String>() }
+    val guardadoConfirmado = remember { mutableStateOf(false) }
+
     // Errores de validacion
     var errorTitulo by remember { mutableStateOf<String?>(null) }
     var errorAsignatura by remember { mutableStateOf<String?>(null) }
     var errorNotas by remember { mutableStateOf<String?>(null) }
 
-    // Precarga coordenadas cuando estamos editando
     LaunchedEffect(cronicaAEditar?.id) {
         onPrecargarGps(cronicaAEditar?.latitud, cronicaAEditar?.longitud)
     }
 
-    // Navega atras automaticamente cuando Firestore confirma el guardado
     LaunchedEffect(uiState.guardadoExitoso) {
         if (uiState.guardadoExitoso) {
+            guardadoConfirmado.value = true
             onLimpiarEstadoFormulario()
             onVolver()
         }
     }
 
     DisposableEffect(Unit) {
-        onDispose { onLimpiarEstadoFormulario() }
+        onDispose {
+            // Si el usuario salió sin guardar, elimina archivos temporales importados en esta sesión
+            val rutaConservada = if (guardadoConfirmado.value) documentoRutaLocal else ""
+            rutasTemporalesImportadas
+                .filter { it.isNotBlank() && it != rutaOriginalGuardada && it != rutaConservada }
+                .forEach { GrimorioDocumentoHelper.eliminarArchivoLocal(it) }
+            onLimpiarEstadoFormulario()
+        }
+    }
+
+    // Selector nativo de documentos (PDF y EPUB)
+    val lanzadorDocumento = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            importandoDocumento = true
+            errorDocumento = null
+            val resultado = GrimorioDocumentoHelper.importarDocumentoDesdeUri(
+                context = context,
+                uid = uidUsuario,
+                uri = uri
+            )
+            resultado.fold(
+                onSuccess = { importado ->
+                    // Si ya había un temporal previo en esta edición, se limpia
+                    if (documentoRutaLocal.isNotBlank() && documentoRutaLocal != rutaOriginalGuardada) {
+                        GrimorioDocumentoHelper.eliminarArchivoLocal(documentoRutaLocal)
+                    }
+                    rutasTemporalesImportadas.add(importado.rutaLocal)
+                    documentoNombre = importado.nombreVisible
+                    documentoTipo = importado.tipo
+                    documentoRutaLocal = importado.rutaLocal
+                    progresoLecturaActual = 0
+                    progresoLecturaTotal = importado.totalUnidades
+
+                    if (titulo.isBlank()) {
+                        titulo = importado.nombreVisible
+                            .substringBeforeLast('.')
+                            .ifBlank { importado.nombreVisible }
+                        errorTitulo = null
+                    }
+                    importandoDocumento = false
+                },
+                onFailure = { err ->
+                    errorDocumento = err.message ?: if (esIngles) {
+                        "Only valid PDF or EPUB files are supported."
+                    } else {
+                        "Solo se admiten archivos PDF o EPUB válidos."
+                    }
+                    importandoDocumento = false
+                }
+            )
+        }
     }
 
     // Permisos de ubicacion
@@ -187,7 +275,7 @@ fun GrimorioFormularioScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
 
-                // BUSQUEDA REAL EN API EXTERNA
+                // 1. BUSQUEDA REAL EN API EXTERNA
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -211,8 +299,8 @@ fun GrimorioFormularioScreen(
                             )
                             Text(
                                 text = loreTexto(
-                                    "1. Bibliografía Real (Open Library)",
-                                    "1. Real Bibliography (Open Library)"
+                                    "Bibliografía (Open Library)",
+                                    "Bibliography (Open Library)"
                                 ),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
@@ -222,8 +310,8 @@ fun GrimorioFormularioScreen(
 
                         Text(
                             text = loreTexto(
-                                "Busca un libro real sobre tu asignatura y vincúlalo a esta crónica.",
-                                "Search for a real book about your subject and link it to this chronicle."
+                                "Busca un libro sobre tu asignatura y vincúlalo a esta crónica.",
+                                "Search a book about your subject and link it to this chronicle."
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = colores.textoSecundario
@@ -240,8 +328,8 @@ fun GrimorioFormularioScreen(
                                 label = {
                                     Text(
                                         loreTexto(
-                                            "Ej: Kotlin, Cálculo, Bases de datos",
-                                            "E.g.: Kotlin, Calculus, Databases"
+                                            "",
+                                            ""
                                         )
                                     )
                                 },
@@ -272,7 +360,6 @@ fun GrimorioFormularioScreen(
                             }
                         }
 
-                        // Libro actualmente vinculado
                         libroSeleccionado?.let { libro ->
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
@@ -329,7 +416,6 @@ fun GrimorioFormularioScreen(
                             }
                         }
 
-                        // Estados de la consulta API: Carga, Error + Reintentar, Vacio o Resultados
                         when {
                             uiState.buscandoLibros -> {
                                 Row(
@@ -483,7 +569,193 @@ fun GrimorioFormularioScreen(
                     }
                 }
 
-                // HARDWARE GPS (Ubicacion del Santuario)
+                // 2. MATERIAL DE LECTURA LOCAL (PDF / EPUB)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                    border = BorderStroke(grosorBorde, colores.borde)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Description,
+                                contentDescription = null,
+                                tint = colores.primario
+                            )
+                            Text(
+                                text = loreTexto(
+                                    "Material de Lectura (PDF / EPUB)",
+                                    "Reading Material (PDF / EPUB)"
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = colores.textoPrincipal
+                            )
+                        }
+
+                        Text(
+                            text = loreTexto(
+                                "Adjunta un libro o apuntes en formato PDF o EPUB para leerlos directamente dentro del Grimorio.",
+                                "Attach a book or study notes in PDF or EPUB format to read them right inside the Grimoire."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colores.textoSecundario
+                        )
+
+                        Button(
+                            onClick = {
+                                lanzadorDocumento.launch(
+                                    arrayOf(
+                                        "application/pdf",
+                                        "application/epub+zip",
+                                        "application/octet-stream"
+                                    )
+                                )
+                            },
+                            enabled = !importandoDocumento,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colores.primario,
+                                contentColor = colores.sobrePrimario
+                            ),
+                            border = BorderStroke(grosorBorde, colores.acentoOro),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (importandoDocumento) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = colores.acentoOro
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = loreTexto("Importando documento...", "Importing document..."),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            } else {
+                                Icon(Icons.Default.UploadFile, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (documentoRutaLocal.isNotBlank()) {
+                                        loreTexto("Cambiar archivo PDF o EPUB", "Replace PDF or EPUB file")
+                                    } else {
+                                        loreTexto("Adjuntar PDF o EPUB", "Attach PDF or EPUB")
+                                    },
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        if (documentoRutaLocal.isNotBlank()) {
+                            val textoUnidades = if (documentoTipo == GrimorioDocumentoHelper.TIPO_PDF) {
+                                loreTexto("$progresoLecturaTotal páginas", "$progresoLecturaTotal pages")
+                            } else {
+                                loreTexto("$progresoLecturaTotal capítulos", "$progresoLecturaTotal chapters")
+                            }
+
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = colores.exitoSuave,
+                                border = BorderStroke(grosorBorde, colores.exito)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = colores.primario
+                                    ) {
+                                        Text(
+                                            text = documentoTipo.ifBlank { "DOC" },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = colores.sobrePrimario,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = documentoNombre,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colores.textoPrincipal,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (progresoLecturaTotal > 0) {
+                                            Text(
+                                                text = textoUnidades,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colores.textoSecundario
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (documentoRutaLocal != rutaOriginalGuardada) {
+                                                GrimorioDocumentoHelper.eliminarArchivoLocal(documentoRutaLocal)
+                                            }
+                                            documentoNombre = ""
+                                            documentoTipo = ""
+                                            documentoRutaLocal = ""
+                                            progresoLecturaActual = 0
+                                            progresoLecturaTotal = 0
+                                            errorDocumento = null
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = loreTexto("Quitar documento", "Remove document"),
+                                            tint = colores.textoPrincipal
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (errorDocumento != null) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = colores.errorSuave,
+                                border = BorderStroke(grosorBorde, colores.error)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = colores.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = errorDocumento.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colores.error,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. HARDWARE GPS (Ubicacion del Santuario)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -507,8 +779,8 @@ fun GrimorioFormularioScreen(
                             )
                             Text(
                                 text = loreTexto(
-                                    "2. Santuario de Estudio (GPS)",
-                                    "2. Study Sanctuary (GPS)"
+                                    "Santuario de Estudio",
+                                    "Study Sanctuary"
                                 ),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
@@ -579,7 +851,6 @@ fun GrimorioFormularioScreen(
                             }
                         }
 
-                        // Coordenadas obtenidas
                         if (uiState.latitudCapturada != null && uiState.longitudCapturada != null) {
                             val textoCoord = String.format(
                                 Locale.US,
@@ -623,7 +894,6 @@ fun GrimorioFormularioScreen(
                             }
                         }
 
-                        // Error controlado de GPS (permiso denegado, GPS apagado o sin señal)
                         if (uiState.errorGps != null) {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
@@ -661,7 +931,6 @@ fun GrimorioFormularioScreen(
                                                         Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
                                                     )
                                                 } catch (_: Exception) {
-                                                    // Evita cierre inesperado si el dispositivo bloquea ajustes
                                                 }
                                             },
                                             border = BorderStroke(grosorBorde, colores.error),
@@ -690,7 +959,7 @@ fun GrimorioFormularioScreen(
                     }
                 }
 
-                // DATOS DE LA CRONICA (Guardado en Cloud Firestore)
+                // 4. DATOS DE LA CRONICA (Guardado en Cloud Firestore)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -704,7 +973,7 @@ fun GrimorioFormularioScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = loreTexto("3. Datos de la Crónica", "3. Chronicle Details"),
+                            text = loreTexto("Datos de la Crónica", "Chronicle Details"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = colores.textoPrincipal
@@ -823,11 +1092,16 @@ fun GrimorioFormularioScreen(
                                         libroSeleccionado,
                                         uiState.latitudCapturada,
                                         uiState.longitudCapturada,
-                                        cronicaAEditar?.fechaCreacion ?: 0L
+                                        cronicaAEditar?.fechaCreacion ?: 0L,
+                                        documentoNombre,
+                                        documentoTipo,
+                                        documentoRutaLocal,
+                                        progresoLecturaActual,
+                                        progresoLecturaTotal
                                     )
                                 }
                             },
-                            enabled = !uiState.guardando,
+                            enabled = !uiState.guardando && !importandoDocumento,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colores.primario,

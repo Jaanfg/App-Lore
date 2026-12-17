@@ -60,6 +60,8 @@ private const val RUTA_VERIFICAR_CORREO = "verificar_correo"
 private const val RUTA_GREMIO = "gremio"
 private const val RUTA_CHAT_GREMIO = "gremio_chat/{amigoUid}"
 private fun crearRutaChatGremio(amigoUid: String): String = "gremio_chat/$amigoUid"
+private const val RUTA_LECTOR_GRIMORIO = "grimorio_lector/{cronicaId}"
+private fun crearRutaLectorGrimorio(cronicaId: String): String = "grimorio_lector/$cronicaId"
 
 @Composable
 fun AppNavigation(
@@ -386,6 +388,7 @@ fun AppNavigation(
                     uiState = grimorioState,
                     onNuevaCronica = { navController.navigate(Rutas.GRIMORIO_NUEVO) },
                     onEditarCronica = { navController.navigate(Rutas.crearRutaEditarGrimorio(it)) },
+                    onAbrirLector = { navController.navigate(crearRutaLectorGrimorio(it)) },
                     onEliminarCronica = { grimorioViewModel.eliminarCronica(it) },
                     onReintentarCarga = { grimorioViewModel.reintentarCargarCronicas() },
                     onLimpiarFeedback = { grimorioViewModel.limpiarMensajeFeedback() },
@@ -396,14 +399,30 @@ fun AppNavigation(
             composable(Rutas.GRIMORIO_NUEVO) {
                 GrimorioFormularioScreen(
                     uiState = grimorioState,
+                    uidUsuario = authState.uid,
                     cronicaAEditar = null,
                     onBuscarLibros = { grimorioViewModel.buscarLibros(it) },
                     onReintentarBusqueda = { grimorioViewModel.reintentarBusquedaLibros() },
                     onCapturarGps = { grimorioViewModel.capturarUbicacionGps() },
                     onPermisoGpsDenegado = { grimorioViewModel.registrarPermisoGpsDenegado() },
                     onPrecargarGps = { lat, lon -> grimorioViewModel.precargarCoordenadas(lat, lon) },
-                    onGuardar = { id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion ->
-                        grimorioViewModel.guardarCronica(id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion)
+                    onGuardar = { id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion, docNombre, docTipo, docRuta, progActual, progTotal ->
+                        grimorioViewModel.guardarCronica(
+                            idExistente = id,
+                            titulo = titulo,
+                            asignatura = asignatura,
+                            notas = notas,
+                            nombreSantuario = santuario,
+                            libro = libro,
+                            latitud = lat,
+                            longitud = lon,
+                            fechaCreacionOriginal = fechaCreacion,
+                            documentoNombre = docNombre,
+                            documentoTipo = docTipo,
+                            documentoRutaLocal = docRuta,
+                            progresoLecturaActual = progActual,
+                            progresoLecturaTotal = progTotal
+                        )
                     },
                     onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
                     onVolver = { navController.popBackStack() }
@@ -417,16 +436,47 @@ fun AppNavigation(
                 val cronicaId = backStackEntry.arguments?.getString("cronicaId").orEmpty()
                 GrimorioFormularioScreen(
                     uiState = grimorioState,
+                    uidUsuario = authState.uid,
                     cronicaAEditar = grimorioViewModel.obtenerCronicaPorId(cronicaId),
                     onBuscarLibros = { grimorioViewModel.buscarLibros(it) },
                     onReintentarBusqueda = { grimorioViewModel.reintentarBusquedaLibros() },
                     onCapturarGps = { grimorioViewModel.capturarUbicacionGps() },
                     onPermisoGpsDenegado = { grimorioViewModel.registrarPermisoGpsDenegado() },
                     onPrecargarGps = { lat, lon -> grimorioViewModel.precargarCoordenadas(lat, lon) },
-                    onGuardar = { id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion ->
-                        grimorioViewModel.guardarCronica(id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion)
+                    onGuardar = { id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion, docNombre, docTipo, docRuta, progActual, progTotal ->
+                        grimorioViewModel.guardarCronica(
+                            idExistente = id,
+                            titulo = titulo,
+                            asignatura = asignatura,
+                            notas = notas,
+                            nombreSantuario = santuario,
+                            libro = libro,
+                            latitud = lat,
+                            longitud = lon,
+                            fechaCreacionOriginal = fechaCreacion,
+                            documentoNombre = docNombre,
+                            documentoTipo = docTipo,
+                            documentoRutaLocal = docRuta,
+                            progresoLecturaActual = progActual,
+                            progresoLecturaTotal = progTotal
+                        )
                     },
                     onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
+                    onVolver = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = RUTA_LECTOR_GRIMORIO,
+                arguments = listOf(navArgument("cronicaId") { type = NavType.StringType })
+            ) { backStackEntry ->
+                val cronicaId = backStackEntry.arguments?.getString("cronicaId").orEmpty()
+                val cronica = grimorioState.cronicas.find { it.id == cronicaId }
+                LectorGrimorioScreen(
+                    cronica = cronica,
+                    onActualizarProgreso = { id, actual, total ->
+                        grimorioViewModel.actualizarProgresoLectura(id, actual, total)
+                    },
                     onVolver = { navController.popBackStack() }
                 )
             }
@@ -553,7 +603,8 @@ fun AppNavigation(
                     onActualizarFotoPerfil = { authViewModel.actualizarFotoPerfil(context, it, eliminarFoto = false) },
                     onEliminarFotoPerfil = { authViewModel.actualizarFotoPerfil(context, null, eliminarFoto = true) },
                     onActualizarDatosPerfil = { datos, foto, eliminarFoto ->
-                        authViewModel.actualizarPerfilExistente(context, datos, foto, eliminarFoto) },
+                        authViewModel.actualizarPerfilExistente(context, datos, foto, eliminarFoto)
+                    },
                     onActualizarPrivacidad = { authViewModel.actualizarPrivacidad(it) },
                     onAbrirCofre = { appViewModel.abrirCofre() },
                     onComprarOfertaTienda = { oferta ->

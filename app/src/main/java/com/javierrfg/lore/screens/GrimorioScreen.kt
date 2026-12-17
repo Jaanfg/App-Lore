@@ -1,24 +1,35 @@
 package com.javierrfg.lore.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.javierrfg.lore.model.CronicaGrimorio
 import com.javierrfg.lore.ui.theme.*
+import com.javierrfg.lore.util.GrimorioDocumentoHelper
 import com.javierrfg.lore.viewmodel.GrimorioUiState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -26,6 +37,7 @@ fun GrimorioScreen(
     uiState: GrimorioUiState,
     onNuevaCronica: () -> Unit,
     onEditarCronica: (String) -> Unit,
+    onAbrirLector: (String) -> Unit,
     onEliminarCronica: (String) -> Unit,
     onReintentarCarga: () -> Unit,
     onLimpiarFeedback: () -> Unit,
@@ -107,7 +119,6 @@ fun GrimorioScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Barra compacta de sincronización
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -138,7 +149,6 @@ fun GrimorioScreen(
                     }
                 }
 
-                // Mensaje temporal de éxito (crear, editar o eliminar)
                 if (uiState.mensajeFeedback != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -180,7 +190,6 @@ fun GrimorioScreen(
                     }
                 }
 
-                // Estado de error de Firestore con reintento
                 if (uiState.errorFirestore != null) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -233,7 +242,6 @@ fun GrimorioScreen(
                     }
                 }
 
-                // Contenido principal: Carga, Vacío o Listado
                 when {
                     uiState.cargandoCronicas -> {
                         Box(
@@ -299,8 +307,8 @@ fun GrimorioScreen(
                                 Text(
                                     text = textoConNegrita(
                                         texto = loreTexto(
-                                            "Crea tu primera crónica vinculando un libro desde **Open Library**.",
-                                            "Create your first chronicle by linking a book from **Open Library**."
+                                            "Crea tu primera crónica vinculando un libro desde **Open Library** o adjuntando un **PDF / EPUB** para leer aquí.",
+                                            "Create your first chronicle by linking a book from **Open Library** or attaching a **PDF / EPUB** to read here."
                                         ),
                                         colorDestacado = colores.textoPrincipal
                                     ),
@@ -341,6 +349,7 @@ fun GrimorioScreen(
                             ) { cronica ->
                                 TarjetaCronicaGrimorio(
                                     cronica = cronica,
+                                    onAbrirLector = { onAbrirLector(cronica.id) },
                                     onEditar = { onEditarCronica(cronica.id) },
                                     onSolicitarEliminar = { cronicaAEliminar = cronica }
                                 )
@@ -352,7 +361,6 @@ fun GrimorioScreen(
         }
     }
 
-    // Diálogo de confirmación antes de eliminar en Firestore
     cronicaAEliminar?.let { seleccionada ->
         AlertDialog(
             onDismissRequest = { cronicaAEliminar = null },
@@ -377,8 +385,8 @@ fun GrimorioScreen(
                 Text(
                     text = textoConNegrita(
                         texto = loreTexto(
-                            "¿Seguro que deseas eliminar **\"${seleccionada.titulo}\"** de Cloud Firestore? Esta acción no se puede deshacer.",
-                            "Are you sure you want to delete **\"${seleccionada.titulo}\"** from Cloud Firestore? This action cannot be undone."
+                            "¿Seguro que deseas eliminar? **\"${seleccionada.titulo}\"** Esta acción no se puede deshacer.",
+                            "Are you sure you want to delete? **\"${seleccionada.titulo}\"** This action cannot be undone."
                         ),
                         colorDestacado = colores.textoPrincipal
                     ),
@@ -422,11 +430,13 @@ fun GrimorioScreen(
 @Composable
 private fun TarjetaCronicaGrimorio(
     cronica: CronicaGrimorio,
+    onAbrirLector: () -> Unit,
     onEditar: () -> Unit,
     onSolicitarEliminar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
     val grosorBorde = colores.bordeGrosorDp.dp
+    val context = LocalContext.current
 
     val formatoFecha = remember {
         SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.forLanguageTag("es-CL"))
@@ -504,10 +514,18 @@ private fun TarjetaCronicaGrimorio(
                 overflow = TextOverflow.Ellipsis
             )
 
-            // Libro desde Open Library
+            // Libro desde Open Library (tocable para abrir ficha/lectura web en Open Library)
             if (cronica.libroTitulo.isNotBlank()) {
+                val urlWeb = cronica.urlOpenLibrary
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = urlWeb.isNotBlank()) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(urlWeb)))
+                            }
+                        },
                     shape = RoundedCornerShape(10.dp),
                     color = colores.acentoOroSuave,
                     border = BorderStroke(1.dp, colores.acentoOro)
@@ -541,6 +559,121 @@ private fun TarjetaCronicaGrimorio(
                                 text = detalleAutor,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colores.textoSecundario
+                            )
+                        }
+                        if (urlWeb.isNotBlank()) {
+                            Icon(
+                                imageVector = Icons.Default.OpenInNew,
+                                contentDescription = loreTexto("Abrir en Open Library", "Open in Open Library"),
+                                tint = colores.primario,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Documento local PDF / EPUB con progreso de lectura
+            if (cronica.tieneDocumentoAdjunto) {
+                val disponibleLocal = remember(cronica.documentoRutaLocal) {
+                    GrimorioDocumentoHelper.existeArchivoLocal(cronica.documentoRutaLocal)
+                }
+                val porcentaje = (cronica.porcentajeLectura * 100f).roundToInt()
+                val esPdf = cronica.documentoTipo.equals(GrimorioDocumentoHelper.TIPO_PDF, ignoreCase = true)
+                val etiquetaProgreso = if (cronica.progresoLecturaTotal > 0) {
+                    if (esPdf) {
+                        loreTexto(
+                            "Página ${cronica.progresoLecturaActual + 1} de ${cronica.progresoLecturaTotal} ($porcentaje%)",
+                            "Page ${cronica.progresoLecturaActual + 1} of ${cronica.progresoLecturaTotal} ($porcentaje%)"
+                        )
+                    } else {
+                        loreTexto(
+                            "Capítulo ${cronica.progresoLecturaActual + 1} de ${cronica.progresoLecturaTotal} ($porcentaje%)",
+                            "Chapter ${cronica.progresoLecturaActual + 1} of ${cronica.progresoLecturaTotal} ($porcentaje%)"
+                        )
+                    }
+                } else {
+                    loreTexto("Listo para leer", "Ready to read")
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onAbrirLector),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colores.primarioSuave,
+                    border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.45f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = colores.primario
+                            ) {
+                                Text(
+                                    text = cronica.documentoTipo.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = colores.sobrePrimario,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = cronica.documentoNombre.ifBlank { cronica.titulo },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colores.textoPrincipal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (disponibleLocal) {
+                                        etiquetaProgreso
+                                    } else {
+                                        loreTexto("Adjunto en otro dispositivo", "Attached on another device")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colores.textoSecundario
+                                )
+                            }
+                            Button(
+                                onClick = onAbrirLector,
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colores.primario,
+                                    contentColor = colores.sobrePrimario
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = loreTexto("Leer", "Read"),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+
+                        if (cronica.progresoLecturaTotal > 0) {
+                            LinearProgressIndicator(
+                                progress = { cronica.porcentajeLectura },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = colores.primario,
+                                trackColor = colores.superficie
                             )
                         }
                     }

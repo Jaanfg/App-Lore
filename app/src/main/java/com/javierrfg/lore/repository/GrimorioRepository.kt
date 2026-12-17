@@ -2,6 +2,7 @@ package com.javierrfg.lore.repository
 
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.javierrfg.lore.data.location.ProveedorUbicacionGps
 import com.javierrfg.lore.data.location.ResultadoUbicacion
 import com.javierrfg.lore.data.remote.OpenLibraryApi
@@ -143,6 +144,28 @@ class GrimorioRepository(
             Result.failure(
                 Exception("Error al actualizar la crónica: ${e.localizedMessage ?: "intenta nuevamente"}")
             )
+        }
+    }
+
+    suspend fun actualizarProgresoLectura(
+        uid: String,
+        cronicaId: String,
+        progresoActual: Int,
+        progresoTotal: Int
+    ): Result<Unit> {
+        if (uid.isBlank() || cronicaId.isBlank()) return Result.success(Unit)
+        return try {
+            val datos = mapOf(
+                "progresoLecturaActual" to progresoActual.coerceAtLeast(0),
+                "progresoLecturaTotal" to progresoTotal.coerceAtLeast(0)
+            )
+            coleccionCronicas(uid)
+                .document(cronicaId)
+                .set(datos, SetOptions.merge())
+                .await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
