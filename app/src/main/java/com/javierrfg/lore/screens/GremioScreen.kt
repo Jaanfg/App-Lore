@@ -1,6 +1,7 @@
 package com.javierrfg.lore.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -21,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.javierrfg.lore.audio.EfectoSonidoLore
 import com.javierrfg.lore.audio.LocalLoreFeedback
@@ -29,6 +32,7 @@ import com.javierrfg.lore.model.HazanaGremio
 import com.javierrfg.lore.model.MensajeChatGremio
 import com.javierrfg.lore.model.PerfilPublicoUsuario
 import com.javierrfg.lore.model.ResumenChatGremio
+import com.javierrfg.lore.model.SolicitudAmistad
 import com.javierrfg.lore.model.TipoHazana
 import com.javierrfg.lore.ui.theme.*
 import com.javierrfg.lore.viewmodel.AuthUiState
@@ -44,6 +48,7 @@ private enum class PestanaGremio {
     AMIGOS
 }
 
+private val RojoNotificacionLore = Color(0xFFE53935)
 private val localeChileGremio: Locale = Locale.Builder().setLanguage("es").setRegion("CL").build()
 private val zonaChileGremio: TimeZone = TimeZone.getTimeZone("America/Santiago")
 
@@ -59,6 +64,31 @@ private fun formatearMarcaTiempo(ms: Long): String {
     }
 }
 
+@Composable
+private fun CirculoContadorRojo(
+    cantidad: Int,
+    modifier: Modifier = Modifier
+) {
+    if (cantidad <= 0) return
+    val texto = if (cantidad > 99) "99+" else cantidad.toString()
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+            .clip(CircleShape)
+            .background(RojoNotificacionLore)
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = texto,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GremioScreen(
@@ -69,7 +99,10 @@ fun GremioScreen(
     onEliminarHazana: (String) -> Unit,
     onBuscarAmigos: (String) -> Unit,
     onLimpiarBusquedaAmigos: () -> Unit,
-    onAgregarAmigo: (PerfilPublicoUsuario) -> Unit,
+    onEnviarSolicitudAmistad: (PerfilPublicoUsuario) -> Unit,
+    onAceptarSolicitudAmistad: (SolicitudAmistad) -> Unit,
+    onRechazarSolicitudAmistad: (String) -> Unit,
+    onCancelarSolicitudAmistad: (String) -> Unit,
     onEliminarAmigo: (String) -> Unit,
     onAbrirPerfilAmigo: (String) -> Unit,
     onCerrarPerfilAmigo: () -> Unit,
@@ -101,14 +134,28 @@ fun GremioScreen(
 
     authState.perfilAmigoSeleccionado?.let { amigo ->
         val yaEsAmigo = authState.perfilPublico.amigosUids.contains(amigo.uid)
+        val solicitudRecibida = gremioState.obtenerSolicitudRecibidaDe(amigo.uid)
+        val solicitudEnviada = gremioState.obtenerSolicitudEnviadaA(amigo.uid)
+
         DialogoPerfilAmigoGremio(
             amigo = amigo,
             esAmigo = yaEsAmigo,
+            solicitudRecibida = solicitudRecibida,
+            solicitudEnviada = solicitudEnviada,
             onChatear = {
                 onCerrarPerfilAmigo()
                 onAbrirChat(amigo.uid)
             },
-            onAgregar = { onAgregarAmigo(amigo) },
+            onEnviarSolicitud = { onEnviarSolicitudAmistad(amigo) },
+            onAceptarSolicitud = {
+                solicitudRecibida?.let { onAceptarSolicitudAmistad(it) }
+            },
+            onRechazarSolicitud = {
+                solicitudRecibida?.let { onRechazarSolicitudAmistad(it.id) }
+            },
+            onCancelarSolicitud = {
+                solicitudEnviada?.let { onCancelarSolicitudAmistad(it.id) }
+            },
             onEliminar = { onEliminarAmigo(amigo.uid) },
             onCerrar = onCerrarPerfilAmigo
         )
@@ -172,8 +219,8 @@ fun GremioScreen(
             ) {
                 SelectorPestanasGremio(
                     pestanaActiva = pestanaActiva,
-                    cantidadAmigos = authState.amigos.size,
-                    cantidadChats = gremioState.chats.size,
+                    mensajesNoLeidos = gremioState.totalMensajesNoLeidos,
+                    solicitudesPendientes = gremioState.totalSolicitudesPendientes,
                     onSeleccionar = {
                         feedback.vibrar(PatronHapticoLore.LIGERO)
                         pestanaActiva = it
@@ -254,6 +301,7 @@ fun GremioScreen(
                     PestanaGremio.AMIGOS -> {
                         ContenidoAmigosGremio(
                             authState = authState,
+                            gremioState = gremioState,
                             consultaAmigo = consultaAmigo,
                             onConsultaCambio = {
                                 consultaAmigo = it
@@ -262,7 +310,10 @@ fun GremioScreen(
                             onBuscarAmigos = { onBuscarAmigos(consultaAmigo) },
                             onVerPerfil = onAbrirPerfilAmigo,
                             onChatear = onAbrirChat,
-                            onAgregarAmigo = onAgregarAmigo,
+                            onEnviarSolicitud = onEnviarSolicitudAmistad,
+                            onAceptarSolicitud = onAceptarSolicitudAmistad,
+                            onRechazarSolicitud = onRechazarSolicitudAmistad,
+                            onCancelarSolicitud = onCancelarSolicitudAmistad,
                             onEliminarAmigo = onEliminarAmigo,
                             modifier = Modifier.weight(1f)
                         )
@@ -276,8 +327,8 @@ fun GremioScreen(
 @Composable
 private fun SelectorPestanasGremio(
     pestanaActiva: PestanaGremio,
-    cantidadAmigos: Int,
-    cantidadChats: Int,
+    mensajesNoLeidos: Int,
+    solicitudesPendientes: Int,
     onSeleccionar: (PestanaGremio) -> Unit
 ) {
     val colores = LocalLoreColors.current
@@ -294,20 +345,23 @@ private fun SelectorPestanasGremio(
             BotonPestanaGremio(
                 titulo = loreTexto("Tablón", "Board"),
                 icono = LoreIcons.Tablon,
+                contadorBadge = 0,
                 activa = pestanaActiva == PestanaGremio.TABLON,
                 onClick = { onSeleccionar(PestanaGremio.TABLON) },
                 modifier = Modifier.weight(1f)
             )
             BotonPestanaGremio(
-                titulo = if (cantidadChats > 0) loreTexto("Chats ($cantidadChats)", "Chats ($cantidadChats)") else loreTexto("Chats", "Chats"),
+                titulo = loreTexto("Chats", "Chats"),
                 icono = LoreIcons.Chat,
+                contadorBadge = mensajesNoLeidos,
                 activa = pestanaActiva == PestanaGremio.CHATS,
                 onClick = { onSeleccionar(PestanaGremio.CHATS) },
                 modifier = Modifier.weight(1f)
             )
             BotonPestanaGremio(
-                titulo = if (cantidadAmigos > 0) loreTexto("Amigos ($cantidadAmigos)", "Friends ($cantidadAmigos)") else loreTexto("Amigos", "Friends"),
+                titulo = loreTexto("Amigos", "Friends"),
                 icono = LoreIcons.Social,
+                contadorBadge = solicitudesPendientes,
                 activa = pestanaActiva == PestanaGremio.AMIGOS,
                 onClick = { onSeleccionar(PestanaGremio.AMIGOS) },
                 modifier = Modifier.weight(1f)
@@ -320,6 +374,7 @@ private fun SelectorPestanasGremio(
 private fun BotonPestanaGremio(
     titulo: String,
     icono: ImageVector,
+    contadorBadge: Int,
     activa: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -345,6 +400,10 @@ private fun BotonPestanaGremio(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (contadorBadge > 0) {
+                Spacer(modifier = Modifier.width(5.dp))
+                CirculoContadorRojo(cantidad = contadorBadge)
+            }
         }
     }
 }
@@ -364,7 +423,6 @@ private fun ContenidoTablonGremio(
     val grosorBorde = colores.bordeGrosorDp.dp
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Barra rápida para compartir avance
         Card(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onPublicarClick),
             shape = RoundedCornerShape(14.dp),
@@ -642,11 +700,19 @@ private fun ContenidoChatsGremio(
     ) {
         items(listaOrdenada, key = { it.uid }) { amigo ->
             val resumen = chatsPorAmigo[amigo.uid]
+            val noLeidos = resumen?.obtenerNoLeidos(uidPropio) ?: 0
             Card(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onAbrirChat(amigo.uid) },
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                border = BorderStroke(grosorBorde, if (resumen != null) colores.primario.copy(alpha = 0.45f) else colores.borde)
+                border = BorderStroke(
+                    grosorBorde,
+                    when {
+                        noLeidos > 0 -> RojoNotificacionLore.copy(alpha = 0.7f)
+                        resumen != null -> colores.primario.copy(alpha = 0.45f)
+                        else -> colores.borde
+                    }
+                )
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -666,6 +732,7 @@ private fun ContenidoChatsGremio(
                             Text(
                                 text = amigo.etiquetaPrincipal,
                                 style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (noLeidos > 0) FontWeight.ExtraBold else FontWeight.SemiBold,
                                 color = colores.textoPrincipal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -675,7 +742,7 @@ private fun ContenidoChatsGremio(
                                 Text(
                                     text = formatearMarcaTiempo(resumen.ultimaActualizacion),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = colores.textoSecundario
+                                    color = if (noLeidos > 0) RojoNotificacionLore else colores.textoSecundario
                                 )
                             }
                         }
@@ -688,13 +755,18 @@ private fun ContenidoChatsGremio(
                             Text(
                                 text = vistaPrevia,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colores.textoSecundario,
+                                fontWeight = if (noLeidos > 0) FontWeight.Bold else FontWeight.Normal,
+                                color = if (noLeidos > 0) colores.textoPrincipal else colores.textoSecundario,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    Icon(LoreIcons.FlechaDerecha, null, tint = colores.textoSecundario, modifier = Modifier.size(20.dp))
+                    if (noLeidos > 0) {
+                        CirculoContadorRojo(cantidad = noLeidos)
+                    } else {
+                        Icon(LoreIcons.FlechaDerecha, null, tint = colores.textoSecundario, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }
@@ -704,12 +776,16 @@ private fun ContenidoChatsGremio(
 @Composable
 private fun ContenidoAmigosGremio(
     authState: AuthUiState,
+    gremioState: GremioUiState,
     consultaAmigo: String,
     onConsultaCambio: (String) -> Unit,
     onBuscarAmigos: () -> Unit,
     onVerPerfil: (String) -> Unit,
     onChatear: (String) -> Unit,
-    onAgregarAmigo: (PerfilPublicoUsuario) -> Unit,
+    onEnviarSolicitud: (PerfilPublicoUsuario) -> Unit,
+    onAceptarSolicitud: (SolicitudAmistad) -> Unit,
+    onRechazarSolicitud: (String) -> Unit,
+    onCancelarSolicitud: (String) -> Unit,
     onEliminarAmigo: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -720,6 +796,7 @@ private fun ContenidoAmigosGremio(
         modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Buscador de usuarios
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -755,13 +832,25 @@ private fun ContenidoAmigosGremio(
                 if (authState.resultadosBusquedaAmigos.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         authState.resultadosBusquedaAmigos.forEach { candidato ->
-                            val yaAgregado = authState.perfilPublico.amigosUids.contains(candidato.uid)
-                            FilaAmigoGremio(
+                            val yaEsAmigo = authState.perfilPublico.amigosUids.contains(candidato.uid)
+                            val solicitudRecibida = gremioState.obtenerSolicitudRecibidaDe(candidato.uid)
+                            val solicitudEnviada = gremioState.obtenerSolicitudEnviadaA(candidato.uid)
+
+                            FilaResultadoBusquedaAmigo(
                                 usuario = candidato,
-                                esAmigo = yaAgregado,
+                                esAmigo = yaEsAmigo,
+                                solicitudRecibida = solicitudRecibida,
+                                solicitudEnviada = solicitudEnviada,
+                                procesando = gremioState.procesandoSolicitudId == candidato.uid ||
+                                        gremioState.procesandoSolicitudId == solicitudRecibida?.id ||
+                                        gremioState.procesandoSolicitudId == solicitudEnviada?.id,
                                 onVerPerfil = { onVerPerfil(candidato.uid) },
                                 onChatear = { onChatear(candidato.uid) },
-                                onAccionAmistad = { if (yaAgregado) onEliminarAmigo(candidato.uid) else onAgregarAmigo(candidato) }
+                                onEnviarSolicitud = { onEnviarSolicitud(candidato) },
+                                onAceptarSolicitud = { solicitudRecibida?.let(onAceptarSolicitud) },
+                                onRechazarSolicitud = { solicitudRecibida?.let { onRechazarSolicitud(it.id) } },
+                                onCancelarSolicitud = { solicitudEnviada?.let { onCancelarSolicitud(it.id) } },
+                                onEliminarAmigo = { onEliminarAmigo(candidato.uid) }
                             )
                         }
                     }
@@ -769,6 +858,173 @@ private fun ContenidoAmigosGremio(
             }
         }
 
+        // Solicitudes recibidas (solo visible cuando hay pendientes)
+        if (gremioState.solicitudesRecibidas.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                border = BorderStroke(grosorBorde, RojoNotificacionLore.copy(alpha = 0.65f))
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            loreTexto("Solicitudes recibidas", "Friend requests"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colores.textoPrincipal
+                        )
+                        CirculoContadorRojo(cantidad = gremioState.solicitudesRecibidas.size)
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        gremioState.solicitudesRecibidas.forEach { solicitud ->
+                            val procesando = gremioState.procesandoSolicitudId == solicitud.id
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onVerPerfil(solicitud.deUid) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = colores.fondo,
+                                border = BorderStroke(1.dp, colores.borde)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    AvatarCircularLore(
+                                        avatarModel = solicitud.deFotoUrl.takeIf { it.isNotBlank() },
+                                        iniciales = solicitud.inicialesEmisor,
+                                        tamano = 42.dp,
+                                        colorBorde = colores.acentoOro,
+                                        fondoIniciales = colores.primarioSuave,
+                                        colorIniciales = colores.primario
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = solicitud.deNombre.ifBlank { "@${solicitud.deUsuario}" },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = colores.textoPrincipal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (solicitud.deUsuario.isNotBlank()) {
+                                            Text(
+                                                text = "@${solicitud.deUsuario}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colores.textoSecundario,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    if (procesando) {
+                                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colores.primario)
+                                    } else {
+                                        Button(
+                                            onClick = { onAceptarSolicitud(solicitud) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = colores.exito, contentColor = Color.White),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(loreTexto("Aceptar", "Accept"), style = MaterialTheme.typography.labelMedium)
+                                        }
+                                        IconButton(
+                                            onClick = { onRechazarSolicitud(solicitud.id) },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(LoreIcons.Cerrar, loreTexto("Rechazar", "Decline"), tint = colores.error, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Solicitudes enviadas pendientes
+        if (gremioState.solicitudesEnviadas.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                border = BorderStroke(grosorBorde, colores.borde)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            loreTexto("Solicitudes enviadas", "Sent requests"),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colores.textoPrincipal
+                        )
+                        Surface(shape = RoundedCornerShape(8.dp), color = colores.primarioSuave) {
+                            Text(
+                                "${gremioState.solicitudesEnviadas.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colores.primario,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        gremioState.solicitudesEnviadas.forEach { solicitud ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onVerPerfil(solicitud.paraUid) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = colores.fondo,
+                                border = BorderStroke(1.dp, colores.borde)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    AvatarCircularLore(
+                                        avatarModel = solicitud.paraFotoUrl.takeIf { it.isNotBlank() },
+                                        iniciales = solicitud.inicialesReceptor,
+                                        tamano = 40.dp,
+                                        colorBorde = colores.borde,
+                                        fondoIniciales = colores.primarioSuave,
+                                        colorIniciales = colores.primario
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = solicitud.paraNombre.ifBlank { "@${solicitud.paraUsuario}" },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = colores.textoPrincipal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = loreTexto("Pendiente de aceptación", "Pending approval"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colores.textoSecundario
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { onCancelarSolicitud(solicitud.id) },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = colores.error)
+                                    ) {
+                                        Text(loreTexto("Cancelar", "Cancel"), style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Lista de amigos confirmados
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -794,10 +1050,9 @@ private fun ContenidoAmigosGremio(
                         authState.amigos.forEach { amigo ->
                             FilaAmigoGremio(
                                 usuario = amigo,
-                                esAmigo = true,
                                 onVerPerfil = { onVerPerfil(amigo.uid) },
                                 onChatear = { onChatear(amigo.uid) },
-                                onAccionAmistad = { onEliminarAmigo(amigo.uid) }
+                                onEliminar = { onEliminarAmigo(amigo.uid) }
                             )
                         }
                     }
@@ -808,12 +1063,19 @@ private fun ContenidoAmigosGremio(
 }
 
 @Composable
-private fun FilaAmigoGremio(
+private fun FilaResultadoBusquedaAmigo(
     usuario: PerfilPublicoUsuario,
     esAmigo: Boolean,
+    solicitudRecibida: SolicitudAmistad?,
+    solicitudEnviada: SolicitudAmistad?,
+    procesando: Boolean,
     onVerPerfil: () -> Unit,
     onChatear: () -> Unit,
-    onAccionAmistad: () -> Unit
+    onEnviarSolicitud: () -> Unit,
+    onAceptarSolicitud: () -> Unit,
+    onRechazarSolicitud: () -> Unit,
+    onCancelarSolicitud: () -> Unit,
+    onEliminarAmigo: () -> Unit
 ) {
     val colores = LocalLoreColors.current
     Surface(
@@ -835,17 +1097,84 @@ private fun FilaAmigoGremio(
                     Text(subdetalle, style = MaterialTheme.typography.labelSmall, color = colores.textoSecundario, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (esAmigo) {
-                IconButton(onClick = onChatear) {
-                    Icon(LoreIcons.Chat, loreTexto("Abrir chat", "Open chat"), tint = colores.primario)
+
+            when {
+                procesando -> {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colores.primario)
+                }
+                esAmigo -> {
+                    IconButton(onClick = onChatear) {
+                        Icon(LoreIcons.Chat, loreTexto("Abrir chat", "Open chat"), tint = colores.primario)
+                    }
+                    IconButton(onClick = onEliminarAmigo) {
+                        Icon(LoreIcons.QuitarAmigo, loreTexto("Quitar amigo", "Remove friend"), tint = colores.error)
+                    }
+                }
+                solicitudRecibida != null -> {
+                    Button(
+                        onClick = onAceptarSolicitud,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = colores.exito, contentColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(loreTexto("Aceptar", "Accept"), style = MaterialTheme.typography.labelMedium)
+                    }
+                    IconButton(onClick = onRechazarSolicitud, modifier = Modifier.size(34.dp)) {
+                        Icon(LoreIcons.Cerrar, loreTexto("Rechazar", "Decline"), tint = colores.error, modifier = Modifier.size(18.dp))
+                    }
+                }
+                solicitudEnviada != null -> {
+                    OutlinedButton(
+                        onClick = onCancelarSolicitud,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, colores.borde),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(loreTexto("Pendiente", "Pending"), style = MaterialTheme.typography.labelSmall, color = colores.textoSecundario)
+                    }
+                }
+                else -> {
+                    IconButton(onClick = onEnviarSolicitud) {
+                        Icon(LoreIcons.AgregarAmigo, loreTexto("Enviar solicitud", "Send request"), tint = colores.primario)
+                    }
                 }
             }
-            IconButton(onClick = onAccionAmistad) {
-                Icon(
-                    imageVector = if (esAmigo) LoreIcons.QuitarAmigo else LoreIcons.AgregarAmigo,
-                    contentDescription = if (esAmigo) loreTexto("Quitar amigo", "Remove friend") else loreTexto("Agregar amigo", "Add friend"),
-                    tint = if (esAmigo) colores.error else colores.primario
-                )
+        }
+    }
+}
+
+@Composable
+private fun FilaAmigoGremio(
+    usuario: PerfilPublicoUsuario,
+    onVerPerfil: () -> Unit,
+    onChatear: () -> Unit,
+    onEliminar: () -> Unit
+) {
+    val colores = LocalLoreColors.current
+    Surface(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onVerPerfil),
+        shape = RoundedCornerShape(12.dp),
+        color = colores.fondo,
+        border = BorderStroke(1.dp, colores.borde)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AvatarCircularLore(usuario.fotoUrl.takeIf { it.isNotBlank() }, usuario.iniciales, 42.dp, colores.acentoOro, colores.primarioSuave, colores.primario)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(usuario.etiquetaPrincipal, style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val subdetalle = listOf(if (usuario.nombreUsuario.isNotBlank()) "@${usuario.nombreUsuario}" else "", usuario.institucion).filter { it.isNotBlank() }.joinToString(" · ")
+                if (subdetalle.isNotBlank()) {
+                    Text(subdetalle, style = MaterialTheme.typography.labelSmall, color = colores.textoSecundario, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            IconButton(onClick = onChatear) {
+                Icon(LoreIcons.Chat, loreTexto("Abrir chat", "Open chat"), tint = colores.primario)
+            }
+            IconButton(onClick = onEliminar) {
+                Icon(LoreIcons.QuitarAmigo, loreTexto("Quitar amigo", "Remove friend"), tint = colores.error)
             }
         }
     }
@@ -917,8 +1246,13 @@ private fun DialogoPublicarHazana(
 private fun DialogoPerfilAmigoGremio(
     amigo: PerfilPublicoUsuario,
     esAmigo: Boolean,
+    solicitudRecibida: SolicitudAmistad?,
+    solicitudEnviada: SolicitudAmistad?,
     onChatear: () -> Unit,
-    onAgregar: () -> Unit,
+    onEnviarSolicitud: () -> Unit,
+    onAceptarSolicitud: () -> Unit,
+    onRechazarSolicitud: () -> Unit,
+    onCancelarSolicitud: () -> Unit,
     onEliminar: () -> Unit,
     onCerrar: () -> Unit
 ) {
@@ -1010,27 +1344,63 @@ private fun DialogoPerfilAmigoGremio(
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (esAmigo) {
-                        Button(
-                            onClick = onChatear,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(LoreIcons.Chat, null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(loreTexto("Mensaje", "Message"))
+                    when {
+                        esAmigo -> {
+                            Button(
+                                onClick = onChatear,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(LoreIcons.Chat, null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(loreTexto("Mensaje", "Message"))
+                            }
+                            OutlinedButton(onClick = onEliminar, shape = RoundedCornerShape(10.dp), border = BorderStroke(grosorBorde, colores.error), modifier = Modifier.weight(0.9f)) {
+                                Icon(LoreIcons.QuitarAmigo, null, tint = colores.error, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(loreTexto("Eliminar", "Remove"), color = colores.error)
+                            }
                         }
-                        OutlinedButton(onClick = onEliminar, shape = RoundedCornerShape(10.dp), border = BorderStroke(grosorBorde, colores.error), modifier = Modifier.weight(0.9f)) {
-                            Icon(LoreIcons.QuitarAmigo, null, tint = colores.error, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(loreTexto("Eliminar", "Remove"), color = colores.error)
+                        solicitudRecibida != null -> {
+                            Button(
+                                onClick = onAceptarSolicitud,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = colores.exito, contentColor = Color.White),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(loreTexto("Aceptar solicitud", "Accept request"))
+                            }
+                            OutlinedButton(
+                                onClick = onRechazarSolicitud,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(grosorBorde, colores.error),
+                                modifier = Modifier.weight(0.8f)
+                            ) {
+                                Text(loreTexto("Rechazar", "Decline"), color = colores.error)
+                            }
                         }
-                    } else {
-                        Button(onClick = onAgregar, shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario), modifier = Modifier.weight(1f)) {
-                            Icon(LoreIcons.AgregarAmigo, null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(loreTexto("Agregar Amigo", "Add Friend"))
+                        solicitudEnviada != null -> {
+                            OutlinedButton(
+                                onClick = onCancelarSolicitud,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(grosorBorde, colores.error),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(loreTexto("Cancelar solicitud enviada", "Cancel sent request"), color = colores.error)
+                            }
+                        }
+                        else -> {
+                            Button(
+                                onClick = onEnviarSolicitud,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(LoreIcons.AgregarAmigo, null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(loreTexto("Enviar solicitud de amistad", "Send friend request"))
+                            }
                         }
                     }
                 }

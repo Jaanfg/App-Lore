@@ -15,6 +15,7 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import com.javierrfg.lore.model.DatosPrivadosUsuario
 import com.javierrfg.lore.model.DatosRegistroLore
@@ -55,6 +56,8 @@ class AuthViewModel : ViewModel() {
 
     private var ultimoResumenLocal = ResumenEstadisticasLocal()
     private var resumenInicializado = false
+    private var perfilPublicoListener: ListenerRegistration? = null
+    private var uidEscuchado: String = ""
 
     companion object {
         const val DOMINIO_LORE = "@lore.cl"
@@ -130,6 +133,41 @@ class AuthViewModel : ViewModel() {
         verificarSesionActiva()
     }
 
+    override fun onCleared() {
+        detenerObservacionPerfilPublico()
+        super.onCleared()
+    }
+
+    private fun detenerObservacionPerfilPublico() {
+        perfilPublicoListener?.remove()
+        perfilPublicoListener = null
+        uidEscuchado = ""
+    }
+
+    private fun iniciarObservacionPerfilPublico(uid: String) {
+        if (uid.isBlank() || (uid == uidEscuchado && perfilPublicoListener != null)) return
+        detenerObservacionPerfilPublico()
+        uidEscuchado = uid
+        perfilPublicoListener = firestore.collection(COLECCION_PUBLICOS)
+            .document(uid)
+            .addSnapshotListener { snapshot, _ ->
+                val data = snapshot?.data ?: return@addSnapshotListener
+                val amigosActualizados = (data["amigosUids"] as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    ?.distinct()
+                    .orEmpty()
+                val actuales = _authState.value.perfilPublico.amigosUids
+                if (amigosActualizados.toSet() != actuales.toSet()) {
+                    _authState.update { state ->
+                        state.copy(
+                            perfilPublico = state.perfilPublico.copy(amigosUids = amigosActualizados)
+                        )
+                    }
+                    cargarAmigosDesdeFirestore(amigosActualizados)
+                }
+            }
+    }
+
     private fun requiereVerificacionPara(user: FirebaseUser, proveedor: String): Boolean {
         if (proveedor == "google") return false
         val correo = user.email.orEmpty().trim()
@@ -140,6 +178,7 @@ class AuthViewModel : ViewModel() {
     private fun verificarSesionActiva() {
         val usuarioActual = auth.currentUser
         if (usuarioActual == null) {
+            detenerObservacionPerfilPublico()
             _authState.value = AuthUiState(estaAutenticado = false, perfilCargado = true)
             return
         }
@@ -536,6 +575,7 @@ class AuthViewModel : ViewModel() {
 
                 val publico = construirPerfilPublicoFiltrado(uid, privados, fotoSincronizada, emptyList(), ultimoResumenLocal)
                 guardarPrivadoYPublicoEnFirestore(uid, correoLimpio, "lore", privados, publico)
+                iniciarObservacionPerfilPublico(uid)
 
                 val envioVerificacionOk = runCatching { user.sendEmailVerification().await() }.isSuccess
 
@@ -616,6 +656,7 @@ class AuthViewModel : ViewModel() {
                 val publico = construirPerfilPublicoFiltrado(uid, privados, fotoSincronizada, _authState.value.perfilPublico.amigosUids, ultimoResumenLocal)
                 guardarPrivadoYPublicoEnFirestore(uid, user.email.orEmpty(), "google", privados, publico)
                 eliminarFotoLocalInterna(context, uid)
+                iniciarObservacionPerfilPublico(uid)
 
                 _authState.update {
                     it.copy(
@@ -827,6 +868,7 @@ class AuthViewModel : ViewModel() {
                 }
                 user.reauthenticate(credencial).await()
 
+                detenerObservacionPerfilPublico()
                 limpiarDatosNubeUsuario(uid = uid, nombreUsuario = nombreUsuarioActual)
 
                 runCatching { onLimpiarDatosLocales(uid) }
@@ -1019,36 +1061,18 @@ class AuthViewModel : ViewModel() {
         }
     }
 
-    fun agregarAmigo(amigo: PerfilPublicoUsuario) {
-        val uidPropio = _authState.value.uid
-        if (uidPropio.isBlank() || amigo.uid == uidPropio) return
-        viewModelScope.launch {
-            try {
-                firestore.collection(COLECCION_PUBLICOS).document(uidPropio)
-                    .set(mapOf("amigosUids" to FieldValue.arrayUnion(amigo.uid)), SetOptions.merge()).await()
-                val nuevosIds = (_authState.value.perfilPublico.amigosUids + amigo.uid).distinct()
-                val nuevaLista = (_authState.value.amigos.filterNot { it.uid == amigo.uid } + amigo)
-                    .sortedBy { it.etiquetaPrincipal.lowercase(Locale.ROOT) }
-                _authState.update {
-                    it.copy(
-                        perfilPublico = it.perfilPublico.copy(amigosUids = nuevosIds),
-                        amigos = nuevaLista,
-                        mensajePerfil = "${amigo.etiquetaPrincipal} fue agregado a tu lista de amigos."
-                    )
-                }
-            } catch (e: Exception) {
-                _authState.update { it.copy(mensajeError = "No se pudo agregar al amigo: ${e.localizedMessage ?: ""}") }
-            }
-        }
-    }
-
     fun eliminarAmigo(uidAmigo: String) {
         val uidPropio = _authState.value.uid
-        if (uidPropio.isBlank()) return
+        if (uidPropio.isBlank() || uidAmigo.isBlank()) return
         viewModelScope.launch {
             try {
-                firestore.collection(COLECCION_PUBLICOS).document(uidPropio)
-                    .update("amigosUids", FieldValue.arrayRemove(uidAmigo)).await()
+                val batch = firestore.batch()
+                val refPropio = firestore.collection(COLECCION_PUBLICOS).document(uidPropio)
+                val refAmigo = firestore.collection(COLECCION_PUBLICOS).document(uidAmigo)
+                batch.update(refPropio, "amigosUids", FieldValue.arrayRemove(uidAmigo))
+                batch.update(refAmigo, "amigosUids", FieldValue.arrayRemove(uidPropio))
+                batch.commit().await()
+
                 _authState.update { state ->
                     state.copy(
                         perfilPublico = state.perfilPublico.copy(amigosUids = state.perfilPublico.amigosUids.filterNot { it == uidAmigo }),
@@ -1079,6 +1103,7 @@ class AuthViewModel : ViewModel() {
     }
 
     fun cerrarSesion() {
+        detenerObservacionPerfilPublico()
         auth.signOut()
         resumenInicializado = false
         ultimoResumenLocal = ResumenEstadisticasLocal()
@@ -1107,6 +1132,7 @@ class AuthViewModel : ViewModel() {
                         )
                     }
                     cargarAmigosDesdeFirestore(perfilPub.amigosUids)
+                    iniciarObservacionPerfilPublico(uid)
                 } else {
                     val nombreBase = _authState.value.datosPrivados.nombre
                         .ifBlank { correo.substringBefore("@").replaceFirstChar { it.titlecase(Locale.getDefault()) } }

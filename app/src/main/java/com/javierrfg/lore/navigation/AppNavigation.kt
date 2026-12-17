@@ -292,6 +292,7 @@ fun AppNavigation(
                     totalCronicasNube = grimorioState.cronicas.size,
                     dadosDisponiblesTablero = tableroState.estado.dadosDisponibles,
                     cantidadAmigos = authState.amigos.size,
+                    notificacionesGremio = gremioState.totalNotificacionesGremio,
                     onIrATablero = { navController.navigate(Rutas.TABLERO) },
                     onIrAGrimorio = { navController.navigate(Rutas.GRIMORIO) },
                     onIrAGremio = { navController.navigate(RUTA_GREMIO) },
@@ -314,7 +315,23 @@ fun AppNavigation(
                     onEliminarHazana = { gremioViewModel.eliminarHazana(it) },
                     onBuscarAmigos = { authViewModel.buscarUsuariosParaAmistad(it) },
                     onLimpiarBusquedaAmigos = { authViewModel.limpiarBusquedaAmigos() },
-                    onAgregarAmigo = { authViewModel.agregarAmigo(it) },
+                    onEnviarSolicitudAmistad = { perfil ->
+                        gremioViewModel.enviarSolicitudAmistad(
+                            paraUid = perfil.uid,
+                            paraNombre = perfil.etiquetaPrincipal,
+                            paraUsuario = perfil.nombreUsuario,
+                            paraFotoUrl = perfil.fotoUrl
+                        )
+                    },
+                    onAceptarSolicitudAmistad = { solicitud ->
+                        gremioViewModel.aceptarSolicitudAmistad(solicitud)
+                    },
+                    onRechazarSolicitudAmistad = { solicitudId ->
+                        gremioViewModel.rechazarOCancelarSolicitud(solicitudId, esCancelacionPropia = false)
+                    },
+                    onCancelarSolicitudAmistad = { solicitudId ->
+                        gremioViewModel.rechazarOCancelarSolicitud(solicitudId, esCancelacionPropia = true)
+                    },
                     onEliminarAmigo = { authViewModel.eliminarAmigo(it) },
                     onAbrirPerfilAmigo = { authViewModel.abrirPerfilAmigo(it) },
                     onCerrarPerfilAmigo = { authViewModel.limpiarPerfilAmigoSeleccionado() },

@@ -5,8 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.javierrfg.lore.model.HazanaGremio
 import com.javierrfg.lore.model.MensajeChatGremio
 import com.javierrfg.lore.model.ResumenChatGremio
+import com.javierrfg.lore.model.SolicitudAmistad
 import com.javierrfg.lore.model.TipoHazana
 import com.javierrfg.lore.repository.GremioRepository
+import com.javierrfg.lore.repository.ResultadoEnvioSolicitud
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +28,9 @@ data class GremioUiState(
     val mensajesChatActivo: List<MensajeChatGremio> = emptyList(),
     val cargandoMensajes: Boolean = false,
     val enviandoMensaje: Boolean = false,
+    val solicitudesRecibidas: List<SolicitudAmistad> = emptyList(),
+    val solicitudesEnviadas: List<SolicitudAmistad> = emptyList(),
+    val procesandoSolicitudId: String? = null,
     val mensajeFeedback: String? = null,
     val mensajeError: String? = null
 ) {
@@ -34,6 +39,35 @@ data class GremioUiState(
      */
     val hazanasVisibles: List<HazanaGremio>
         get() = todasLasHazanas.filter { it.autorUid == uidActual || it.autorUid in amigosUids }
+
+    val totalMensajesNoLeidos: Int
+        get() = if (uidActual.isBlank()) 0 else chats.sumOf { it.obtenerNoLeidos(uidActual) }
+
+    val totalSolicitudesPendientes: Int
+        get() = solicitudesRecibidas.size
+
+    val totalNotificacionesGremio: Int
+        get() = totalMensajesNoLeidos + totalSolicitudesPendientes
+
+    fun obtenerNoLeidosCon(amigoUid: String): Int {
+        if (uidActual.isBlank() || amigoUid.isBlank()) return 0
+        return chats
+            .firstOrNull { it.obtenerUidContraparte(uidActual) == amigoUid }
+            ?.obtenerNoLeidos(uidActual)
+            ?: 0
+    }
+
+    fun tieneSolicitudEnviadaA(uidDestino: String): Boolean {
+        return solicitudesEnviadas.any { it.paraUid == uidDestino }
+    }
+
+    fun obtenerSolicitudEnviadaA(uidDestino: String): SolicitudAmistad? {
+        return solicitudesEnviadas.firstOrNull { it.paraUid == uidDestino }
+    }
+
+    fun obtenerSolicitudRecibidaDe(uidOrigen: String): SolicitudAmistad? {
+        return solicitudesRecibidas.firstOrNull { it.deUid == uidOrigen }
+    }
 }
 
 class GremioViewModel(
@@ -51,6 +85,8 @@ class GremioViewModel(
     private var tablonJob: Job? = null
     private var chatsJob: Job? = null
     private var mensajesJob: Job? = null
+    private var solicitudesRecibidasJob: Job? = null
+    private var solicitudesEnviadasJob: Job? = null
 
     private val clavesAutoPublicadas = mutableSetOf<String>()
 
@@ -74,6 +110,8 @@ class GremioViewModel(
             tablonJob?.cancel()
             chatsJob?.cancel()
             mensajesJob?.cancel()
+            solicitudesRecibidasJob?.cancel()
+            solicitudesEnviadasJob?.cancel()
             clavesAutoPublicadas.clear()
             _uiState.value = GremioUiState()
             return
@@ -98,6 +136,7 @@ class GremioViewModel(
 
         iniciarObservacionTablon()
         iniciarObservacionChats(uid)
+        iniciarObservacionSolicitudes(uid)
     }
 
     private fun iniciarObservacionTablon() {
@@ -139,6 +178,15 @@ class GremioViewModel(
                                 cargandoChats = false
                             )
                         }
+                        val activo = _uiState.value.amigoChatActivoUid
+                        if (activo.isNotBlank()) {
+                            val sinLeerEnActivo = lista
+                                .firstOrNull { it.obtenerUidContraparte(uid) == activo }
+                                ?.obtenerNoLeidos(uid) ?: 0
+                            if (sinLeerEnActivo > 0) {
+                                marcarChatComoLeido(activo)
+                            }
+                        }
                     },
                     onFailure = { err ->
                         _uiState.update {
@@ -149,6 +197,26 @@ class GremioViewModel(
                         }
                     }
                 )
+            }
+        }
+    }
+
+    private fun iniciarObservacionSolicitudes(uid: String) {
+        solicitudesRecibidasJob?.cancel()
+        solicitudesRecibidasJob = viewModelScope.launch {
+            repository.observarSolicitudesRecibidas(uid).collect { resultado ->
+                resultado.onSuccess { lista ->
+                    _uiState.update { it.copy(solicitudesRecibidas = lista) }
+                }
+            }
+        }
+
+        solicitudesEnviadasJob?.cancel()
+        solicitudesEnviadasJob = viewModelScope.launch {
+            repository.observarSolicitudesEnviadas(uid).collect { resultado ->
+                resultado.onSuccess { lista ->
+                    _uiState.update { it.copy(solicitudesEnviadas = lista) }
+                }
             }
         }
     }
@@ -245,8 +313,119 @@ class GremioViewModel(
         }
     }
 
+    // SOLICITUDES DE AMISTAD
+
+    fun enviarSolicitudAmistad(
+        paraUid: String,
+        paraNombre: String,
+        paraUsuario: String,
+        paraFotoUrl: String
+    ) {
+        if (uidActual.isBlank() || paraUid.isBlank()) return
+        if (paraUid in _uiState.value.amigosUids) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(procesandoSolicitudId = paraUid, mensajeError = null) }
+            val res = repository.enviarSolicitudAmistad(
+                deUid = uidActual,
+                deNombre = nombreAutorActual,
+                deUsuario = usuarioAutorActual,
+                deFotoUrl = fotoAutorActual,
+                paraUid = paraUid,
+                paraNombre = paraNombre,
+                paraUsuario = paraUsuario,
+                paraFotoUrl = paraFotoUrl
+            )
+            res.fold(
+                onSuccess = { resultado ->
+                    val mensaje = if (resultado == ResultadoEnvioSolicitud.YA_EXISTE_SOLICITUD_RECIBIDA) {
+                        "Esta persona ya te envió una solicitud de amistad."
+                    } else {
+                        "Solicitud de amistad enviada."
+                    }
+                    _uiState.update {
+                        it.copy(
+                            procesandoSolicitudId = null,
+                            mensajeFeedback = mensaje
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            procesandoSolicitudId = null,
+                            mensajeError = err.localizedMessage ?: "No se pudo enviar la solicitud de amistad."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun aceptarSolicitudAmistad(
+        solicitud: SolicitudAmistad,
+        onAmistadMutuaConfirmada: () -> Unit = {}
+    ) {
+        if (uidActual.isBlank() || solicitud.id.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(procesandoSolicitudId = solicitud.id, mensajeError = null) }
+            repository.aceptarSolicitudAmistad(solicitud).fold(
+                onSuccess = {
+                    onAmistadMutuaConfirmada()
+                    _uiState.update {
+                        it.copy(
+                            procesandoSolicitudId = null,
+                            mensajeFeedback = "Aceptaste la solicitud de ${solicitud.deNombre.ifBlank { "@${solicitud.deUsuario}" }}."
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            procesandoSolicitudId = null,
+                            mensajeError = err.localizedMessage ?: "No se pudo aceptar la solicitud."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun rechazarOCancelarSolicitud(solicitudId: String, esCancelacionPropia: Boolean) {
+        if (uidActual.isBlank() || solicitudId.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(procesandoSolicitudId = solicitudId, mensajeError = null) }
+            repository.eliminarSolicitudAmistad(solicitudId).fold(
+                onSuccess = {
+                    _uiState.update {
+                        it.copy(
+                            procesandoSolicitudId = null,
+                            mensajeFeedback = if (esCancelacionPropia) {
+                                "Solicitud de amistad cancelada."
+                            } else {
+                                "Solicitud de amistad rechazada."
+                            }
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            procesandoSolicitudId = null,
+                            mensajeError = err.localizedMessage ?: "No se pudo actualizar la solicitud."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    // CHATS
+
     fun abrirChatConAmigo(amigoUid: String) {
         if (uidActual.isBlank() || amigoUid.isBlank()) return
+        marcarChatComoLeido(amigoUid)
+
         if (_uiState.value.amigoChatActivoUid == amigoUid && mensajesJob?.isActive == true) return
 
         mensajesJob?.cancel()
@@ -269,6 +448,9 @@ class GremioViewModel(
                                 cargandoMensajes = false
                             )
                         }
+                        if (mensajes.lastOrNull()?.autorUid == amigoUid) {
+                            marcarChatComoLeido(amigoUid)
+                        }
                     },
                     onFailure = { err ->
                         _uiState.update {
@@ -280,6 +462,13 @@ class GremioViewModel(
                     }
                 )
             }
+        }
+    }
+
+    fun marcarChatComoLeido(amigoUid: String) {
+        if (uidActual.isBlank() || amigoUid.isBlank()) return
+        viewModelScope.launch {
+            repository.marcarChatComoLeido(uidActual, amigoUid)
         }
     }
 

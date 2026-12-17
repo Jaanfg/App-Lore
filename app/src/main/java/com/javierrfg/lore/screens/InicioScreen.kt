@@ -16,11 +16,13 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -37,9 +39,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.javierrfg.lore.R
 import com.javierrfg.lore.ui.theme.*
 import com.javierrfg.lore.viewmodel.AppUiState
+
+private val RojoNotificacionInicio = Color(0xFFE53935)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,6 +56,7 @@ fun InicioScreen(
     totalCronicasNube: Int,
     dadosDisponiblesTablero: Int,
     cantidadAmigos: Int,
+    notificacionesGremio: Int = 0,
     onIrATablero: () -> Unit,
     onIrAGrimorio: () -> Unit,
     onIrAGremio: () -> Unit,
@@ -297,9 +303,10 @@ fun InicioScreen(
                     icono = LoreIcons.Social,
                     titulo = loreTexto("El Gremio", "The Guild"),
                     badge = if (cantidadAmigos > 0) loreTexto("$cantidadAmigos amigos", "$cantidadAmigos friends") else null,
+                    contadorRojo = notificacionesGremio,
                     colorIcono = colores.primario,
                     fondoIcono = colores.primarioSuave,
-                    colorBorde = colores.acentoOro,
+                    colorBorde = if (notificacionesGremio > 0) RojoNotificacionInicio else colores.acentoOro,
                     onClick = onIrAGremio
                 )
 
@@ -373,6 +380,7 @@ private fun BotonMenuInicio(
     icono: ImageVector,
     titulo: String,
     badge: String? = null,
+    contadorRojo: Int = 0,
     colorIcono: Color,
     fondoIcono: Color,
     colorBorde: Color,
@@ -395,6 +403,26 @@ private fun BotonMenuInicio(
         if (!badge.isNullOrBlank()) {
             Surface(shape = RoundedCornerShape(8.dp), color = colores.primarioSuave) {
                 Text(badge, style = MaterialTheme.typography.labelSmall, color = colores.primario, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        if (contadorRojo > 0) {
+            val textoContador = if (contadorRojo > 99) "99+" else contadorRojo.toString()
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+                    .clip(CircleShape)
+                    .background(RojoNotificacionInicio)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = textoContador,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
             }
             Spacer(modifier = Modifier.width(6.dp))
         }
