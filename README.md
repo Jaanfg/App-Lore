@@ -140,7 +140,7 @@ Las reglas completas se encuentran versionadas en [`firestore.rules`](./firestor
 - [x] **Fases 5–6 — Accesibilidad, Audio y Háptica:** Temas dinámicos (Pergamino / Nocturno / Alto Contraste), escalado global de texto, reducción de animaciones, cambio en vivo ES/EN, persistencia en DataStore, `SoundPool` (8 `.ogg`) y vibración diferenciada.
 - [x] **Fase 7 — Identidad y Grimorio Completo:** Auth + Google Sign-In + verificación + eliminación segura, foto de perfil en la nube, privacidad granular, **Open Library** (portadas, lectura libre/préstamo web y filtro *Solo leíbles*), **Lector integrado PDF/EPUB** con progreso sincronizado y **Santuarios GPS** (`Geocoder`, mapa y filtro *En este lugar*).
 - [x] **Fase 8 — El Gremio y Push en Tiempo Real:** Tablón de Hazañas, solicitudes mutuas, chats 1 a 1 con `WriteBatch`, **Notificaciones Push FCM** y **Radar de Campus GPS**.
-- [x] **Auditoría Senior y Optimización:** Renderizado con `drawWithCache`, formateo inmutable con `DateTimeFormatter`, escritura atómica con `WriteBatch`, contraste nocturno unificado (`primarioHero`) y blindaje anti-doble toque.
+- [x] **Optimización:** Renderizado con `drawWithCache`, formateo inmutable con `DateTimeFormatter`, escritura atómica con `WriteBatch`, contraste nocturno unificado (`primarioHero`) y blindaje anti-doble toque.
 
 ### Próximas Fases (Hoja de Ruta Post-Entrega)
 
