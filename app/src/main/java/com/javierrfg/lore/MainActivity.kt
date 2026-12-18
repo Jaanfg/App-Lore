@@ -17,6 +17,7 @@ import com.javierrfg.lore.audio.rememberLoreFeedbackManager
 import com.javierrfg.lore.data.AppDatabase
 import com.javierrfg.lore.data.location.ProveedorUbicacionGps
 import com.javierrfg.lore.navigation.AppNavigation
+import com.javierrfg.lore.notifications.FcmTokenManager
 import com.javierrfg.lore.notifications.NotificacionesLoreScheduler
 import com.javierrfg.lore.repository.AppRepository
 import com.javierrfg.lore.repository.GrimorioRepository
@@ -46,8 +47,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Canal de notificaciones locales y solicitud de permiso en Android 13+
+        // Canales de notificaciones locales y push FCM + permiso en Android 13+
         NotificacionesLoreScheduler.crearCanal(applicationContext)
+        FcmTokenManager.asegurarCanalesNotificacion(applicationContext)
         solicitarPermisoNotificacionesSiCorresponde()
 
         // Persistencia local (Room -> AppRepository -> AppViewModel)

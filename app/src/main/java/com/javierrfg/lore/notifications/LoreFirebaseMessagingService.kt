@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -16,14 +17,21 @@ import com.javierrfg.lore.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 class LoreFirebaseMessagingService : FirebaseMessagingService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
     override fun onNewToken(token: String) {
         super.onNewToken(token)
+        Log.d("LoreFCM", "Nuevo token FCM generado: $token")
         val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
         if (uid.isNotBlank()) {
             serviceScope.launch {
@@ -36,8 +44,8 @@ class LoreFirebaseMessagingService : FirebaseMessagingService() {
         super.onMessageReceived(message)
 
         val datos = message.data
-        val tipo = datos["tipo"].orEmpty()
-        val emisorUid = datos["emisorUid"].orEmpty()
+        val tipo = datos["tipo"].orEmpty().trim()
+        val emisorUid = datos["emisorUid"].orEmpty().trim()
 
         // Si ya estás dentro de esa conversación en pantalla, no interrumpimos con un banner
         if (tipo == "chat" && emisorUid.isNotBlank() && FcmTokenManager.chatAbiertoConUid == emisorUid) {
@@ -54,17 +62,23 @@ class LoreFirebaseMessagingService : FirebaseMessagingService() {
             ?: message.notification?.body
             ?: return
 
-        val canalId = if (tipo == "chat") {
-            FcmTokenManager.CANAL_CHAT
+        val canalId = when {
+            tipo == "chat" -> FcmTokenManager.CANAL_CHAT
+            tipo.isNotBlank() -> FcmTokenManager.CANAL_SOCIAL
+            else -> FcmTokenManager.CANAL_GENERAL
+        }
+
+        val claveAgrupacion = if (tipo.isNotBlank() || emisorUid.isNotBlank()) {
+            "${tipo}_${emisorUid}"
         } else {
-            FcmTokenManager.CANAL_SOCIAL
+            System.currentTimeMillis().toString()
         }
 
         mostrarNotificacion(
             canalId = canalId,
             titulo = titulo,
             cuerpo = cuerpo,
-            claveAgrupacion = "${tipo}_${emisorUid}".ifBlank { System.currentTimeMillis().toString() }
+            claveAgrupacion = claveAgrupacion
         )
     }
 
@@ -85,18 +99,21 @@ class LoreFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
 
+        val requestCode = claveAgrupacion.hashCode()
         val pendingIntent = PendingIntent.getActivity(
             this,
-            claveAgrupacion.hashCode(),
+            requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val notificacion = NotificationCompat.Builder(this, canalId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notificacion_lore)
             .setContentTitle(titulo)
             .setContentText(cuerpo)
             .setStyle(NotificationCompat.BigTextStyle().bigText(cuerpo))
@@ -106,7 +123,7 @@ class LoreFirebaseMessagingService : FirebaseMessagingService() {
             .build()
 
         runCatching {
-            NotificationManagerCompat.from(this).notify(claveAgrupacion.hashCode(), notificacion)
+            NotificationManagerCompat.from(this).notify(requestCode, notificacion)
         }
     }
 }
