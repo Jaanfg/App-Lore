@@ -1,6 +1,7 @@
 package com.javierrfg.lore.screens
 
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +33,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -40,11 +42,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -110,13 +116,15 @@ fun PerfilScreen(
     onVolver: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
+    val bordeSutil = colores.bordeSutilDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
     val esIngles = preferencias.idioma == IdiomaLore.INGLES
     val reducirAnimaciones = preferencias.reducirAnimaciones
     val correoUsuario = authState.correoUsuario
     val privados = authState.datosPrivados
-    val esPerfilJavier = correoUsuario.trim().startsWith("javier@lore", ignoreCase = true)
-    val jefesDerrotados = uiState.misiones.count { it.jefeDerrotado }
+    val esPerfilJavier = remember(correoUsuario) {
+        correoUsuario.trim().startsWith("javier@lore", ignoreCase = true)
+    }
 
     val ofertasTienda = remember { CatalogoTiendaGremio.obtenerOfertasActuales() }
     val textoRenovacionTienda = remember(esIngles) { CatalogoTiendaGremio.textoRenovacion(esIngles) }
@@ -127,6 +135,16 @@ fun PerfilScreen(
     var mostrarPanelPrivacidad by remember { mutableStateOf(false) }
     var mostrarDialogoEliminarCuenta by remember { mutableStateOf(false) }
     var mostrarOpcionesFoto by remember { mutableStateOf(false) }
+
+    // Protección anti-doble toque para economía (Cofre y Tienda)
+    var ultimoToqueEconomiaMs by remember { mutableLongStateOf(0L) }
+    fun ejecutarConCooldown(accion: () -> Unit) {
+        val ahora = SystemClock.elapsedRealtime()
+        if (ahora - ultimoToqueEconomiaMs >= 450L) {
+            ultimoToqueEconomiaMs = ahora
+            accion()
+        }
+    }
 
     val selectorFotoRapida = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onActualizarFotoPerfil(uri)
@@ -166,47 +184,60 @@ fun PerfilScreen(
         label = "progresoNivelSantuario"
     )
 
-    val mapaAtributos = linkedMapOf<String, Pair<String, Int>>()
-    if (esPerfilJavier) {
-        mapaAtributos["lógica y algoritmos"] = "Lógica y Algoritmos" to 5
-        mapaAtributos["diseño de interfaces (ui)"] = "Diseño de Interfaces (UI)" to 4
-        mapaAtributos["base de datos"] = "Base de Datos" to 4
-    }
-
-    uiState.misiones
-        .filter { it.completada && it.asignatura.isNotBlank() }
-        .groupBy { it.asignatura.trim().lowercase() }
-        .forEach { (clave, misionesDeAsignatura) ->
-            val nombreVisible = misionesDeAsignatura.first().asignatura.trim()
-            val xpAsignatura = misionesDeAsignatura.sumOf { if (it.xpOtorgada > 0) it.xpOtorgada else it.recompensaXp }
-            val nivelesGanados = (xpAsignatura / 300) + 1
-            val existente = mapaAtributos[clave]
-            mapaAtributos[clave] = if (existente != null) existente.first to (existente.second + nivelesGanados)
-            else nombreVisible to nivelesGanados
+    val etiquetaConcentracion = loreTexto("Concentración y Enfoque", "Focus & Concentration")
+    val listaAtributos = remember(
+        uiState.misiones,
+        uiState.rachaDias,
+        uiState.cofresAbiertos,
+        esPerfilJavier,
+        etiquetaConcentracion
+    ) {
+        val jefesDerrotados = uiState.misiones.count { it.jefeDerrotado }
+        val mapaAtributos = linkedMapOf<String, Pair<String, Int>>()
+        if (esPerfilJavier) {
+            mapaAtributos["lógica y algoritmos"] = "Lógica y Algoritmos" to 5
+            mapaAtributos["diseño de interfaces (ui)"] = "Diseño de Interfaces (UI)" to 4
+            mapaAtributos["base de datos"] = "Base de Datos" to 4
         }
 
-    val puntosConcentracion = uiState.rachaDias + uiState.cofresAbiertos + jefesDerrotados
-    val nivelConcentracion = if (esPerfilJavier) 4 + puntosConcentracion else puntosConcentracion
+        uiState.misiones
+            .filter { it.completada && it.asignatura.isNotBlank() }
+            .groupBy { it.asignatura.trim().lowercase() }
+            .forEach { (clave, misionesDeAsignatura) ->
+                val nombreVisible = misionesDeAsignatura.first().asignatura.trim()
+                val xpAsignatura = misionesDeAsignatura.sumOf { if (it.xpOtorgada > 0) it.xpOtorgada else it.recompensaXp }
+                val nivelesGanados = (xpAsignatura / 300) + 1
+                val existente = mapaAtributos[clave]
+                mapaAtributos[clave] = if (existente != null) {
+                    existente.first to (existente.second + nivelesGanados)
+                } else {
+                    nombreVisible to nivelesGanados
+                }
+            }
 
-    val listaAtributos = buildList {
-        mapaAtributos.values.forEach { (nombre, nivel) ->
-            add(AtributoAcademico(nombre, nivel, (nivel / 10f).coerceIn(0.1f, 1f)))
-        }
-        if (nivelConcentracion > 0) {
-            add(
-                AtributoAcademico(
-                    loreTexto("Concentración y Enfoque", "Focus & Concentration"),
-                    nivelConcentracion,
-                    (nivelConcentracion / 10f).coerceIn(0.1f, 1f)
+        val puntosConcentracion = uiState.rachaDias + uiState.cofresAbiertos + jefesDerrotados
+        val nivelConcentracion = if (esPerfilJavier) 4 + puntosConcentracion else puntosConcentracion
+
+        buildList {
+            mapaAtributos.values.forEach { (nombre, nivel) ->
+                add(AtributoAcademico(nombre, nivel, (nivel / 10f).coerceIn(0.1f, 1f)))
+            }
+            if (nivelConcentracion > 0) {
+                add(
+                    AtributoAcademico(
+                        etiquetaConcentracion,
+                        nivelConcentracion,
+                        (nivelConcentracion / 10f).coerceIn(0.1f, 1f)
+                    )
                 )
-            )
+            }
         }
     }
 
     if (mostrarOpcionesFoto) {
         AlertDialog(
             onDismissRequest = { mostrarOpcionesFoto = false },
-            containerColor = colores.superficie,
+            containerColor = colores.superficieElevada,
             icon = { Icon(LoreIcons.AgregarFoto, null, tint = colores.primario) },
             title = {
                 Text(
@@ -232,8 +263,8 @@ fun PerfilScreen(
                         },
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.primario,
-                            contentColor = colores.sobrePrimario
+                            containerColor = colores.primarioHero,
+                            contentColor = colores.sobrePrimarioHero
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -247,7 +278,7 @@ fun PerfilScreen(
                             onEliminarFotoPerfil()
                         },
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(grosorBorde, colores.error),
+                        border = BorderStroke(bordeDestacado, colores.error),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(LoreIcons.Eliminar, null, tint = colores.error, modifier = Modifier.size(18.dp))
@@ -322,40 +353,62 @@ fun PerfilScreen(
                     }
                 }
 
+                // Bloque 1: Privacidad
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                    border = BorderStroke(grosorBorde, colores.borde)
+                    border = BorderStroke(bordeSutil, colores.borde)
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().clickable { mostrarPanelPrivacidad = !mostrarPanelPrivacidad },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { mostrarPanelPrivacidad = !mostrarPanelPrivacidad }
+                                .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Icon(LoreIcons.Seguridad, null, tint = colores.primario)
                                 Column {
                                     Text(loreTexto("Privacidad del Perfil", "Profile Privacy"), style = MaterialTheme.typography.titleMedium, color = colores.textoPrincipal)
                                     Text(loreTexto("Decide qué datos pueden ver otros usuarios", "Choose which data other users can see"), style = MaterialTheme.typography.bodySmall, color = colores.textoSecundario)
                                 }
                             }
-                            Text(
-                                text = if (mostrarPanelPrivacidad) loreTexto("Ocultar", "Hide") else loreTexto("Configurar", "Manage"),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colores.primario
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = colores.primarioSuave
+                            ) {
+                                Text(
+                                    text = if (mostrarPanelPrivacidad) loreTexto("Ocultar", "Hide") else loreTexto("Configurar", "Manage"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colores.primario,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                         AnimatedVisibility(visible = mostrarPanelPrivacidad) {
-                            Column {
-                                HorizontalDivider(color = colores.borde, modifier = Modifier.padding(vertical = 8.dp))
-                                SelectorPrivacidadCompacto(privacidad = privados.privacidad, onCambio = onActualizarPrivacidad)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = colores.superficieSutil,
+                                border = BorderStroke(bordeSutil, colores.borde),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Box(modifier = Modifier.padding(12.dp)) {
+                                    SelectorPrivacidadCompacto(privacidad = privados.privacidad, onCambio = onActualizarPrivacidad)
+                                }
                             }
                         }
                     }
                 }
 
+                // Bloque 2: Accesibilidad y Preferencias
                 PanelAccesibilidadLore(
                     preferencias = preferencias,
                     onCambiarModoNocturno = onCambiarModoNocturno,
@@ -368,78 +421,92 @@ fun PerfilScreen(
                     onRestablecerPreferencias = onRestablecerPreferencias
                 )
 
-                OutlinedButton(
-                    onClick = {
-                        mostrarSheetAjustes = false
-                        onAbrirTutorial()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(grosorBorde, colores.borde),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                // Bloque 3: Cuenta y Ayuda
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                    border = BorderStroke(bordeSutil, colores.borde)
                 ) {
-                    Icon(LoreIcons.Explorar, null, tint = colores.primario, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = loreTexto("Ver tutorial interactivo", "View Interactive Tutorial"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colores.textoPrincipal,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (!uiState.tutorialCompletado) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = colores.acentoOroSuave,
-                            border = BorderStroke(1.dp, colores.acentoOro)
-                        ) {
-                            Text(
-                                text = loreTexto("Premio", "Reward"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colores.textoPrincipal,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = loreTexto("Cuenta y Ayuda", "Account & Help"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colores.textoPrincipal
+                        )
+
+                        FilaAccionAjuste(
+                            icono = LoreIcons.Explorar,
+                            titulo = loreTexto("Ver tutorial interactivo", "View Interactive Tutorial"),
+                            colorIcono = colores.primario,
+                            badge = if (!uiState.tutorialCompletado) loreTexto("Premio", "Reward") else null,
+                            onClick = {
+                                mostrarSheetAjustes = false
+                                onAbrirTutorial()
+                            }
+                        )
+
+                        HorizontalDivider(color = colores.borde)
+
+                        FilaAccionAjuste(
+                            icono = LoreIcons.Editar,
+                            titulo = loreTexto("Editar datos del perfil", "Edit profile details"),
+                            colorIcono = colores.primario,
+                            onClick = {
+                                mostrarSheetAjustes = false
+                                mostrarEditarPerfil = true
+                            }
+                        )
+
+                        HorizontalDivider(color = colores.borde)
+
+                        FilaAccionAjuste(
+                            icono = LoreIcons.CerrarSesion,
+                            titulo = loreTexto("Cerrar sesión", "Sign out"),
+                            colorIcono = colores.error,
+                            colorTitulo = colores.error,
+                            onClick = {
+                                mostrarSheetAjustes = false
+                                onCerrarSesion()
+                            }
+                        )
                     }
                 }
 
-                OutlinedButton(
-                    onClick = { mostrarSheetAjustes = false; mostrarEditarPerfil = true },
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(grosorBorde, colores.primario),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                // Bloque 4: Zona de peligro
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = colores.errorSuave),
+                    border = BorderStroke(bordeSutil, colores.error.copy(alpha = 0.65f))
                 ) {
-                    Icon(LoreIcons.Editar, null, tint = colores.primario)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(loreTexto("Editar Datos del Perfil", "Edit Profile Details"), style = MaterialTheme.typography.labelLarge, color = colores.primario)
-                }
-
-                OutlinedButton(
-                    onClick = { mostrarSheetAjustes = false; onCerrarSesion() },
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(grosorBorde, colores.error),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Icon(LoreIcons.CerrarSesion, null, tint = colores.error)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(loreTexto("Cerrar Sesión", "Sign Out"), style = MaterialTheme.typography.labelLarge, color = colores.error)
-                }
-
-                HorizontalDivider(color = colores.borde)
-
-                TextButton(
-                    onClick = {
-                        onLimpiarErrorAuth()
-                        mostrarSheetAjustes = false
-                        mostrarDialogoEliminarCuenta = true
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(LoreIcons.Advertencia, null, tint = colores.error, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = loreTexto("Eliminar cuenta permanentemente", "Delete account permanently"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colores.error
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onLimpiarErrorAuth()
+                                mostrarSheetAjustes = false
+                                mostrarDialogoEliminarCuenta = true
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(LoreIcons.Advertencia, null, tint = colores.error, modifier = Modifier.size(20.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = loreTexto("Eliminar cuenta permanentemente", "Delete account permanently"),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colores.error
+                            )
+                            Text(
+                                text = loreTexto("Borra tu progreso y libera tu @usuario", "Deletes your progress and releases your @username"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colores.error.copy(alpha = 0.85f)
+                            )
+                        }
+                        Icon(LoreIcons.FlechaDerecha, null, tint = colores.error, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -475,7 +542,7 @@ fun PerfilScreen(
                             }
                         }
                     )
-                    HorizontalDivider(thickness = grosorBorde, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
                 }
             }
         ) { paddingValues ->
@@ -487,11 +554,13 @@ fun PerfilScreen(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Cabecera Hero del Santuario
                 Card(
                     modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = alfaEntrada; translationY = desplazamientoEntrada },
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = colores.primario),
-                    border = BorderStroke(2.dp, colores.acentoOro)
+                    colors = CardDefaults.cardColors(containerColor = colores.primarioHero),
+                    border = BorderStroke(bordeDestacado, colores.acentoOro),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -509,8 +578,8 @@ fun PerfilScreen(
                                     iniciales = privados.iniciales,
                                     tamano = 64.dp,
                                     colorBorde = colores.acentoOro,
-                                    fondoIniciales = colores.acentoOro.copy(alpha = 0.25f),
-                                    colorIniciales = colores.sobrePrimario
+                                    fondoIniciales = colores.acentoOro.copy(alpha = 0.24f),
+                                    colorIniciales = colores.sobrePrimarioHero
                                 )
                                 if (authState.cargando) {
                                     Box(
@@ -536,12 +605,12 @@ fun PerfilScreen(
                                 }
                             }
 
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
                                         text = privados.nombreSaludo,
                                         style = MaterialTheme.typography.titleLarge,
-                                        color = colores.sobrePrimario,
+                                        color = colores.sobrePrimarioHero,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
@@ -560,7 +629,7 @@ fun PerfilScreen(
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = colores.acentoOro.copy(alpha = 0.20f),
-                                    border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.65f))
+                                    border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.7f))
                                 ) {
                                     Text(
                                         text = uiState.tituloHeroe,
@@ -577,7 +646,7 @@ fun PerfilScreen(
                                     Text(
                                         text = lineaAcademica,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = colores.sobrePrimario.copy(alpha = 0.85f),
+                                        color = colores.sobrePrimarioHero.copy(alpha = 0.85f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -585,33 +654,44 @@ fun PerfilScreen(
                             }
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = loreTexto("Nivel ${uiState.nivelActual} • ${uiState.xpTotal} XP", "Level ${uiState.nivelActual} • ${uiState.xpTotal} XP"),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colores.sobrePrimario
+                                    style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
+                                    color = colores.sobrePrimarioHero
                                 )
                                 Text(
                                     text = "${uiState.xpEnNivelActual}/${uiState.xpParaSiguienteNivel} XP",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                                     color = colores.acentoOro
                                 )
                             }
-                            LinearProgressIndicator(
-                                progress = { progresoNivelAnimado },
-                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(6.dp)),
-                                color = colores.acentoOro,
-                                trackColor = colores.sobrePrimario.copy(alpha = 0.22f)
+                            BarraProgresoLore(
+                                progreso = progresoNivelAnimado,
+                                alto = 8.dp,
+                                colorIndicador = colores.acentoOro,
+                                colorRiel = colores.sobrePrimarioHero.copy(alpha = 0.22f)
                             )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(loreTexto("Racha: ${uiState.rachaDias} días", "Streak: ${uiState.rachaDias} days"), style = MaterialTheme.typography.labelSmall, color = colores.sobrePrimario.copy(alpha = 0.90f))
-                                Text(loreTexto("Misiones: ${uiState.totalCompletadas}/${uiState.misiones.size}", "Quests: ${uiState.totalCompletadas}/${uiState.misiones.size}"), style = MaterialTheme.typography.labelSmall, color = colores.sobrePrimario.copy(alpha = 0.90f))
+                                val textoRacha = loreTexto("Racha: ", "Streak: ") +
+                                        lorePlural(uiState.rachaDias, "día", "días", "day", "days")
+                                Text(
+                                    text = textoRacha,
+                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                    color = colores.sobrePrimarioHero.copy(alpha = 0.90f)
+                                )
+                                Text(
+                                    text = loreTexto("Misiones: ${uiState.totalCompletadas}/${uiState.misiones.size}", "Quests: ${uiState.totalCompletadas}/${uiState.misiones.size}"),
+                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                    color = colores.sobrePrimarioHero.copy(alpha = 0.90f)
+                                )
                             }
                         }
                     }
                 }
 
+                // Inventario de recursos
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TarjetaRecurso(loreTexto("Llaves", "Keys"), "${uiState.llaves}", LoreIcons.Llave, colores.acentoOro, reducirAnimaciones, Modifier.weight(1f))
                     TarjetaRecurso(loreTexto("Monedas", "Coins"), "${uiState.monedas}", LoreIcons.Moneda, colores.acentoOro, reducirAnimaciones, Modifier.weight(1f))
@@ -623,9 +703,7 @@ fun PerfilScreen(
                     enter = if (reducirAnimaciones) EnterTransition.None else fadeIn(tween(220)) + expandVertically(tween(240)),
                     exit = if (reducirAnimaciones) ExitTransition.None else fadeOut(tween(180)) + shrinkVertically(tween(200))
                 ) {
-                    Card(colors = CardDefaults.cardColors(containerColor = colores.exitoSuave), border = BorderStroke(grosorBorde, colores.exito), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                        Text(mensajeAvisoActual ?: ultimoMensajeRecompensa, modifier = Modifier.padding(12.dp), color = colores.exito, style = MaterialTheme.typography.labelMedium)
-                    }
+                    AvisoEstadoLore(mensaje = mensajeAvisoActual ?: ultimoMensajeRecompensa, esError = false)
                 }
 
                 AnimatedVisibility(
@@ -633,9 +711,7 @@ fun PerfilScreen(
                     enter = if (reducirAnimaciones) EnterTransition.None else fadeIn(tween(220)) + expandVertically(tween(240)),
                     exit = if (reducirAnimaciones) ExitTransition.None else fadeOut(tween(180)) + shrinkVertically(tween(200))
                 ) {
-                    Card(colors = CardDefaults.cardColors(containerColor = colores.errorSuave), border = BorderStroke(grosorBorde, colores.error), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                        Text(authState.mensajeError.orEmpty(), modifier = Modifier.padding(12.dp), color = colores.error, style = MaterialTheme.typography.labelMedium)
-                    }
+                    AvisoEstadoLore(mensaje = authState.mensajeError.orEmpty(), esError = true)
                 }
 
                 SelectorPestanasSantuario(pestanaActiva = pestanaActiva, onSeleccionar = { pestanaActiva = it })
@@ -646,7 +722,10 @@ fun PerfilScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                            border = BorderStroke(grosorBorde, colores.acentoOro)
+                            border = BorderStroke(
+                                if (uiState.llaves > 0) bordeDestacado else bordeSutil,
+                                if (uiState.llaves > 0) colores.acentoOro else colores.borde
+                            )
                         ) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -657,7 +736,7 @@ fun PerfilScreen(
                                     Surface(shape = RoundedCornerShape(8.dp), color = colores.acentoOroSuave) {
                                         Text(
                                             text = loreTexto("Abiertos: ${uiState.cofresAbiertos}", "Opened: ${uiState.cofresAbiertos}"),
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                                             color = colores.textoPrincipal,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
@@ -669,11 +748,16 @@ fun PerfilScreen(
                                     color = colores.textoSecundario
                                 )
                                 Button(
-                                    onClick = onAbrirCofre,
+                                    onClick = { ejecutarConCooldown(onAbrirCofre) },
                                     enabled = uiState.llaves > 0,
                                     interactionSource = interaccionCofre,
                                     shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = colores.acentoOro, contentColor = colores.sobreAcentoOro),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colores.acentoOro,
+                                        contentColor = colores.sobreAcentoOro,
+                                        disabledContainerColor = colores.superficieSutil,
+                                        disabledContentColor = colores.textoSecundario.copy(alpha = 0.65f)
+                                    ),
                                     modifier = Modifier.fillMaxWidth().scale(escalaBtnCofre)
                                 ) {
                                     Icon(LoreIcons.Llave, null, modifier = Modifier.size(18.dp))
@@ -691,7 +775,7 @@ fun PerfilScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                            border = BorderStroke(grosorBorde, colores.borde)
+                            border = BorderStroke(bordeSutil, colores.borde)
                         ) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -702,7 +786,7 @@ fun PerfilScreen(
                                     Surface(shape = RoundedCornerShape(8.dp), color = colores.primarioSuave) {
                                         Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Icon(LoreIcons.Renovar, null, tint = colores.primario, modifier = Modifier.size(13.dp))
-                                            Text(textoRenovacionTienda, style = MaterialTheme.typography.labelSmall, color = colores.primario)
+                                            Text(textoRenovacionTienda, style = MaterialTheme.typography.labelSmall.conNumerosTabulares(), color = colores.primario)
                                         }
                                     }
                                 }
@@ -713,7 +797,7 @@ fun PerfilScreen(
                                         detalle = loreTexto(oferta.detalleEs, oferta.detalleEn),
                                         costo = oferta.costo,
                                         monedasUsuario = uiState.monedas,
-                                        onComprar = { onComprarOfertaTienda(oferta) }
+                                        onComprar = { ejecutarConCooldown { onComprarOfertaTienda(oferta) } }
                                     )
                                     if (indice < ofertasTienda.lastIndex) HorizontalDivider(color = colores.borde)
                                 }
@@ -726,7 +810,7 @@ fun PerfilScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                            border = BorderStroke(grosorBorde, colores.borde)
+                            border = BorderStroke(bordeSutil, colores.borde)
                         ) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -765,7 +849,7 @@ fun PerfilScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                            border = BorderStroke(grosorBorde, colores.acentoOro)
+                            border = BorderStroke(bordeSutil, colores.borde)
                         ) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -775,15 +859,20 @@ fun PerfilScreen(
                                     }
                                     Surface(shape = RoundedCornerShape(8.dp), color = colores.primarioSuave) {
                                         Text(
-                                            loreTexto("${authState.amigos.size} amigos", "${authState.amigos.size} friends"),
-                                            style = MaterialTheme.typography.labelSmall,
+                                            text = lorePlural(authState.amigos.size, "amigo", "amigos", "friend", "friends"),
+                                            style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                                             color = colores.primario,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
 
-                                Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = colores.fondo, border = BorderStroke(1.dp, colores.borde)) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = colores.superficieSutil,
+                                    border = BorderStroke(bordeSutil, colores.borde)
+                                ) {
                                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
                                             text = loreTexto("Visible como: ${publico.etiquetaPrincipal}", "Visible as: ${publico.etiquetaPrincipal}"),
@@ -810,7 +899,11 @@ fun PerfilScreen(
                                     Button(
                                         onClick = onIrAGremio,
                                         shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = colores.primarioHero,
+                                            contentColor = colores.sobrePrimarioHero
+                                        ),
+                                        border = BorderStroke(bordeDestacado, colores.acentoOro),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(LoreIcons.Social, null, modifier = Modifier.size(18.dp))
@@ -823,7 +916,7 @@ fun PerfilScreen(
                                             mostrarSheetAjustes = true
                                         },
                                         shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(grosorBorde, colores.primario),
+                                        border = BorderStroke(bordeDestacado, colores.primario),
                                         modifier = Modifier.weight(0.9f)
                                     ) {
                                         Icon(LoreIcons.Seguridad, null, tint = colores.primario, modifier = Modifier.size(18.dp))
@@ -841,6 +934,52 @@ fun PerfilScreen(
 }
 
 @Composable
+private fun FilaAccionAjuste(
+    icono: ImageVector,
+    titulo: String,
+    colorIcono: Color,
+    colorTitulo: Color = LocalLoreColors.current.textoPrincipal,
+    badge: String? = null,
+    onClick: () -> Unit
+) {
+    val colores = LocalLoreColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(icono, null, tint = colorIcono, modifier = Modifier.size(20.dp))
+        Text(
+            text = titulo,
+            style = MaterialTheme.typography.titleSmall,
+            color = colorTitulo,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (!badge.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = colores.acentoOroSuave,
+                border = BorderStroke(1.dp, colores.acentoOro)
+            ) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colores.textoPrincipal,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
+        }
+        Icon(LoreIcons.FlechaDerecha, null, tint = colores.textoSecundario, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
 private fun DialogoEliminarCuenta(
     authState: AuthUiState,
     esIngles: Boolean,
@@ -850,8 +989,10 @@ private fun DialogoEliminarCuenta(
     onCerrar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
+    val bordeSutil = colores.bordeSutilDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
 
     val esGoogle = authState.proveedorAuth == "google"
@@ -875,10 +1016,12 @@ private fun DialogoEliminarCuenta(
         )
     ) {
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding(),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(grosorBorde + 0.5.dp, colores.error)
+            colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
+            border = BorderStroke(bordeDestacado, colores.error)
         ) {
             Column(
                 modifier = Modifier
@@ -935,6 +1078,11 @@ private fun DialogoEliminarCuenta(
                         enabled = !authState.eliminandoCuenta,
                         label = { Text(loreTexto("Escribe $palabraConfirmacion", "Type $palabraConfirmacion")) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                         shape = RoundedCornerShape(12.dp),
                         colors = loreTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
@@ -969,7 +1117,11 @@ private fun DialogoEliminarCuenta(
                         },
                         visualTransformation = if (mostrarContrasena) VisualTransformation.None else PasswordVisualTransformation(),
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                         shape = RoundedCornerShape(12.dp),
                         colors = loreTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
@@ -977,26 +1129,7 @@ private fun DialogoEliminarCuenta(
                 }
 
                 if (authState.mensajeError != null) {
-                    Surface(
-                        color = colores.errorSuave,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, colores.error),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(LoreIcons.Advertencia, null, tint = colores.error, modifier = Modifier.size(16.dp))
-                            Text(
-                                text = authState.mensajeError,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colores.error
-                            )
-                        }
-                    }
+                    AvisoEstadoLore(mensaje = authState.mensajeError, esError = true)
                 }
 
                 Row(
@@ -1007,7 +1140,7 @@ private fun DialogoEliminarCuenta(
                         onClick = onCerrar,
                         enabled = !authState.eliminandoCuenta,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(grosorBorde, colores.borde),
+                        border = BorderStroke(bordeSutil, colores.borde),
                         modifier = Modifier.weight(0.9f).height(46.dp)
                     ) {
                         Text(loreTexto("Cancelar", "Cancel"), color = colores.textoPrincipal)
@@ -1015,6 +1148,7 @@ private fun DialogoEliminarCuenta(
 
                     Button(
                         onClick = {
+                            focusManager.clearFocus()
                             onLimpiarError()
                             if (esGoogle) {
                                 scope.launch {
@@ -1072,7 +1206,7 @@ private fun SelectorPestanasSantuario(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = colores.superficie,
-        border = BorderStroke(colores.bordeGrosorDp.dp, colores.borde)
+        border = BorderStroke(colores.bordeSutilDp.dp, colores.borde)
     ) {
         Row(modifier = Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             BotonPestanaSantuario(
@@ -1105,7 +1239,7 @@ private fun BotonPestanaSantuario(
     Surface(
         modifier = modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
-        color = if (activa) colores.primario else Color.Transparent,
+        color = if (activa) colores.primarioHero else Color.Transparent,
         border = if (activa) BorderStroke(1.dp, colores.acentoOro) else null
     ) {
         Row(
@@ -1118,7 +1252,7 @@ private fun BotonPestanaSantuario(
             Text(
                 text = titulo,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (activa) colores.sobrePrimario else colores.textoPrincipal,
+                color = if (activa) colores.sobrePrimarioHero else colores.textoPrincipal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1134,7 +1268,9 @@ private fun DialogoEditarPerfil(
     onCerrar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
+    val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
+    val focusManager = LocalFocusManager.current
 
     var nombre by remember { mutableStateOf(datosActuales.nombre) }
     var apellido by remember { mutableStateOf(datosActuales.apellido) }
@@ -1146,6 +1282,7 @@ private fun DialogoEditarPerfil(
     var institucion by remember { mutableStateOf(datosActuales.institucion) }
     var nuevaFoto by remember { mutableStateOf<Uri?>(null) }
     var eliminarFoto by remember { mutableStateOf(false) }
+    var errorValidacion by remember { mutableStateOf<String?>(null) }
 
     val selectorFoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -1158,13 +1295,18 @@ private fun DialogoEditarPerfil(
 
     Dialog(onDismissRequest = onCerrar) {
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding(),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(grosorBorde + 0.5.dp, colores.primario)
+            colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
+            border = BorderStroke(bordeDestacado, colores.primario)
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(loreTexto("Editar Perfil", "Edit Profile"), style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal)
@@ -1177,10 +1319,10 @@ private fun DialogoEditarPerfil(
                     Box(modifier = Modifier.clickable { selectorFoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                         AvatarCircularLore(previewAvatar, datosActuales.iniciales, 72.dp, colores.acentoOro, colores.primarioSuave, colores.primario)
                         Box(
-                            modifier = Modifier.align(Alignment.BottomEnd).size(24.dp).clip(CircleShape).background(colores.primario),
+                            modifier = Modifier.align(Alignment.BottomEnd).size(24.dp).clip(CircleShape).background(colores.primarioHero),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(LoreIcons.AgregarFoto, loreTexto("Elegir foto", "Pick photo"), tint = colores.sobrePrimario, modifier = Modifier.size(14.dp))
+                            Icon(LoreIcons.AgregarFoto, loreTexto("Elegir foto", "Pick photo"), tint = colores.sobrePrimarioHero, modifier = Modifier.size(14.dp))
                         }
                     }
 
@@ -1205,24 +1347,51 @@ private fun DialogoEditarPerfil(
                     }
                 }
 
-                OutlinedTextField(value = nombre, onValueChange = { nombre = it }, label = { Text(loreTexto("Nombre *", "First name *")) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = loreTextFieldColors(), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = apellido, onValueChange = { apellido = it }, label = { Text(loreTexto("Apellido *", "Last name *")) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = loreTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = nombre,
+                    onValueChange = { nombre = it; errorValidacion = null },
+                    label = { Text(loreTexto("Nombre *", "First name *")) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = loreTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = apellido,
+                    onValueChange = { apellido = it; errorValidacion = null },
+                    label = { Text(loreTexto("Apellido *", "Last name *")) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = loreTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = fechaNacimiento,
-                        onValueChange = { fechaNacimiento = it; CatalogoTiendaGremio.calcularEdadDesdeFecha(it)?.let { edadCalc -> edadTexto = "$edadCalc" } },
-                        label = { Text(loreTexto("Nacimiento", "Birth date")) },
+                        onValueChange = {
+                            fechaNacimiento = it
+                            errorValidacion = null
+                            CatalogoTiendaGremio.calcularEdadDesdeFecha(it)?.let { edadCalc -> edadTexto = "$edadCalc" }
+                        },
+                        label = { Text(loreTexto("Nacimiento *", "Birth date *")) },
                         placeholder = { Text("dd-mm-aaaa") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                         shape = RoundedCornerShape(12.dp),
                         colors = loreTextFieldColors(),
                         modifier = Modifier.weight(1.4f)
                     )
                     OutlinedTextField(
                         value = edadTexto,
-                        onValueChange = { edadTexto = it.filter { c -> c.isDigit() }.take(3) },
-                        label = { Text(loreTexto("Edad", "Age")) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        onValueChange = { edadTexto = it.filter { c -> c.isDigit() }.take(3); errorValidacion = null },
+                        label = { Text(loreTexto("Edad *", "Age *")) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         colors = loreTextFieldColors(),
@@ -1230,24 +1399,90 @@ private fun DialogoEditarPerfil(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = pais, onValueChange = { pais = it }, label = { Text(loreTexto("País", "Country")) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = loreTextFieldColors(), modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = ciudad, onValueChange = { ciudad = it }, label = { Text(loreTexto("Ciudad", "City")) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = loreTextFieldColors(), modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = pais,
+                        onValueChange = { pais = it; errorValidacion = null },
+                        label = { Text(loreTexto("País *", "Country *")) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = loreTextFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = ciudad,
+                        onValueChange = { ciudad = it; errorValidacion = null },
+                        label = { Text(loreTexto("Ciudad *", "City *")) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = loreTextFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-                OutlinedTextField(value = carrera, onValueChange = { carrera = it }, label = { Text(loreTexto("Carrera", "Major")) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = loreTextFieldColors(), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = institucion, onValueChange = { institucion = it }, label = { Text(loreTexto("Institución", "Institution")) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = loreTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = carrera,
+                    onValueChange = { carrera = it; errorValidacion = null },
+                    label = { Text(loreTexto("Carrera *", "Major *")) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = loreTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = institucion,
+                    onValueChange = { institucion = it; errorValidacion = null },
+                    label = { Text(loreTexto("Institución *", "Institution *")) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = loreTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (errorValidacion != null) {
+                    AvisoEstadoLore(mensaje = errorValidacion!!, esError = true)
+                }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onCerrar) { Text(loreTexto("Cancelar", "Cancel")) }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = {
+                            focusManager.clearFocus()
+                            val edadFinal = edadTexto.toIntOrNull()
+                                ?: CatalogoTiendaGremio.calcularEdadDesdeFecha(fechaNacimiento)
+                                ?: datosActuales.edad
+
+                            val error = when {
+                                nombre.trim().length < 2 -> if (esIngles) "Enter your first name." else "Ingresa tu nombre."
+                                apellido.trim().length < 2 -> if (esIngles) "Enter your last name." else "Ingresa tu apellido."
+                                fechaNacimiento.trim().length < 8 -> if (esIngles) "Enter a valid birth date (dd-mm-yyyy)." else "Ingresa tu fecha de nacimiento (dd-mm-aaaa)."
+                                edadFinal !in 5..110 -> if (esIngles) "Enter a valid age." else "Ingresa una edad válida."
+                                pais.trim().length < 2 -> if (esIngles) "Enter your country." else "Ingresa tu país."
+                                ciudad.trim().length < 2 -> if (esIngles) "Enter your city." else "Ingresa tu ciudad."
+                                carrera.trim().length < 2 -> if (esIngles) "Enter your major." else "Ingresa tu carrera."
+                                institucion.trim().length < 2 -> if (esIngles) "Enter your institution." else "Ingresa tu institución."
+                                else -> null
+                            }
+
+                            if (error != null) {
+                                errorValidacion = error
+                                return@Button
+                            }
+
                             onGuardar(
                                 DatosRegistroLore(
                                     nombreUsuario = datosActuales.nombreUsuario,
                                     nombre = nombre.trim(),
                                     apellido = apellido.trim(),
                                     fechaNacimiento = fechaNacimiento.trim(),
-                                    edad = edadTexto.toIntOrNull() ?: CatalogoTiendaGremio.calcularEdadDesdeFecha(fechaNacimiento) ?: datosActuales.edad,
+                                    edad = edadFinal,
                                     pais = pais.trim(),
                                     ciudad = ciudad.trim(),
                                     carrera = carrera.trim(),
@@ -1259,7 +1494,10 @@ private fun DialogoEditarPerfil(
                             )
                         },
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colores.primarioHero,
+                            contentColor = colores.sobrePrimarioHero
+                        )
                     ) {
                         Icon(LoreIcons.Guardar, null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1284,14 +1522,15 @@ private fun PanelAccesibilidadLore(
     onRestablecerPreferencias: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
+    val bordeSutil = colores.bordeSutilDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
     val feedback = LocalLoreFeedback.current
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = colores.superficie),
-        border = BorderStroke(grosorBorde, colores.acentoOro)
+        border = BorderStroke(bordeSutil, colores.borde)
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1352,13 +1591,30 @@ private fun PanelAccesibilidadLore(
                     Icon(LoreIcons.TamanoTexto, null, tint = colores.primario, modifier = Modifier.size(20.dp))
                     Text(loreTexto("Tamaño de texto", "Text Size"), style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(
+                    contentPadding = PaddingValues(end = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     items(EscalaTextoLore.entries) { escala ->
+                        val seleccionada = preferencias.escalaTexto == escala
                         FilterChip(
-                            selected = preferencias.escalaTexto == escala,
+                            selected = seleccionada,
                             onClick = { onCambiarEscalaTexto(escala) },
                             label = { Text(escala.etiqueta(preferencias.idioma), style = MaterialTheme.typography.labelMedium) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colores.primario, selectedLabelColor = colores.sobrePrimario)
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = colores.superficieSutil,
+                                labelColor = colores.textoPrincipal,
+                                selectedContainerColor = colores.primarioHero,
+                                selectedLabelColor = colores.sobrePrimarioHero
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = seleccionada,
+                                borderColor = colores.borde,
+                                selectedBorderColor = colores.acentoOro,
+                                borderWidth = bordeSutil,
+                                selectedBorderWidth = bordeDestacado
+                            )
                         )
                     }
                 }
@@ -1372,11 +1628,25 @@ private fun PanelAccesibilidadLore(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IdiomaLore.entries.forEach { idioma ->
+                        val seleccionado = preferencias.idioma == idioma
                         FilterChip(
-                            selected = preferencias.idioma == idioma,
+                            selected = seleccionado,
                             onClick = { onCambiarIdioma(idioma) },
                             label = { Text(idioma.etiquetaNativa, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colores.primario, selectedLabelColor = colores.sobrePrimario),
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = colores.superficieSutil,
+                                labelColor = colores.textoPrincipal,
+                                selectedContainerColor = colores.primarioHero,
+                                selectedLabelColor = colores.sobrePrimarioHero
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = seleccionado,
+                                borderColor = colores.borde,
+                                selectedBorderColor = colores.acentoOro,
+                                borderWidth = bordeSutil,
+                                selectedBorderWidth = bordeDestacado
+                            ),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1419,18 +1689,32 @@ private fun TarjetaRecurso(
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
-    Card(modifier = modifier, shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = colores.superficie), border = BorderStroke(colores.bordeGrosorDp.dp, colores.borde)) {
-        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = colores.superficie),
+        border = BorderStroke(colores.bordeSutilDp.dp, colores.borde)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
             Icon(icono, null, tint = colorIcono, modifier = Modifier.size(20.dp))
             AnimatedContent(
                 targetState = valor,
                 transitionSpec = {
                     if (reducirAnimaciones) EnterTransition.None togetherWith ExitTransition.None
-                    else (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 3 }) togetherWith (fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 3 })
+                    else (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 3 }) togetherWith
+                            (fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 3 })
                 },
                 label = "recursoAnim_$titulo"
             ) { cantidad ->
-                Text(cantidad, style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal)
+                Text(
+                    text = cantidad,
+                    style = MaterialTheme.typography.titleLarge.conNumerosTabulares(),
+                    color = colores.textoPrincipal
+                )
             }
             Text(titulo, style = MaterialTheme.typography.labelSmall, color = colores.textoSecundario)
         }
@@ -1446,6 +1730,8 @@ private fun FilaTienda(
     onComprar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
+    val puedeComprar = monedasUsuario >= costo
+
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
             Text(nombre, style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
@@ -1454,14 +1740,28 @@ private fun FilaTienda(
         Spacer(modifier = Modifier.width(8.dp))
         Button(
             onClick = onComprar,
-            enabled = monedasUsuario >= costo,
+            enabled = puedeComprar,
             shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colores.primarioHero,
+                contentColor = colores.sobrePrimarioHero,
+                disabledContainerColor = colores.superficieSutil,
+                disabledContentColor = colores.textoSecundario.copy(alpha = 0.6f)
+            ),
+            border = if (puedeComprar) BorderStroke(1.dp, colores.acentoOro) else BorderStroke(colores.bordeSutilDp.dp, colores.borde),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            Icon(LoreIcons.Moneda, loreTexto("Monedas", "Coins"), tint = colores.acentoOro, modifier = Modifier.size(18.dp))
+            Icon(
+                imageVector = LoreIcons.Moneda,
+                contentDescription = loreTexto("Monedas", "Coins"),
+                tint = if (puedeComprar) colores.acentoOro else colores.textoSecundario.copy(alpha = 0.55f),
+                modifier = Modifier.size(18.dp)
+            )
             Spacer(modifier = Modifier.width(4.dp))
-            Text("$costo", style = MaterialTheme.typography.labelLarge)
+            Text(
+                text = "$costo",
+                style = MaterialTheme.typography.labelLarge.conNumerosTabulares()
+            )
         }
     }
 }
@@ -1478,16 +1778,20 @@ private fun AtributoBarra(nombre: String, nivel: Int, progreso: Float, reducirAn
         label = "atributoProgreso_$nombre"
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(nombre, style = MaterialTheme.typography.bodyMedium, color = colores.textoPrincipal)
-            Text("NV. $nivel", style = MaterialTheme.typography.labelLarge, color = colores.primario)
+            Text(
+                text = "NV. $nivel",
+                style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
+                color = colores.primario
+            )
         }
-        LinearProgressIndicator(
-            progress = { progresoAnimado },
-            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(6.dp)),
-            color = colores.primario,
-            trackColor = colores.primarioSuave
+        BarraProgresoLore(
+            progreso = progresoAnimado,
+            alto = 8.dp,
+            colorIndicador = colores.primario,
+            colorRiel = colores.primarioSuave
         )
     }
 }

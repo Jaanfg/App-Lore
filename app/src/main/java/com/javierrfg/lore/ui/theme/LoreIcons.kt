@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Email
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.ForkRight
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
@@ -55,13 +57,17 @@ import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Nfc
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PendingActions
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Schedule
@@ -71,6 +77,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SportsKabaddi
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stars
 import androidx.compose.material.icons.rounded.Storefront
@@ -133,6 +140,8 @@ object LoreIcons {
     val Chat = Icons.Rounded.Forum
     val Enviar = Icons.AutoMirrored.Rounded.Send
     val Aplauso = Icons.Rounded.ThumbUp
+    val Notificacion = Icons.Rounded.Notifications
+    val Radar = Icons.Rounded.Radar
 
     // Acciones CRUD y formularios
     val Agregar = Icons.Rounded.Add
@@ -144,6 +153,8 @@ object LoreIcons {
     val SinResultados = Icons.Rounded.SearchOff
     val Reintentar = Icons.Rounded.Refresh
     val Libro = Icons.AutoMirrored.Rounded.MenuBook
+    val Documento = Icons.Rounded.Description
+    val Pdf = Icons.Rounded.PictureAsPdf
     val Asignatura = Icons.Rounded.School
     val Correo = Icons.Rounded.Email
     val Contrasena = Icons.Rounded.Lock
@@ -161,10 +172,13 @@ object LoreIcons {
     val NubeOk = Icons.Rounded.CloudDone
     val Pendientes = Icons.Rounded.PendingActions
     val Completado = Icons.Rounded.CheckCircle
+    val SinCheck = Icons.Rounded.RadioButtonUnchecked
+    val Info = Icons.Rounded.Info
     val Advertencia = Icons.Rounded.Warning
     val Error = Icons.Rounded.ErrorOutline
     val SinConexion = Icons.Rounded.WifiOff
 
+    // Gamificación, Tablero y Raids
     val Dados = Icons.Rounded.Casino
     val InsigniaNivel = Icons.Rounded.MilitaryTech
     val Xp = Icons.Rounded.Bolt
@@ -173,6 +187,7 @@ object LoreIcons {
     val Estrella = Icons.Rounded.Star
     val Estrellas = Icons.Rounded.Stars
     val Gremio = Icons.Rounded.Shield
+    val EspadaRaid = Icons.Rounded.SportsKabaddi
     val Meta = Icons.Rounded.Flag
     val Cofre = Icons.Rounded.CardGiftcard
     val Bifurcacion = Icons.Rounded.ForkRight

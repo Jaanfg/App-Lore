@@ -34,6 +34,19 @@ private val LocaleChileCalendario: Locale = Locale.Builder()
 
 private val ZonaChileCalendario: TimeZone = TimeZone.getTimeZone("America/Santiago")
 
+private val MesesCalendarioEs = listOf(
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+)
+
+private val MesesCalendarioEn = listOf(
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+)
+
+private val DiasSemanaCalendarioEs = listOf("L", "M", "M", "J", "V", "S", "D")
+private val DiasSemanaCalendarioEn = listOf("M", "T", "W", "T", "F", "S", "S")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarioScreen(
@@ -43,9 +56,9 @@ fun CalendarioScreen(
     onVolver: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
-    val esNocturno = LocalLorePreferencias.current.modoNocturno
-    val esIngles = LocalLorePreferencias.current.idioma == IdiomaLore.INGLES
+    val bordeSutil = colores.bordeSutilDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
+    val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
 
     val hoyCalendar = remember { Calendar.getInstance(ZonaChileCalendario, LocaleChileCalendario) }
     val anioHoy = hoyCalendar.get(Calendar.YEAR)
@@ -53,8 +66,8 @@ fun CalendarioScreen(
     val diaHoy = hoyCalendar.get(Calendar.DAY_OF_MONTH)
     val fechaHoy = remember { formatearFechaChile(anioHoy, mesHoy, diaHoy) }
 
-    var anioMostrado by remember { mutableStateOf(anioHoy) }
-    var mesMostrado by remember { mutableStateOf(mesHoy) }
+    var anioMostrado by remember { mutableIntStateOf(anioHoy) }
+    var mesMostrado by remember { mutableIntStateOf(mesHoy) }
     var fechaSeleccionada by remember { mutableStateOf(fechaHoy) }
 
     val misionesPorFecha = remember(uiState.misiones) {
@@ -72,22 +85,8 @@ fun CalendarioScreen(
 
     val misionesDelDia = misionesPorFecha[fechaSeleccionada].orEmpty()
 
-    val nombresMeses = if (esIngles) {
-        listOf(
-            "January", "February", "March", "April", "May", "June",
-            "July", "August", "September", "October", "November", "December"
-        )
-    } else {
-        listOf(
-            "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-            "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
-        )
-    }
-    val diasSemana = if (esIngles) {
-        listOf("M", "T", "W", "T", "F", "S", "S")
-    } else {
-        listOf("L", "M", "M", "J", "V", "S", "D")
-    }
+    val nombresMeses = if (esIngles) MesesCalendarioEn else MesesCalendarioEs
+    val diasSemana = if (esIngles) DiasSemanaCalendarioEn else DiasSemanaCalendarioEs
 
     val celdasMes = remember(anioMostrado, mesMostrado) {
         val cal = Calendar.getInstance(ZonaChileCalendario, LocaleChileCalendario).apply {
@@ -165,7 +164,7 @@ fun CalendarioScreen(
                             }
                         }
                     )
-                    HorizontalDivider(thickness = grosorBorde, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
                 }
             },
             floatingActionButton = {
@@ -174,6 +173,11 @@ fun CalendarioScreen(
                     containerColor = colores.acentoOro,
                     contentColor = colores.sobreAcentoOro,
                     shape = RoundedCornerShape(16.dp),
+                    modifier = if (colores.esAltoContraste) {
+                        Modifier.border(bordeDestacado, colores.borde, RoundedCornerShape(16.dp))
+                    } else {
+                        Modifier
+                    },
                     icon = {
                         Icon(
                             imageVector = LoreIcons.Agregar,
@@ -202,7 +206,7 @@ fun CalendarioScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                        border = BorderStroke(grosorBorde, colores.borde),
+                        border = BorderStroke(bordeSutil, colores.borde),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Column(
@@ -233,7 +237,7 @@ fun CalendarioScreen(
 
                                 Text(
                                     text = "${nombresMeses[mesMostrado]} $anioMostrado",
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.titleLarge.conNumerosTabulares(),
                                     color = colores.textoPrincipal
                                 )
 
@@ -331,22 +335,26 @@ fun CalendarioScreen(
                     ) {
                         Text(
                             text = formatearFechaLegibleChile(fechaSeleccionada, nombresMeses, esIngles),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.conNumerosTabulares(),
                             color = colores.textoPrincipal
                         )
+                        val resumenDia = if (misionesDelDia.isEmpty()) {
+                            loreTexto(
+                                "Sin actividades agendadas para este día",
+                                "No activities scheduled for this day"
+                            )
+                        } else {
+                            lorePlural(
+                                cantidad = misionesDelDia.size,
+                                singularEs = "actividad agendada",
+                                pluralEs = "actividades agendadas",
+                                singularEn = "activity scheduled",
+                                pluralEn = "activities scheduled"
+                            )
+                        }
                         Text(
-                            text = when (misionesDelDia.size) {
-                                0 -> loreTexto(
-                                    "Sin actividades agendadas para este día",
-                                    "No activities scheduled for this day"
-                                )
-                                1 -> loreTexto("1 actividad agendada", "1 activity scheduled")
-                                else -> loreTexto(
-                                    "${misionesDelDia.size} actividades agendadas",
-                                    "${misionesDelDia.size} activities scheduled"
-                                )
-                            },
-                            style = MaterialTheme.typography.bodySmall,
+                            text = resumenDia,
+                            style = MaterialTheme.typography.bodySmall.conNumerosTabulares(),
                             color = colores.textoSecundario
                         )
                     }
@@ -355,28 +363,40 @@ fun CalendarioScreen(
                 if (misionesDelDia.isEmpty()) {
                     item {
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onCrearMisionEnFecha(fechaSeleccionada) },
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                            border = BorderStroke(grosorBorde, colores.borde)
+                            border = BorderStroke(bordeSutil, colores.borde)
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(20.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
                                     imageVector = LoreIcons.Evento,
                                     contentDescription = null,
-                                    tint = colores.textoSecundario,
+                                    tint = colores.primario,
                                     modifier = Modifier.size(30.dp)
                                 )
                                 Text(
                                     text = loreTexto("Día libre de misiones", "Quest-free day"),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = colores.textoPrincipal
+                                )
+                                Text(
+                                    text = loreTexto(
+                                        "Toca aquí o en \"Agendar aquí\" para crear una misión en esta fecha",
+                                        "Tap here or \"Schedule here\" to create a quest on this date"
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colores.textoSecundario,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -386,7 +406,6 @@ fun CalendarioScreen(
                         TarjetaMisionCalendario(
                             mision = mision,
                             fechaVisible = normalizarFechaChile(mision.fechaEntrega) ?: mision.fechaEntrega,
-                            esNocturno = esNocturno,
                             onClick = { onSeleccionarMision(mision.id) }
                         )
                     }
@@ -409,7 +428,6 @@ fun CalendarioScreen(
                         TarjetaMisionCalendario(
                             mision = mision,
                             fechaVisible = mision.fechaEntrega,
-                            esNocturno = esNocturno,
                             onClick = { onSeleccionarMision(mision.id) }
                         )
                     }
@@ -431,12 +449,12 @@ private fun CeldaDiaCalendario(
 ) {
     val colores = LocalLoreColors.current
     val fondo = when {
-        esSeleccionado -> colores.primario
+        esSeleccionado -> colores.primarioHero
         esHoy -> colores.primarioSuave
         else -> Color.Transparent
     }
     val colorNumero = when {
-        esSeleccionado -> colores.sobrePrimario
+        esSeleccionado -> colores.sobrePrimarioHero
         esHoy -> colores.primario
         else -> colores.textoPrincipal
     }
@@ -447,10 +465,18 @@ private fun CeldaDiaCalendario(
             .clip(RoundedCornerShape(12.dp))
             .background(fondo)
             .then(
-                if (esHoy && !esSeleccionado) {
-                    Modifier.border(1.5.dp, colores.primario, RoundedCornerShape(12.dp))
-                } else {
-                    Modifier
+                when {
+                    esSeleccionado -> Modifier.border(
+                        1.dp,
+                        colores.acentoOro,
+                        RoundedCornerShape(12.dp)
+                    )
+                    esHoy -> Modifier.border(
+                        1.5.dp,
+                        colores.primario,
+                        RoundedCornerShape(12.dp)
+                    )
+                    else -> Modifier
                 }
             )
             .clickable(onClick = onClick)
@@ -460,7 +486,7 @@ private fun CeldaDiaCalendario(
     ) {
         Text(
             text = "$dia",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.conNumerosTabulares(),
             fontWeight = if (esSeleccionado || esHoy) FontWeight.ExtraBold else FontWeight.SemiBold,
             color = colorNumero
         )
@@ -473,7 +499,7 @@ private fun CeldaDiaCalendario(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(if (esSeleccionado) colores.acentoOroSuave else colores.acentoOro)
+                        .background(if (esSeleccionado) colores.acentoOro else colores.acentoOro)
                 )
             }
             if (tieneCompletadas) {
@@ -481,7 +507,7 @@ private fun CeldaDiaCalendario(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(if (esSeleccionado) colores.sobrePrimario else colores.exito)
+                        .background(if (esSeleccionado) colores.sobrePrimarioHero else colores.exito)
                 )
             }
         }
@@ -513,30 +539,27 @@ private fun LeyendaPunto(color: Color, texto: String) {
 private fun TarjetaMisionCalendario(
     mision: Item,
     fechaVisible: String,
-    esNocturno: Boolean,
     onClick: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
+    val bordeSutil = colores.bordeSutilDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
 
     val colorDificultad = when {
-        mision.dificultad.contains("Oro", ignoreCase = true) -> colores.acentoOro
-        mision.dificultad.contains("Plata", ignoreCase = true) -> {
-            if (esNocturno) Color(0xFFCBD5E1) else RankSilver
-        }
-        else -> {
-            if (esNocturno) Color(0xFFE09F5A) else RankBronze
-        }
+        mision.dificultad.contains("Oro", ignoreCase = true) -> colores.rangoOro
+        mision.dificultad.contains("Plata", ignoreCase = true) -> colores.rangoPlata
+        else -> colores.rangoBronce
     }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = colores.superficie),
         border = BorderStroke(
-            width = grosorBorde,
+            width = if (mision.completada) bordeDestacado else bordeSutil,
             color = if (mision.completada) colores.exito else colores.borde
         )
     ) {
@@ -564,7 +587,7 @@ private fun TarjetaMisionCalendario(
                 )
                 Text(
                     text = "${mision.asignatura} • $fechaVisible",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.conNumerosTabulares(),
                     color = colores.textoSecundario,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -578,7 +601,7 @@ private fun TarjetaMisionCalendario(
                 Text(
                     text = "+${mision.recompensaXp} XP",
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                     color = colorDificultad
                 )
             }

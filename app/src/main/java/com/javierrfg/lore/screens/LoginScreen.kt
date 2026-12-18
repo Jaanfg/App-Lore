@@ -5,29 +5,26 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
@@ -36,7 +33,6 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
-import coil.compose.AsyncImage
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.javierrfg.lore.R
@@ -44,7 +40,6 @@ import com.javierrfg.lore.model.IdiomaLore
 import com.javierrfg.lore.ui.theme.*
 import com.javierrfg.lore.viewmodel.AuthUiState
 import kotlinx.coroutines.launch
-import java.io.File
 
 @Composable
 fun LoginScreen(
@@ -58,9 +53,11 @@ fun LoginScreen(
     onLimpiarInfo: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
-    val esIngles = LocalLorePreferencias.current.idioma == IdiomaLore.INGLES
+    val bordeSutil = colores.bordeSutilDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
+    val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
 
     var correoOUsuario by remember { mutableStateOf("") }
@@ -73,7 +70,7 @@ fun LoginScreen(
     if (mostrarDialogoRecuperacion) {
         AlertDialog(
             onDismissRequest = { mostrarDialogoRecuperacion = false },
-            containerColor = colores.superficie,
+            containerColor = colores.superficieElevada,
             icon = { Icon(LoreIcons.Correo, null, tint = colores.primario) },
             title = {
                 Text(
@@ -98,7 +95,18 @@ fun LoginScreen(
                         label = { Text(loreTexto("Correo o @usuario", "Email or @username")) },
                         leadingIcon = { Icon(LoreIcons.Correo, null, tint = colores.primario) },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                if (campoRecuperacion.trim().isNotEmpty() && !authState.cargando) {
+                                    mostrarDialogoRecuperacion = false
+                                    onRecuperarContrasena(campoRecuperacion.trim())
+                                }
+                            }
+                        ),
                         shape = RoundedCornerShape(12.dp),
                         colors = loreTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
@@ -113,8 +121,8 @@ fun LoginScreen(
                     },
                     enabled = campoRecuperacion.trim().isNotEmpty() && !authState.cargando,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primario,
-                        contentColor = colores.sobrePrimario
+                        containerColor = colores.primarioHero,
+                        contentColor = colores.sobrePrimarioHero
                     )
                 ) {
                     Text(
@@ -131,13 +139,15 @@ fun LoginScreen(
         )
     }
 
-    FondoPergaminoLore {
+    FondoPergaminoLore(marcoDoble = true) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
+                .imePadding()
+                .padding(vertical = 14.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+                .padding(horizontal = 24.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -166,20 +176,20 @@ fun LoginScreen(
 
             DivisorMedieval()
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                border = BorderStroke(grosorBorde, colores.borde),
+                border = BorderStroke(bordeSutil, colores.borde),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
                         text = loreTexto("Iniciar Sesión", "Sign In"),
@@ -205,141 +215,116 @@ fun LoginScreen(
                             )
                         },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                        ),
                         shape = RoundedCornerShape(12.dp),
                         colors = loreTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    OutlinedTextField(
-                        value = contrasena,
-                        onValueChange = {
-                            contrasena = it
-                            onLimpiarError()
-                            onLimpiarInfo()
-                        },
-                        label = { Text(loreTexto("Contraseña", "Password")) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = LoreIcons.Contrasena,
-                                contentDescription = null,
-                                tint = colores.primario
-                            )
-                        },
-                        trailingIcon = {
-                            IconButton(onClick = { mostrarContrasena = !mostrarContrasena }) {
-                                Icon(
-                                    imageVector = if (mostrarContrasena) {
-                                        LoreIcons.OcultarContrasena
-                                    } else {
-                                        LoreIcons.VerContrasena
-                                    },
-                                    contentDescription = loreTexto(
-                                        "Mostrar u ocultar contraseña",
-                                        "Show or hide password"
-                                    ),
-                                    tint = colores.textoSecundario
-                                )
-                            }
-                        },
-                        visualTransformation = if (mostrarContrasena) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = loreTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(
-                            onClick = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        OutlinedTextField(
+                            value = contrasena,
+                            onValueChange = {
+                                contrasena = it
                                 onLimpiarError()
                                 onLimpiarInfo()
-                                campoRecuperacion = correoOUsuario.trim()
-                                mostrarDialogoRecuperacion = true
                             },
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                            label = { Text(loreTexto("Contraseña", "Password")) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = LoreIcons.Contrasena,
+                                    contentDescription = null,
+                                    tint = colores.primario
+                                )
+                            },
+                            trailingIcon = {
+                                IconButton(onClick = { mostrarContrasena = !mostrarContrasena }) {
+                                    Icon(
+                                        imageVector = if (mostrarContrasena) {
+                                            LoreIcons.OcultarContrasena
+                                        } else {
+                                            LoreIcons.VerContrasena
+                                        },
+                                        contentDescription = loreTexto(
+                                            "Mostrar u ocultar contraseña",
+                                            "Show or hide password"
+                                        ),
+                                        tint = colores.textoSecundario
+                                    )
+                                }
+                            },
+                            visualTransformation = if (mostrarContrasena) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus()
+                                    if (!authState.cargando) {
+                                        onIniciarSesion(correoOUsuario.trim(), contrasena)
+                                    }
+                                }
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = loreTextFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
                         ) {
-                            Text(
-                                text = loreTexto("¿Olvidaste tu contraseña?", "Forgot your password?"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colores.primario
-                            )
+                            TextButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onLimpiarError()
+                                    onLimpiarInfo()
+                                    campoRecuperacion = correoOUsuario.trim()
+                                    mostrarDialogoRecuperacion = true
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = loreTexto("¿Olvidaste tu contraseña?", "Forgot your password?"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colores.primario
+                                )
+                            }
                         }
                     }
 
                     if (authState.mensajeInfo != null) {
-                        Surface(
-                            color = colores.exitoSuave,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(grosorBorde, colores.exito),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = LoreIcons.Completado,
-                                    contentDescription = null,
-                                    tint = colores.exito,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = authState.mensajeInfo,
-                                    color = colores.exito,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
+                        AvisoEstadoLore(mensaje = authState.mensajeInfo, esError = false)
                     }
 
                     if (authState.mensajeError != null) {
-                        Surface(
-                            color = colores.errorSuave,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(grosorBorde, colores.error),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = LoreIcons.Advertencia,
-                                    contentDescription = null,
-                                    tint = colores.error,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = authState.mensajeError,
-                                    color = colores.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
+                        AvisoEstadoLore(mensaje = authState.mensajeError, esError = true)
                     }
 
                     Button(
-                        onClick = { onIniciarSesion(correoOUsuario.trim(), contrasena) },
+                        onClick = {
+                            focusManager.clearFocus()
+                            onIniciarSesion(correoOUsuario.trim(), contrasena)
+                        },
                         enabled = !authState.cargando,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.primario,
-                            contentColor = colores.sobrePrimario
+                            containerColor = colores.primarioHero,
+                            contentColor = colores.sobrePrimarioHero
                         ),
-                        border = BorderStroke(grosorBorde, colores.acentoOro),
+                        border = BorderStroke(bordeDestacado, colores.acentoOro),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
@@ -375,6 +360,7 @@ fun LoginScreen(
 
                     OutlinedButton(
                         onClick = {
+                            focusManager.clearFocus()
                             onLimpiarError()
                             onLimpiarInfo()
                             scope.launch {
@@ -388,9 +374,9 @@ fun LoginScreen(
                         },
                         enabled = !authState.cargando,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(grosorBorde, colores.borde),
+                        border = BorderStroke(bordeSutil, colores.borde),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = colores.fondo,
+                            containerColor = colores.superficieSutil,
                             contentColor = colores.textoPrincipal
                         ),
                         modifier = Modifier
@@ -412,6 +398,7 @@ fun LoginScreen(
 
                     TextButton(
                         onClick = {
+                            focusManager.clearFocus()
                             onLimpiarError()
                             onLimpiarInfo()
                             onIrARegistro()
@@ -510,54 +497,4 @@ private tailrec fun Context.encontrarActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.encontrarActivity()
     else -> null
-}
-
-/**
- * Avatar circular compartido entre Inicio, Registro, Perfil y visor de Amigos.
- */
-@Composable
-internal fun AvatarCircularLore(
-    avatarModel: Any?,
-    iniciales: String,
-    tamano: Dp,
-    colorBorde: Color,
-    fondoIniciales: Color,
-    colorIniciales: Color,
-    modifier: Modifier = Modifier
-) {
-    val modeloNormalizado = remember(avatarModel) {
-        when (avatarModel) {
-            is String -> if (avatarModel.startsWith("/")) File(avatarModel) else avatarModel
-            else -> avatarModel
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .size(tamano)
-            .clip(CircleShape)
-            .background(fondoIniciales)
-            .border(2.dp, colorBorde, CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        if (modeloNormalizado != null) {
-            AsyncImage(
-                model = modeloNormalizado,
-                contentDescription = loreTexto("Foto de perfil", "Profile photo"),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Text(
-                text = iniciales.ifBlank { "L" },
-                style = if (tamano >= 64.dp) {
-                    MaterialTheme.typography.headlineSmall
-                } else {
-                    MaterialTheme.typography.titleMedium
-                },
-                color = colorIniciales,
-                fontWeight = FontWeight.ExtraBold
-            )
-        }
-    }
 }

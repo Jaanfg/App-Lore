@@ -1,9 +1,7 @@
 package com.javierrfg.lore.ui.theme
 
 import androidx.compose.material3.Typography
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -35,18 +33,39 @@ val NunitoFontFamily = FontFamily(
     Font(R.font.nunito_extrabold, FontWeight.Black)
 )
 
+/**
+ * Aplica dígitos tabulares de ancho fijo para contadores de XP, monedas, badges y cronómetros.
+ */
+fun TextStyle.conNumerosTabulares(): TextStyle = copy(fontFeatureSettings = "tnum")
+
 val Typography = Typography(
+    displayLarge = TextStyle(
+        fontFamily = FredokaFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 44.sp,
+        lineHeight = 52.sp,
+        letterSpacing = (-0.5).sp
+    ),
+    displayMedium = TextStyle(
+        fontFamily = FredokaFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 38.sp,
+        lineHeight = 46.sp,
+        letterSpacing = (-0.4).sp
+    ),
     displaySmall = TextStyle(
         fontFamily = FredokaFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 34.sp,
         lineHeight = 40.sp,
-        letterSpacing = (-0.4).sp,
-        shadow = Shadow(
-            color = Color.Black.copy(alpha = 0.14f),
-            offset = Offset(1.5f, 2.5f),
-            blurRadius = 3f
-        )
+        letterSpacing = (-0.3).sp
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = FredokaFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.25).sp
     ),
     headlineMedium = TextStyle(
         fontFamily = FredokaFontFamily,

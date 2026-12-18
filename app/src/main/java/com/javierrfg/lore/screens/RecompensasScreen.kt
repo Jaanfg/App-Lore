@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.javierrfg.lore.audio.EfectoSonidoLore
 import com.javierrfg.lore.audio.LocalLoreFeedback
@@ -50,6 +51,20 @@ private enum class FiltroRecompensa(val es: String, val en: String) {
     ORO("Oro", "Gold")
 }
 
+private data class ResumenTrofeos(
+    val total: Int,
+    val obtenidos: Int,
+    val bronceObtenidos: Int,
+    val bronceMeta: Int,
+    val plataObtenidos: Int,
+    val plataMeta: Int,
+    val oroObtenidos: Int,
+    val oroMeta: Int
+) {
+    val progresoTotal: Float
+        get() = if (total > 0) obtenidos.toFloat() / total.toFloat() else 0f
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecompensasScreen(
@@ -57,10 +72,9 @@ fun RecompensasScreen(
     onVolver: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
-    val preferencias = LocalLorePreferencias.current
-    val esNocturno = preferencias.modoNocturno
-    val reducirAnimaciones = preferencias.reducirAnimaciones
+    val bordeSutil = colores.bordeSutilDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
+    val reducirAnimaciones = LocalLorePreferencias.current.reducirAnimaciones
     val feedback = LocalLoreFeedback.current
 
     var filtroActivo by remember { mutableStateOf(FiltroRecompensa.TODOS) }
@@ -70,20 +84,47 @@ fun RecompensasScreen(
     }
 
     val listaRecompensas = uiState.logros
-    val totalObtenidas = listaRecompensas.count { it.obtenido }
-    val totalBronce = listaRecompensas.count { it.rango == RangoTrofeo.BRONCE && it.obtenido }
-    val metaBronce = listaRecompensas.count { it.rango == RangoTrofeo.BRONCE }
-    val totalPlata = listaRecompensas.count { it.rango == RangoTrofeo.PLATA && it.obtenido }
-    val metaPlata = listaRecompensas.count { it.rango == RangoTrofeo.PLATA }
-    val totalOro = listaRecompensas.count { it.rango == RangoTrofeo.ORO && it.obtenido }
-    val metaOro = listaRecompensas.count { it.rango == RangoTrofeo.ORO }
+    val resumen = remember(listaRecompensas) {
+        var obtenidos = 0
+        var bronceObt = 0
+        var bronceMeta = 0
+        var plataObt = 0
+        var plataMeta = 0
+        var oroObt = 0
+        var oroMeta = 0
 
-    val progresoTotal = if (listaRecompensas.isNotEmpty()) {
-        totalObtenidas.toFloat() / listaRecompensas.size.toFloat()
-    } else 0f
+        for (logro in listaRecompensas) {
+            if (logro.obtenido) obtenidos++
+            when (logro.rango) {
+                RangoTrofeo.BRONCE -> {
+                    bronceMeta++
+                    if (logro.obtenido) bronceObt++
+                }
+                RangoTrofeo.PLATA -> {
+                    plataMeta++
+                    if (logro.obtenido) plataObt++
+                }
+                RangoTrofeo.ORO -> {
+                    oroMeta++
+                    if (logro.obtenido) oroObt++
+                }
+            }
+        }
+
+        ResumenTrofeos(
+            total = listaRecompensas.size,
+            obtenidos = obtenidos,
+            bronceObtenidos = bronceObt,
+            bronceMeta = bronceMeta,
+            plataObtenidos = plataObt,
+            plataMeta = plataMeta,
+            oroObtenidos = oroObt,
+            oroMeta = oroMeta
+        )
+    }
 
     val progresoTotalAnimado by animateFloatAsState(
-        targetValue = if (animacionIniciada || reducirAnimaciones) progresoTotal.coerceIn(0f, 1f) else 0f,
+        targetValue = if (animacionIniciada || reducirAnimaciones) resumen.progresoTotal.coerceIn(0f, 1f) else 0f,
         animationSpec = if (reducirAnimaciones) snap() else tween(700, easing = FastOutSlowInEasing),
         label = "progresoTotalTrofeos"
     )
@@ -115,7 +156,7 @@ fun RecompensasScreen(
                             )
                         }
                     )
-                    HorizontalDivider(thickness = grosorBorde, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
                 }
             }
         ) { paddingValues ->
@@ -126,12 +167,13 @@ fun RecompensasScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Tarjeta resumen de trofeos
+                // Tarjeta resumen Hero de trofeos
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = colores.primario),
-                    border = BorderStroke(2.dp, colores.acentoOro)
+                    colors = CardDefaults.cardColors(containerColor = colores.primarioHero),
+                    border = BorderStroke(bordeDestacado, colores.acentoOro),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Row(
@@ -152,26 +194,23 @@ fun RecompensasScreen(
                                 Text(
                                     text = loreTexto("Vitrina de Trofeos", "Trophy Showcase"),
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = colores.sobrePrimario
+                                    color = colores.sobrePrimarioHero
                                 )
                             }
                             Text(
-                                text = "$totalObtenidas / ${listaRecompensas.size}",
-                                style = MaterialTheme.typography.titleMedium,
+                                text = "${resumen.obtenidos} / ${resumen.total}",
+                                style = MaterialTheme.typography.titleMedium.conNumerosTabulares(),
                                 color = colores.acentoOro
                             )
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        LinearProgressIndicator(
-                            progress = { progresoTotalAnimado },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(6.dp)),
-                            color = colores.acentoOro,
-                            trackColor = colores.sobrePrimario.copy(alpha = 0.25f)
+                        BarraProgresoLore(
+                            progreso = progresoTotalAnimado,
+                            alto = 10.dp,
+                            colorIndicador = colores.acentoOro,
+                            colorRiel = colores.sobrePrimarioHero.copy(alpha = 0.24f)
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -182,24 +221,24 @@ fun RecompensasScreen(
                         ) {
                             ResumenRangoTrofeo(
                                 nombre = loreTexto("Bronce", "Bronze"),
-                                obtenidos = totalBronce,
-                                total = metaBronce,
-                                colorTinte = Color(0xFFF59E0B),
-                                colorTexto = colores.sobrePrimario
+                                obtenidos = resumen.bronceObtenidos,
+                                total = resumen.bronceMeta,
+                                colorTinte = LorePaletaNocturno.rangoBronce,
+                                colorTexto = colores.sobrePrimarioHero
                             )
                             ResumenRangoTrofeo(
                                 nombre = loreTexto("Plata", "Silver"),
-                                obtenidos = totalPlata,
-                                total = metaPlata,
-                                colorTinte = Color(0xFFE2E8F0),
-                                colorTexto = colores.sobrePrimario
+                                obtenidos = resumen.plataObtenidos,
+                                total = resumen.plataMeta,
+                                colorTinte = LorePaletaNocturno.rangoPlata,
+                                colorTexto = colores.sobrePrimarioHero
                             )
                             ResumenRangoTrofeo(
                                 nombre = loreTexto("Oro", "Gold"),
-                                obtenidos = totalOro,
-                                total = metaOro,
-                                colorTinte = Color(0xFFFDE047),
-                                colorTexto = colores.sobrePrimario
+                                obtenidos = resumen.oroObtenidos,
+                                total = resumen.oroMeta,
+                                colorTinte = LorePaletaNocturno.rangoOro,
+                                colorTexto = colores.sobrePrimarioHero
                             )
                         }
                     }
@@ -208,6 +247,7 @@ fun RecompensasScreen(
                 // Filtros por estado, origen y rango
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(end = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(FiltroRecompensa.entries) { filtro ->
@@ -231,16 +271,16 @@ fun RecompensasScreen(
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = colores.superficie,
                                 labelColor = colores.textoPrincipal,
-                                selectedContainerColor = colores.primario,
-                                selectedLabelColor = colores.sobrePrimario
+                                selectedContainerColor = colores.primarioHero,
+                                selectedLabelColor = colores.sobrePrimarioHero
                             ),
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = seleccionado,
                                 borderColor = colores.borde,
                                 selectedBorderColor = colores.acentoOro,
-                                borderWidth = grosorBorde,
-                                selectedBorderWidth = grosorBorde
+                                borderWidth = bordeSutil,
+                                selectedBorderWidth = bordeDestacado
                             )
                         )
                     }
@@ -258,15 +298,17 @@ fun RecompensasScreen(
                     },
                     label = "contenidoFiltroTrofeos"
                 ) { filtro ->
-                    val listaMostrada = when (filtro) {
-                        FiltroRecompensa.OBTENIDOS -> listaRecompensas.filter { it.obtenido }
-                        FiltroRecompensa.FUTUROS -> listaRecompensas.filter { !it.obtenido }
-                        FiltroRecompensa.TABLERO -> listaRecompensas.filter { it.categoria == CategoriaLogro.TABLERO }
-                        FiltroRecompensa.ACADEMICO -> listaRecompensas.filter { it.categoria == CategoriaLogro.ACADEMICO }
-                        FiltroRecompensa.BRONCE -> listaRecompensas.filter { it.rango == RangoTrofeo.BRONCE }
-                        FiltroRecompensa.PLATA -> listaRecompensas.filter { it.rango == RangoTrofeo.PLATA }
-                        FiltroRecompensa.ORO -> listaRecompensas.filter { it.rango == RangoTrofeo.ORO }
-                        FiltroRecompensa.TODOS -> listaRecompensas
+                    val listaMostrada = remember(listaRecompensas, filtro) {
+                        when (filtro) {
+                            FiltroRecompensa.OBTENIDOS -> listaRecompensas.filter { it.obtenido }
+                            FiltroRecompensa.FUTUROS -> listaRecompensas.filter { !it.obtenido }
+                            FiltroRecompensa.TABLERO -> listaRecompensas.filter { it.categoria == CategoriaLogro.TABLERO }
+                            FiltroRecompensa.ACADEMICO -> listaRecompensas.filter { it.categoria == CategoriaLogro.ACADEMICO }
+                            FiltroRecompensa.BRONCE -> listaRecompensas.filter { it.rango == RangoTrofeo.BRONCE }
+                            FiltroRecompensa.PLATA -> listaRecompensas.filter { it.rango == RangoTrofeo.PLATA }
+                            FiltroRecompensa.ORO -> listaRecompensas.filter { it.rango == RangoTrofeo.ORO }
+                            FiltroRecompensa.TODOS -> listaRecompensas
+                        }
                     }
 
                     if (listaMostrada.isEmpty()) {
@@ -281,7 +323,7 @@ fun RecompensasScreen(
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = colores.acentoOroSuave,
-                                    border = BorderStroke(1.dp, colores.acentoOro)
+                                    border = BorderStroke(bordeSutil, colores.acentoOro)
                                 ) {
                                     Icon(
                                         imageVector = LoreIcons.Trofeo,
@@ -311,7 +353,6 @@ fun RecompensasScreen(
                             items(listaMostrada, key = { it.id }) { hito ->
                                 TarjetaRecompensa(
                                     hito = hito,
-                                    esNocturno = esNocturno,
                                     reducirAnimaciones = reducirAnimaciones
                                 )
                             }
@@ -343,7 +384,7 @@ private fun ResumenRangoTrofeo(
         )
         Text(
             text = "$nombre: $obtenidos/$total",
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
             color = colorTexto
         )
     }
@@ -352,11 +393,11 @@ private fun ResumenRangoTrofeo(
 @Composable
 private fun TarjetaRecompensa(
     hito: LogroTrofeo,
-    esNocturno: Boolean,
     reducirAnimaciones: Boolean
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
+    val bordeSutil = colores.bordeSutilDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
     val feedback = LocalLoreFeedback.current
     val scope = rememberCoroutineScope()
 
@@ -371,14 +412,15 @@ private fun TarjetaRecompensa(
         label = "progresoTrofeo_${hito.id}"
     )
 
-    val escalaTrofeo = remember { Animatable(1f) }
+    val escalaTrofeo = remember(hito.id) { Animatable(1f) }
 
     val colorTrofeo = when (hito.rango) {
-        RangoTrofeo.BRONCE -> if (esNocturno) Color(0xFFE09F5A) else RankBronze
-        RangoTrofeo.PLATA -> if (esNocturno) Color(0xFFCBD5E1) else RankSilver
-        RangoTrofeo.ORO -> colores.acentoOro
+        RangoTrofeo.BRONCE -> colores.rangoBronce
+        RangoTrofeo.PLATA -> colores.rangoPlata
+        RangoTrofeo.ORO -> colores.rangoOro
     }
     val esDeTablero = hito.categoria == CategoriaLogro.TABLERO
+    val colorContenedor = if (hito.obtenido) colores.superficie else colores.superficieSutil
 
     Card(
         modifier = Modifier
@@ -405,11 +447,12 @@ private fun TarjetaRecompensa(
                 }
             },
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.superficie),
+        colors = CardDefaults.cardColors(containerColor = colorContenedor),
         border = BorderStroke(
-            width = if (hito.obtenido) (grosorBorde + 0.5.dp) else grosorBorde,
+            width = if (hito.obtenido) bordeDestacado else bordeSutil,
             color = if (hito.obtenido) colorTrofeo else colores.borde
-        )
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (hito.obtenido) 2.dp else 0.dp)
     ) {
         Column(
             modifier = Modifier
@@ -444,7 +487,7 @@ private fun TarjetaRecompensa(
                                 "Trofeo de ${hito.rango.etiqueta}",
                                 "${hito.rango.etiqueta} trophy"
                             ),
-                            tint = if (hito.obtenido) colorTrofeo else colores.textoSecundario,
+                            tint = if (hito.obtenido) colorTrofeo else colores.textoSecundario.copy(alpha = 0.75f),
                             modifier = Modifier.size(26.dp)
                         )
                     }
@@ -453,7 +496,9 @@ private fun TarjetaRecompensa(
                         Text(
                             text = hito.titulo,
                             style = MaterialTheme.typography.titleSmall,
-                            color = colores.textoPrincipal
+                            color = if (hito.obtenido) colores.textoPrincipal else colores.textoPrincipal.copy(alpha = 0.85f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = hito.requisito,
@@ -471,13 +516,13 @@ private fun TarjetaRecompensa(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = colorTrofeo.copy(alpha = 0.16f)
+                        color = if (hito.obtenido) colorTrofeo.copy(alpha = 0.18f) else colores.borde.copy(alpha = 0.32f)
                     ) {
                         Text(
                             text = hito.rango.etiqueta.uppercase(),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelSmall,
-                            color = colorTrofeo
+                            color = if (hito.obtenido) colorTrofeo else colores.textoSecundario
                         )
                     }
 
@@ -521,14 +566,12 @@ private fun TarjetaRecompensa(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                LinearProgressIndicator(
-                    progress = { progresoAnimado },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(6.dp)),
-                    color = if (hito.obtenido) colorTrofeo else colores.primario,
-                    trackColor = colores.borde
+                BarraProgresoLore(
+                    progreso = progresoAnimado,
+                    modifier = Modifier.weight(1f),
+                    alto = 8.dp,
+                    colorIndicador = if (hito.obtenido) colorTrofeo else colores.primario,
+                    colorRiel = colores.borde.copy(alpha = 0.65f)
                 )
 
                 val progresoMostrado = hito.progresoActual.coerceAtMost(hito.meta)
@@ -542,7 +585,7 @@ private fun TarjetaRecompensa(
                 } else {
                     Text(
                         text = "$progresoMostrado / ${hito.meta}",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                         color = colores.textoSecundario
                     )
                 }

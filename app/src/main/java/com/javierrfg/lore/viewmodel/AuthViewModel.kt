@@ -15,6 +15,7 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import com.javierrfg.lore.model.DatosPrivadosUsuario
@@ -46,6 +47,12 @@ private data class ResumenEstadisticasLocal(
     val trofeosObtenidos: List<TrofeoPublico> = emptyList()
 )
 
+private sealed class ResultadoDisponibilidadUsuario {
+    data object Disponible : ResultadoDisponibilidadUsuario()
+    data object Ocupado : ResultadoDisponibilidadUsuario()
+    data class Error(val mensaje: String) : ResultadoDisponibilidadUsuario()
+}
+
 class AuthViewModel : ViewModel() {
 
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
@@ -72,9 +79,21 @@ class AuthViewModel : ViewModel() {
         private const val SUBCOLECCION_TABLERO = "tablero"
         private const val PREFS_AVATAR = "lore_avatar_prefs"
 
-        fun limpiarNombreUsuario(entrada: String): String = entrada.trim().replace(" ", "")
+        fun limpiarNombreUsuario(entrada: String): String =
+            entrada.trim().removePrefix("@").replace(" ", "")
 
-        fun claveUsuario(entrada: String): String = limpiarNombreUsuario(entrada).lowercase(Locale.ROOT)
+        fun claveUsuario(entrada: String): String =
+            limpiarNombreUsuario(entrada).lowercase(Locale.ROOT)
+
+        private fun sanitizarUsuarioSugerido(base: String): String {
+            val filtrado = base.trim()
+                .removePrefix("@")
+                .filter { c ->
+                    c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in SIGNOS_PERMITIDOS
+                }
+                .take(20)
+            return if (filtrado.length >= 3 && filtrado.any { it.isLetterOrDigit() }) filtrado else ""
+        }
 
         fun construirCorreoLore(nombreUsuario: String): String {
             val limpio = limpiarNombreUsuario(nombreUsuario)
@@ -94,8 +113,12 @@ class AuthViewModel : ViewModel() {
             return "$base$DOMINIO_LORE"
         }
 
+        /**
+         * Reglas livianas para el @usuario personalizado:
+         * no exige mayúscula, minúscula, número ni signo; solo longitud, sin espacios y caracteres válidos.
+         */
         fun obtenerFaltantesUsuario(nombreUsuario: String, esIngles: Boolean = false): List<String> {
-            val limpio = nombreUsuario.trim()
+            val limpio = nombreUsuario.trim().removePrefix("@")
             val faltantes = mutableListOf<String>()
 
             if (limpio.length !in 3..20) {
@@ -109,21 +132,44 @@ class AuthViewModel : ViewModel() {
             }
             if (tieneInvalidos) {
                 faltantes.add(
-                    if (esIngles) "Only letters, numbers, and signs ($SIGNOS_PERMITIDOS)"
-                    else "Solo letras, números y signos ($SIGNOS_PERMITIDOS)"
+                    if (esIngles) "Only letters, numbers, and optional signs ($SIGNOS_PERMITIDOS)"
+                    else "Solo letras, números y signos opcionales ($SIGNOS_PERMITIDOS)"
                 )
             }
-            if (!limpio.any { it in 'a'..'z' }) {
-                faltantes.add(if (esIngles) "At least 1 lowercase letter (a-z)" else "Al menos 1 letra minúscula (a-z)")
+            if (limpio.isNotEmpty() && !limpio.any { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }) {
+                faltantes.add(
+                    if (esIngles) "At least 1 letter or number"
+                    else "Al menos 1 letra o número"
+                )
             }
-            if (!limpio.any { it in 'A'..'Z' }) {
+            return faltantes
+        }
+
+        /**
+         * Reglas de seguridad obligatorias para contraseñas nuevas:
+         * mínimo 8 caracteres, sin espacios, mayúscula, minúscula, número y signo.
+         */
+        fun obtenerFaltantesContrasena(contrasena: String, esIngles: Boolean = false): List<String> {
+            val faltantes = mutableListOf<String>()
+
+            if (contrasena.length < 8) {
+                faltantes.add(if (esIngles) "At least 8 characters" else "Al menos 8 caracteres")
+            }
+            if (contrasena.any { it.isWhitespace() }) {
+                faltantes.add(if (esIngles) "No spaces allowed" else "Sin espacios")
+            }
+            if (!contrasena.any { it in 'A'..'Z' }) {
                 faltantes.add(if (esIngles) "At least 1 uppercase letter (A-Z)" else "Al menos 1 letra mayúscula (A-Z)")
             }
-            if (!limpio.any { it in '0'..'9' }) {
+            if (!contrasena.any { it in 'a'..'z' }) {
+                faltantes.add(if (esIngles) "At least 1 lowercase letter (a-z)" else "Al menos 1 letra minúscula (a-z)")
+            }
+            if (!contrasena.any { it in '0'..'9' }) {
                 faltantes.add(if (esIngles) "At least 1 number (0-9)" else "Al menos 1 número (0-9)")
             }
-            if (!limpio.any { it in SIGNOS_PERMITIDOS }) {
-                faltantes.add(if (esIngles) "At least 1 sign ($SIGNOS_PERMITIDOS)" else "Al menos 1 signo ($SIGNOS_PERMITIDOS)")
+            val tieneSigno = contrasena.any { c -> !c.isLetterOrDigit() && !c.isWhitespace() }
+            if (!tieneSigno) {
+                faltantes.add(if (esIngles) "At least 1 symbol (e.g. ! @ # $ % _ .)" else "Al menos 1 signo (ej. ! @ # $ % _ .)")
             }
             return faltantes
         }
@@ -188,7 +234,7 @@ class AuthViewModel : ViewModel() {
         val nombrePorDefecto = usuarioActual.displayName
             ?.trim()?.substringBefore(" ")?.takeIf { it.isNotBlank() }
             ?: correo.substringBefore("@").replaceFirstChar { it.titlecase(Locale.getDefault()) }
-        val usuarioBase = correo.substringBefore("@")
+        val usuarioBase = sanitizarUsuarioSugerido(correo.substringBefore("@"))
         val privadosBase = DatosPrivadosUsuario(nombre = nombrePorDefecto, nombreUsuario = usuarioBase)
 
         _authState.value = AuthUiState(
@@ -239,35 +285,121 @@ class AuthViewModel : ViewModel() {
         return if (faltantes.isEmpty()) null else "Tu usuario debe cumplir con: ${faltantes.joinToString(", ")}."
     }
 
+    fun validarFormatoContrasena(contrasena: String): String? {
+        val faltantes = obtenerFaltantesContrasena(contrasena, esIngles = false)
+        return if (faltantes.isEmpty()) null else "Tu contraseña debe cumplir con: ${faltantes.joinToString(", ")}."
+    }
+
     fun verificarDisponibilidadUsuario(nombreUsuario: String) {
-        val limpio = limpiarNombreUsuario(nombreUsuario)
-        val errorFormato = validarFormatoUsuario(limpio)
+        val errorFormato = validarFormatoUsuario(nombreUsuario)
         if (errorFormato != null) {
             _authState.update { it.copy(verificandoUsuario = false, usuarioDisponible = false, mensajeError = errorFormato) }
             return
         }
 
+        val limpio = limpiarNombreUsuario(nombreUsuario)
         val clave = claveUsuario(limpio)
         viewModelScope.launch {
-            _authState.update { it.copy(verificandoUsuario = true, mensajeError = null) }
-            val disponible = consultarDisponibilidadEnFirestore(clave)
-            _authState.update {
-                it.copy(
-                    verificandoUsuario = false,
-                    usuarioDisponible = disponible,
-                    mensajeError = if (!disponible) "El usuario @$limpio ya está en uso. Prueba con otro." else null
-                )
+            _authState.update { it.copy(verificandoUsuario = true, usuarioDisponible = null, mensajeError = null) }
+            when (val resultado = consultarDisponibilidadEnFirestore(clave)) {
+                ResultadoDisponibilidadUsuario.Disponible -> _authState.update {
+                    it.copy(
+                        verificandoUsuario = false,
+                        usuarioDisponible = true,
+                        mensajeError = null
+                    )
+                }
+                ResultadoDisponibilidadUsuario.Ocupado -> _authState.update {
+                    it.copy(
+                        verificandoUsuario = false,
+                        usuarioDisponible = false,
+                        mensajeError = "El usuario @$limpio ya está en uso. Prueba con otro."
+                    )
+                }
+                is ResultadoDisponibilidadUsuario.Error -> _authState.update {
+                    it.copy(
+                        verificandoUsuario = false,
+                        usuarioDisponible = null,
+                        mensajeError = resultado.mensaje
+                    )
+                }
             }
         }
     }
 
-    private suspend fun consultarDisponibilidadEnFirestore(clave: String): Boolean {
+    private suspend fun consultarDisponibilidadEnFirestore(clave: String): ResultadoDisponibilidadUsuario {
+        if (clave.isBlank()) return ResultadoDisponibilidadUsuario.Ocupado
         return try {
-            val doc = firestore.collection(COLECCION_USERNAMES).document(clave).get().await()
             val uidActual = auth.currentUser?.uid
-            !doc.exists() || (uidActual != null && doc.getString("uid") == uidActual)
-        } catch (_: Exception) {
-            true
+            val docReserva = firestore.collection(COLECCION_USERNAMES).document(clave).get().await()
+            if (docReserva.exists()) {
+                val dueno = docReserva.getString("uid")
+                if (uidActual == null || dueno != uidActual) {
+                    return ResultadoDisponibilidadUsuario.Ocupado
+                }
+            }
+
+            // Respaldo opcional para cuentas antiguas sin reserva en /usernames:
+            // aislado con runCatching para que nunca bloquee el registro con Google.
+            if (uidActual != null) {
+                val ocupadoEnPublicos = runCatching {
+                    val coincidenciaPublica = firestore.collection(COLECCION_PUBLICOS)
+                        .whereEqualTo("nombreUsuarioLower", clave)
+                        .limit(2)
+                        .get()
+                        .await()
+                    coincidenciaPublica.documents.any { it.id != uidActual }
+                }.getOrDefault(false)
+
+                if (ocupadoEnPublicos) {
+                    return ResultadoDisponibilidadUsuario.Ocupado
+                }
+            }
+
+            ResultadoDisponibilidadUsuario.Disponible
+        } catch (e: FirebaseFirestoreException) {
+            val mensaje = when (e.code) {
+                FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                    "Firestore bloqueó la consulta de /usernames (PERMISSION_DENIED). Publica 'allow get: if true;' en las reglas."
+                FirebaseFirestoreException.Code.UNAVAILABLE ->
+                    "Sin conexión a internet para verificar disponibilidad."
+                else ->
+                    "No se pudo verificar disponibilidad (${e.code.name})."
+            }
+            ResultadoDisponibilidadUsuario.Error(mensaje)
+        } catch (e: Exception) {
+            ResultadoDisponibilidadUsuario.Error(
+                e.localizedMessage ?: "No se pudo verificar disponibilidad. Revisa tu conexión."
+            )
+        }
+    }
+
+    private suspend fun reservarNombreUsuarioEnFirestore(
+        uid: String,
+        nombreUsuario: String,
+        correo: String
+    ) {
+        val clave = claveUsuario(nombreUsuario)
+        require(clave.isNotBlank()) { "Nombre de usuario inválido." }
+        firestore.collection(COLECCION_USERNAMES).document(clave).set(
+            mapOf(
+                "uid" to uid,
+                "nombreUsuario" to nombreUsuario,
+                "correo" to correo,
+                "actualizadoEn" to System.currentTimeMillis()
+            )
+        ).await()
+    }
+
+    private suspend fun liberarNombreUsuarioAnterior(uid: String, nombreUsuarioAnterior: String) {
+        val claveAnterior = claveUsuario(nombreUsuarioAnterior)
+        if (claveAnterior.isBlank()) return
+        runCatching {
+            val docRef = firestore.collection(COLECCION_USERNAMES).document(claveAnterior)
+            val snap = docRef.get().await()
+            if (snap.exists() && snap.getString("uid") == uid) {
+                docRef.delete().await()
+            }
         }
     }
 
@@ -464,7 +596,7 @@ class AuthViewModel : ViewModel() {
                 val uid = user?.uid.orEmpty()
                 val correoReal = user?.email.orEmpty()
                 val partesNombre = user?.displayName.orEmpty().trim().split(" ").filter { it.isNotBlank() }
-                val usuarioSugerido = correoReal.substringBefore("@").replace(" ", "")
+                val usuarioSugerido = sanitizarUsuarioSugerido(correoReal.substringBefore("@"))
                 val fotoGoogle = user?.photoUrl?.toString().orEmpty()
 
                 val privadosGoogle = DatosPrivadosUsuario(
@@ -480,6 +612,9 @@ class AuthViewModel : ViewModel() {
                         correoUsuario = correoReal,
                         proveedorAuth = "google",
                         cargando = false,
+                        perfilCargado = false,
+                        verificandoUsuario = false,
+                        usuarioDisponible = null,
                         mensajeError = null,
                         mensajeInfo = null,
                         requiereVerificarCorreo = false,
@@ -512,11 +647,12 @@ class AuthViewModel : ViewModel() {
         fotoUri: Uri?
     ) {
         val correoLimpio = correo.trim()
-        val usuarioLimpio = limpiarNombreUsuario(datos.nombreUsuario)
-        validarFormatoUsuario(usuarioLimpio)?.let { err ->
+        validarFormatoUsuario(datos.nombreUsuario)?.let { err ->
             _authState.update { it.copy(mensajeError = err) }
             return
         }
+        val usuarioLimpio = limpiarNombreUsuario(datos.nombreUsuario)
+
         if (correoLimpio.isBlank() || !Patterns.EMAIL_ADDRESS.matcher(correoLimpio).matches()) {
             _authState.update { it.copy(mensajeError = "Ingresa un correo electrónico real y válido.") }
             return
@@ -525,8 +661,8 @@ class AuthViewModel : ViewModel() {
             _authState.update { it.copy(mensajeError = "Usa un correo electrónico real (como Gmail u Outlook) para poder verificar tu cuenta.") }
             return
         }
-        if (contrasena.length < 8) {
-            _authState.update { it.copy(mensajeError = "La contraseña debe tener al menos 8 caracteres.") }
+        validarFormatoContrasena(contrasena)?.let { err ->
+            _authState.update { it.copy(mensajeError = err) }
             return
         }
         if (contrasena != confirmarContrasena) {
@@ -542,19 +678,70 @@ class AuthViewModel : ViewModel() {
 
         viewModelScope.launch {
             _authState.update { it.copy(cargando = true, mensajeError = null, mensajeInfo = null) }
-            if (!consultarDisponibilidadEnFirestore(clave)) {
-                _authState.update {
-                    it.copy(cargando = false, usuarioDisponible = false, mensajeError = "El usuario @$usuarioLimpio ya existe. Elige otro nombre de usuario.")
+
+            when (val disponibilidad = consultarDisponibilidadEnFirestore(clave)) {
+                ResultadoDisponibilidadUsuario.Ocupado -> {
+                    _authState.update {
+                        it.copy(
+                            cargando = false,
+                            usuarioDisponible = false,
+                            mensajeError = "El usuario @$usuarioLimpio ya existe. Elige otro nombre de usuario."
+                        )
+                    }
+                    return@launch
                 }
-                return@launch
+                is ResultadoDisponibilidadUsuario.Error -> {
+                    _authState.update {
+                        it.copy(
+                            cargando = false,
+                            mensajeError = disponibilidad.mensaje
+                        )
+                    }
+                    return@launch
+                }
+                ResultadoDisponibilidadUsuario.Disponible -> Unit
             }
 
+            var usuarioRecienCreado: FirebaseUser? = null
             try {
                 val fotoSincronizada = fotoUri?.let { AvatarSyncHelper.comprimirUriADataUri(context, it) }.orEmpty()
 
                 val user = auth.createUserWithEmailAndPassword(correoLimpio, contrasena).await().user
                     ?: throw IllegalStateException("Usuario no creado")
+                usuarioRecienCreado = user
                 val uid = user.uid
+
+                val sigueDisponible = consultarDisponibilidadEnFirestore(clave)
+                if (sigueDisponible != ResultadoDisponibilidadUsuario.Disponible) {
+                    runCatching { user.delete().await() }
+                    val msg = if (sigueDisponible is ResultadoDisponibilidadUsuario.Error) {
+                        sigueDisponible.mensaje
+                    } else {
+                        "El usuario @$usuarioLimpio ya está en uso. Elige otro nombre de usuario."
+                    }
+                    _authState.update {
+                        it.copy(
+                            cargando = false,
+                            usuarioDisponible = if (sigueDisponible is ResultadoDisponibilidadUsuario.Ocupado) false else null,
+                            mensajeError = msg
+                        )
+                    }
+                    return@launch
+                }
+
+                try {
+                    reservarNombreUsuarioEnFirestore(uid, usuarioLimpio, correoLimpio)
+                } catch (_: Exception) {
+                    runCatching { user.delete().await() }
+                    _authState.update {
+                        it.copy(
+                            cargando = false,
+                            usuarioDisponible = false,
+                            mensajeError = "El usuario @$usuarioLimpio ya fue tomado por otra persona. Elige otro."
+                        )
+                    }
+                    return@launch
+                }
 
                 val privados = DatosPrivadosUsuario(
                     nombre = datos.nombre.trim(),
@@ -611,6 +798,9 @@ class AuthViewModel : ViewModel() {
                     it.copy(cargando = false, mensajeError = "El correo $correoLimpio ya está registrado. Inicia sesión o usa otro correo.")
                 }
             } catch (e: Exception) {
+                if (usuarioRecienCreado != null && !_authState.value.estaAutenticado) {
+                    runCatching { usuarioRecienCreado.delete().await() }
+                }
                 _authState.update {
                     it.copy(cargando = false, mensajeError = e.localizedMessage ?: "No fue posible registrar la cuenta. Intenta nuevamente.")
                 }
@@ -625,11 +815,11 @@ class AuthViewModel : ViewModel() {
     ) {
         val user = auth.currentUser ?: return
         val uid = user.uid
-        val usuarioLimpio = limpiarNombreUsuario(datos.nombreUsuario)
-        validarFormatoUsuario(usuarioLimpio)?.let { err ->
+        validarFormatoUsuario(datos.nombreUsuario)?.let { err ->
             _authState.update { it.copy(mensajeError = err) }
             return
         }
+        val usuarioLimpio = limpiarNombreUsuario(datos.nombreUsuario)
         validarCamposPerfil(datos)?.let { err ->
             _authState.update { it.copy(mensajeError = err) }
             return
@@ -638,14 +828,49 @@ class AuthViewModel : ViewModel() {
         val clave = claveUsuario(usuarioLimpio)
         viewModelScope.launch {
             _authState.update { it.copy(cargando = true, mensajeError = null) }
-            if (!consultarDisponibilidadEnFirestore(clave)) {
-                _authState.update {
-                    it.copy(cargando = false, usuarioDisponible = false, mensajeError = "El usuario @$usuarioLimpio ya está ocupado. Elige otro.")
+
+            when (val disponibilidad = consultarDisponibilidadEnFirestore(clave)) {
+                ResultadoDisponibilidadUsuario.Ocupado -> {
+                    _authState.update {
+                        it.copy(
+                            cargando = false,
+                            usuarioDisponible = false,
+                            mensajeError = "El usuario @$usuarioLimpio ya está ocupado. Elige otro."
+                        )
+                    }
+                    return@launch
                 }
-                return@launch
+                is ResultadoDisponibilidadUsuario.Error -> {
+                    _authState.update {
+                        it.copy(
+                            cargando = false,
+                            mensajeError = disponibilidad.mensaje
+                        )
+                    }
+                    return@launch
+                }
+                ResultadoDisponibilidadUsuario.Disponible -> Unit
             }
 
             try {
+                try {
+                    reservarNombreUsuarioEnFirestore(uid, usuarioLimpio, user.email.orEmpty())
+                } catch (e: FirebaseFirestoreException) {
+                    val msg = if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        "No se pudo reservar @$usuarioLimpio. Puede estar tomado por otra cuenta o faltar permiso de escritura en /usernames."
+                    } else {
+                        "No se pudo reservar @$usuarioLimpio (${e.code.name}). Intenta de nuevo."
+                    }
+                    _authState.update {
+                        it.copy(
+                            cargando = false,
+                            usuarioDisponible = if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) false else null,
+                            mensajeError = msg
+                        )
+                    }
+                    return@launch
+                }
+
                 val privados = DatosPrivadosUsuario(
                     nombre = datos.nombre.trim(),
                     apellido = datos.apellido.trim(),
@@ -707,11 +932,48 @@ class AuthViewModel : ViewModel() {
             return
         }
 
+        val estadoActual = _authState.value
+        val usuarioAnterior = estadoActual.datosPrivados.nombreUsuario
+        val entradaUsuario = datos.nombreUsuario.ifBlank { usuarioAnterior }
+        val usuarioFinal = limpiarNombreUsuario(entradaUsuario)
+        val cambioUsuario = claveUsuario(usuarioFinal) != claveUsuario(usuarioAnterior)
+
+        if (cambioUsuario) {
+            validarFormatoUsuario(entradaUsuario)?.let { err ->
+                _authState.update { it.copy(mensajeError = err) }
+                return
+            }
+        }
+
         viewModelScope.launch {
             _authState.update { it.copy(cargando = true, mensajeError = null, mensajePerfil = null) }
             try {
-                val estadoActual = _authState.value
-                val usuarioFinal = limpiarNombreUsuario(datos.nombreUsuario.ifBlank { estadoActual.datosPrivados.nombreUsuario })
+                if (cambioUsuario) {
+                    val claveNueva = claveUsuario(usuarioFinal)
+                    when (val disponibilidad = consultarDisponibilidadEnFirestore(claveNueva)) {
+                        ResultadoDisponibilidadUsuario.Ocupado -> {
+                            _authState.update {
+                                it.copy(
+                                    cargando = false,
+                                    usuarioDisponible = false,
+                                    mensajeError = "El usuario @$usuarioFinal ya está en uso. Elige otro."
+                                )
+                            }
+                            return@launch
+                        }
+                        is ResultadoDisponibilidadUsuario.Error -> {
+                            _authState.update {
+                                it.copy(
+                                    cargando = false,
+                                    mensajeError = disponibilidad.mensaje
+                                )
+                            }
+                            return@launch
+                        }
+                        ResultadoDisponibilidadUsuario.Disponible -> Unit
+                    }
+                    reservarNombreUsuarioEnFirestore(uid, usuarioFinal, estadoActual.correoUsuario)
+                }
 
                 val cambioFoto = eliminarFoto || nuevaFotoUri != null
                 val fotoSincronizada = when {
@@ -746,6 +1008,10 @@ class AuthViewModel : ViewModel() {
                     ubicacionActualizadaEn = actualPub.ubicacionActualizadaEn
                 )
                 guardarPrivadoYPublicoEnFirestore(uid, estadoActual.correoUsuario, estadoActual.proveedorAuth, privados, publico)
+
+                if (cambioUsuario) {
+                    liberarNombreUsuarioAnterior(uid, usuarioAnterior)
+                }
 
                 if (cambioFoto) {
                     eliminarFotoLocalInterna(context, uid)
@@ -997,14 +1263,7 @@ class AuthViewModel : ViewModel() {
         }
 
         if (nombreUsuario.isNotBlank()) {
-            val clave = claveUsuario(nombreUsuario)
-            runCatching {
-                val docRef = firestore.collection(COLECCION_USERNAMES).document(clave)
-                val snap = docRef.get().await()
-                if (snap.exists() && snap.getString("uid") == uid) {
-                    docRef.delete().await()
-                }
-            }
+            liberarNombreUsuarioAnterior(uid, nombreUsuario)
         }
 
         runCatching {
@@ -1212,7 +1471,7 @@ class AuthViewModel : ViewModel() {
                 } else {
                     val nombreBase = _authState.value.datosPrivados.nombre
                         .ifBlank { correo.substringBefore("@").replaceFirstChar { it.titlecase(Locale.getDefault()) } }
-                    val usuarioBase = correo.substringBefore("@")
+                    val usuarioBase = sanitizarUsuarioSugerido(correo.substringBefore("@"))
                     val privadosBase = _authState.value.datosPrivados.copy(nombre = nombreBase, nombreUsuario = usuarioBase)
 
                     _authState.update {
@@ -1329,12 +1588,8 @@ class AuthViewModel : ViewModel() {
         escribirDocumentoPublico(uid, publico)
 
         if (privados.nombreUsuario.isNotBlank()) {
-            val clave = claveUsuario(privados.nombreUsuario)
             runCatching {
-                firestore.collection(COLECCION_USERNAMES).document(clave).set(
-                    mapOf("uid" to uid, "nombreUsuario" to privados.nombreUsuario, "correo" to correo, "actualizadoEn" to System.currentTimeMillis()),
-                    SetOptions.merge()
-                ).await()
+                reservarNombreUsuarioEnFirestore(uid, privados.nombreUsuario, correo)
             }
         }
     }
