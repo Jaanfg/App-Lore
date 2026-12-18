@@ -11,29 +11,28 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,7 +55,14 @@ fun LectorGrimorioScreen(
     onVolver: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
+    val view = LocalView.current
+
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose {
+            view.keepScreenOn = false
+        }
+    }
 
     if (cronica == null || !cronica.tieneDocumentoAdjunto) {
         FondoPergaminoLore {
@@ -71,7 +77,7 @@ fun LectorGrimorioScreen(
                         navigationIcon = {
                             IconButton(onClick = onVolver) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    imageVector = LoreIcons.Volver,
                                     contentDescription = loreTexto("Volver", "Back"),
                                     tint = colores.primario
                                 )
@@ -120,7 +126,7 @@ fun LectorGrimorioScreen(
                         navigationIcon = {
                             IconButton(onClick = onVolver) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    imageVector = LoreIcons.Volver,
                                     contentDescription = loreTexto("Volver", "Back"),
                                     tint = colores.primario
                                 )
@@ -159,8 +165,7 @@ fun LectorGrimorioScreen(
             LectorPdfContenido(
                 cronica = cronica,
                 onActualizarProgreso = onActualizarProgreso,
-                onVolver = onVolver,
-                grosorBorde = grosorBorde
+                onVolver = onVolver
             )
         }
 
@@ -168,8 +173,7 @@ fun LectorGrimorioScreen(
             LectorEpubContenido(
                 cronica = cronica,
                 onActualizarProgreso = onActualizarProgreso,
-                onVolver = onVolver,
-                grosorBorde = grosorBorde
+                onVolver = onVolver
             )
         }
 
@@ -194,17 +198,21 @@ fun LectorGrimorioScreen(
 private fun LectorPdfContenido(
     cronica: CronicaGrimorio,
     onActualizarProgreso: (cronicaId: String, actual: Int, total: Int) -> Unit,
-    onVolver: () -> Unit,
-    grosorBorde: androidx.compose.ui.unit.Dp
+    onVolver: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val esIngles = LocalLorePreferencias.current.idioma == IdiomaLore.INGLES
+    val bordeSutil = colores.bordeSutilDp.dp
+    val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
+    val onActualizarProgresoActual by rememberUpdatedState(onActualizarProgreso)
 
     var sesionPdf by remember { mutableStateOf<SesionPdfGrimorio?>(null) }
     var cargandoDocumento by remember { mutableStateOf(true) }
     var errorCarga by remember { mutableStateOf<String?>(null) }
 
     var paginaActual by remember(cronica.id) { mutableIntStateOf(cronica.progresoLecturaActual.coerceAtLeast(0)) }
+    var paginaSlider by remember(cronica.id) { mutableFloatStateOf(cronica.progresoLecturaActual.coerceAtLeast(0).toFloat()) }
+    var arrastrandoSlider by remember { mutableStateOf(false) }
+
     var bitmapPagina by remember { mutableStateOf<Bitmap?>(null) }
     var renderizandoPagina by remember { mutableStateOf(false) }
 
@@ -220,7 +228,9 @@ private fun LectorPdfContenido(
             onSuccess = { sesion ->
                 sesionPdf = sesion
                 val limite = (sesion.totalPaginas - 1).coerceAtLeast(0)
-                paginaActual = paginaActual.coerceIn(0, limite)
+                val paginaValida = paginaActual.coerceIn(0, limite)
+                paginaActual = paginaValida
+                paginaSlider = paginaValida.toFloat()
                 cargandoDocumento = false
             },
             onFailure = { err ->
@@ -230,10 +240,17 @@ private fun LectorPdfContenido(
         )
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(sesionPdf) {
+        val sesionActiva = sesionPdf
         onDispose {
-            sesionPdf?.close()
-            sesionPdf = null
+            bitmapPagina = null
+            sesionActiva?.close()
+        }
+    }
+
+    LaunchedEffect(paginaActual) {
+        if (!arrastrandoSlider) {
+            paginaSlider = paginaActual.toFloat()
         }
     }
 
@@ -244,10 +261,11 @@ private fun LectorPdfContenido(
         desplazamiento = Offset.Zero
         bitmapPagina = sesion.renderizarPagina(paginaActual)
         renderizandoPagina = false
-        onActualizarProgreso(cronica.id, paginaActual, sesion.totalPaginas)
+        onActualizarProgresoActual(cronica.id, paginaActual, sesion.totalPaginas)
     }
 
     val totalPaginas = sesionPdf?.totalPaginas ?: cronica.progresoLecturaTotal
+    val paginaMostradaHumana = (if (arrastrandoSlider) paginaSlider.roundToInt() else paginaActual) + 1
 
     if (mostrarIrAPagina && totalPaginas > 0) {
         DialogoIrAPagina(
@@ -274,7 +292,7 @@ private fun LectorPdfContenido(
                         navigationIcon = {
                             IconButton(onClick = onVolver) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    imageVector = LoreIcons.Volver,
                                     contentDescription = loreTexto("Volver", "Back"),
                                     tint = colores.primario
                                 )
@@ -292,10 +310,10 @@ private fun LectorPdfContenido(
                                 if (totalPaginas > 0) {
                                     Text(
                                         text = loreTexto(
-                                            "PDF • Página ${paginaActual + 1} de $totalPaginas",
-                                            "PDF • Page ${paginaActual + 1} of $totalPaginas"
+                                            "PDF • Página $paginaMostradaHumana de $totalPaginas",
+                                            "PDF • Page $paginaMostradaHumana of $totalPaginas"
                                         ),
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                                         color = colores.textoSecundario
                                     )
                                 }
@@ -310,7 +328,7 @@ private fun LectorPdfContenido(
                                 enabled = escalaZoom > 1f
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Remove,
+                                    imageVector = Icons.Rounded.Remove,
                                     contentDescription = loreTexto("Alejar", "Zoom out"),
                                     tint = colores.primario
                                 )
@@ -324,7 +342,7 @@ private fun LectorPdfContenido(
                             ) {
                                 Text(
                                     text = "${(escalaZoom * 100).roundToInt()}%",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
                                     color = colores.textoPrincipal
                                 )
                             }
@@ -333,14 +351,14 @@ private fun LectorPdfContenido(
                                 enabled = escalaZoom < 3.5f
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Add,
+                                    imageVector = LoreIcons.Agregar,
                                     contentDescription = loreTexto("Acercar", "Zoom in"),
                                     tint = colores.primario
                                 )
                             }
                         }
                     )
-                    HorizontalDivider(thickness = grosorBorde, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
                 }
             },
             bottomBar = {
@@ -351,12 +369,19 @@ private fun LectorPdfContenido(
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
                         ) {
-                            HorizontalDivider(thickness = grosorBorde, color = colores.borde)
+                            HorizontalDivider(thickness = bordeSutil, color = colores.borde)
 
                             if (totalPaginas > 1) {
                                 Slider(
-                                    value = paginaActual.toFloat(),
-                                    onValueChange = { paginaActual = it.roundToInt().coerceIn(0, totalPaginas - 1) },
+                                    value = paginaSlider.coerceIn(0f, (totalPaginas - 1).toFloat()),
+                                    onValueChange = {
+                                        arrastrandoSlider = true
+                                        paginaSlider = it
+                                    },
+                                    onValueChangeFinished = {
+                                        arrastrandoSlider = false
+                                        paginaActual = paginaSlider.roundToInt().coerceIn(0, totalPaginas - 1)
+                                    },
                                     valueRange = 0f..(totalPaginas - 1).toFloat(),
                                     colors = SliderDefaults.colors(
                                         thumbColor = colores.primario,
@@ -380,9 +405,9 @@ private fun LectorPdfContenido(
                                     onClick = { if (paginaActual > 0) paginaActual-- },
                                     enabled = paginaActual > 0,
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colores.borde)
+                                    border = BorderStroke(bordeSutil, colores.borde)
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
+                                    Icon(LoreIcons.FlechaIzquierda, contentDescription = null)
                                     Text(loreTexto("Anterior", "Prev"), style = MaterialTheme.typography.labelMedium)
                                 }
 
@@ -392,11 +417,11 @@ private fun LectorPdfContenido(
                                         .clickable { mostrarIrAPagina = true },
                                     shape = RoundedCornerShape(10.dp),
                                     color = colores.primarioSuave,
-                                    border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.4f))
+                                    border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = "${paginaActual + 1} / $totalPaginas",
-                                        style = MaterialTheme.typography.labelLarge,
+                                        text = "$paginaMostradaHumana / $totalPaginas",
+                                        style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
                                         color = colores.primario,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                                     )
@@ -406,10 +431,10 @@ private fun LectorPdfContenido(
                                     onClick = { if (paginaActual < totalPaginas - 1) paginaActual++ },
                                     enabled = paginaActual < totalPaginas - 1,
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colores.borde)
+                                    border = BorderStroke(bordeSutil, colores.borde)
                                 ) {
                                     Text(loreTexto("Siguiente", "Next"), style = MaterialTheme.typography.labelMedium)
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                                    Icon(LoreIcons.FlechaDerecha, contentDescription = null)
                                 }
                             }
                         }
@@ -421,7 +446,8 @@ private fun LectorPdfContenido(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .background(colores.fondo),
+                    .background(colores.fondo)
+                    .clipToBounds(),
                 contentAlignment = Alignment.Center
             ) {
                 when {
@@ -512,11 +538,13 @@ private fun LectorPdfContenido(
 private fun LectorEpubContenido(
     cronica: CronicaGrimorio,
     onActualizarProgreso: (cronicaId: String, actual: Int, total: Int) -> Unit,
-    onVolver: () -> Unit,
-    grosorBorde: androidx.compose.ui.unit.Dp
+    onVolver: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val esIngles = LocalLorePreferencias.current.idioma == IdiomaLore.INGLES
+    val bordeSutil = colores.bordeSutilDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
+    val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
+    val onActualizarProgresoActual by rememberUpdatedState(onActualizarProgreso)
 
     var libroCargado by remember { mutableStateOf<LibroEpubCargado?>(null) }
     var cargandoLibro by remember { mutableStateOf(true) }
@@ -549,18 +577,21 @@ private fun LectorEpubContenido(
     LaunchedEffect(libroCargado, capituloActual) {
         val epub = libroCargado ?: return@LaunchedEffect
         scrollState.scrollTo(0)
-        onActualizarProgreso(cronica.id, capituloActual, epub.capitulos.size)
+        onActualizarProgresoActual(cronica.id, capituloActual, epub.capitulos.size)
     }
 
     val totalCapitulos = libroCargado?.capitulos?.size ?: cronica.progresoLecturaTotal
     val capituloEnPantalla = libroCargado?.capitulos?.getOrNull(capituloActual)
+    val progresoCapitulos = if (totalCapitulos > 0) {
+        ((capituloActual + 1).toFloat() / totalCapitulos.toFloat()).coerceIn(0f, 1f)
+    } else 0f
 
     if (mostrarIndice && libroCargado != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { mostrarIndice = false },
             sheetState = sheetState,
-            containerColor = colores.superficie,
+            containerColor = colores.superficieElevada,
             contentColor = colores.textoPrincipal
         ) {
             Column(
@@ -575,7 +606,7 @@ private fun LectorEpubContenido(
                         "Capítulos (${libroCargado!!.capitulos.size})",
                         "Chapters (${libroCargado!!.capitulos.size})"
                     ),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleLarge.conNumerosTabulares(),
                     color = colores.textoPrincipal
                 )
                 HorizontalDivider(color = colores.borde)
@@ -594,9 +625,9 @@ private fun LectorEpubContenido(
                                     mostrarIndice = false
                                 },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (activo) colores.primarioSuave else colores.fondo,
+                            color = if (activo) colores.primarioSuave else colores.superficieSutil,
                             border = BorderStroke(
-                                width = if (activo) grosorBorde else 1.dp,
+                                width = if (activo) bordeDestacado else bordeSutil,
                                 color = if (activo) colores.primario else colores.borde
                             )
                         ) {
@@ -609,7 +640,7 @@ private fun LectorEpubContenido(
                             ) {
                                 Text(
                                     text = "${cap.indice + 1}.",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
                                     color = colores.primario
                                 )
                                 Text(
@@ -642,7 +673,7 @@ private fun LectorEpubContenido(
                         navigationIcon = {
                             IconButton(onClick = onVolver) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    imageVector = LoreIcons.Volver,
                                     contentDescription = loreTexto("Volver", "Back"),
                                     tint = colores.primario
                                 )
@@ -664,7 +695,7 @@ private fun LectorEpubContenido(
                                             "EPUB • Capítulo ${capituloActual + 1} de $totalCapitulos",
                                             "EPUB • Chapter ${capituloActual + 1} of $totalCapitulos"
                                         ),
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                                         color = colores.textoSecundario
                                     )
                                 }
@@ -688,7 +719,7 @@ private fun LectorEpubContenido(
                             if (libroCargado != null) {
                                 IconButton(onClick = { mostrarIndice = true }) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.List,
+                                        imageVector = Icons.AutoMirrored.Rounded.List,
                                         contentDescription = loreTexto("Índice de capítulos", "Chapter index"),
                                         tint = colores.primario
                                     )
@@ -696,7 +727,7 @@ private fun LectorEpubContenido(
                             }
                         }
                     )
-                    HorizontalDivider(thickness = grosorBorde, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
                 }
             },
             bottomBar = {
@@ -707,7 +738,12 @@ private fun LectorEpubContenido(
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
                         ) {
-                            HorizontalDivider(thickness = grosorBorde, color = colores.borde)
+                            BarraProgresoLore(
+                                progreso = progresoCapitulos,
+                                alto = 4.dp,
+                                colorIndicador = colores.acentoOro,
+                                colorRiel = colores.borde.copy(alpha = 0.5f)
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -719,9 +755,9 @@ private fun LectorEpubContenido(
                                     onClick = { if (capituloActual > 0) capituloActual-- },
                                     enabled = capituloActual > 0,
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colores.borde)
+                                    border = BorderStroke(bordeSutil, colores.borde)
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
+                                    Icon(LoreIcons.FlechaIzquierda, contentDescription = null)
                                     Text(loreTexto("Anterior", "Prev"), style = MaterialTheme.typography.labelMedium)
                                 }
 
@@ -731,14 +767,14 @@ private fun LectorEpubContenido(
                                         .clickable { mostrarIndice = true },
                                     shape = RoundedCornerShape(10.dp),
                                     color = colores.primarioSuave,
-                                    border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.4f))
+                                    border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.45f))
                                 ) {
                                     Text(
                                         text = loreTexto(
                                             "Cap. ${capituloActual + 1} / $totalCapitulos",
                                             "Ch. ${capituloActual + 1} / $totalCapitulos"
                                         ),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
                                         color = colores.primario,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                                     )
@@ -748,10 +784,10 @@ private fun LectorEpubContenido(
                                     onClick = { if (capituloActual < totalCapitulos - 1) capituloActual++ },
                                     enabled = capituloActual < totalCapitulos - 1,
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, colores.borde)
+                                    border = BorderStroke(bordeSutil, colores.borde)
                                 ) {
                                     Text(loreTexto("Siguiente", "Next"), style = MaterialTheme.typography.labelMedium)
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                                    Icon(LoreIcons.FlechaDerecha, contentDescription = null)
                                 }
                             }
                         }
@@ -851,7 +887,7 @@ private fun DialogoIrAPagina(
 
     AlertDialog(
         onDismissRequest = onCerrar,
-        containerColor = colores.superficie,
+        containerColor = colores.superficieElevada,
         title = {
             Text(
                 text = loreTexto("Ir a la página", "Go to page"),
@@ -866,14 +902,21 @@ private fun DialogoIrAPagina(
                         "Ingresa un número entre 1 y $totalPaginas:",
                         "Enter a page number between 1 and $totalPaginas:"
                     ),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.conNumerosTabulares(),
                     color = colores.textoSecundario
                 )
                 OutlinedTextField(
                     value = entrada,
                     onValueChange = { entrada = it.filter { c -> c.isDigit() }.take(5) },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Go
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onGo = { if (valido) numero?.let(onConfirmar) }
+                    ),
+                    textStyle = MaterialTheme.typography.bodyLarge.conNumerosTabulares(),
                     shape = RoundedCornerShape(12.dp),
                     colors = loreTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
@@ -885,16 +928,16 @@ private fun DialogoIrAPagina(
                 onClick = { numero?.let(onConfirmar) },
                 enabled = valido,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = colores.primario,
-                    contentColor = colores.sobrePrimario
+                    containerColor = colores.primarioHero,
+                    contentColor = colores.sobrePrimarioHero
                 )
             ) {
-                Text(loreTexto("Ir", "Go"))
+                Text(loreTexto("Ir", "Go"), style = MaterialTheme.typography.labelLarge)
             }
         },
         dismissButton = {
             TextButton(onClick = onCerrar) {
-                Text(loreTexto("Cancelar", "Cancel"))
+                Text(loreTexto("Cancelar", "Cancel"), color = colores.textoSecundario)
             }
         }
     )
@@ -914,8 +957,8 @@ private fun EstadoMensajeLector(
     ) {
         Card(
             shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(colores.bordeGrosorDp.dp, colores.borde),
+            colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
+            border = BorderStroke(colores.bordeSutilDp.dp, colores.borde),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -926,7 +969,7 @@ private fun EstadoMensajeLector(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Warning,
+                    imageVector = LoreIcons.Advertencia,
                     contentDescription = null,
                     tint = colores.acentoOro,
                     modifier = Modifier.size(40.dp)
@@ -947,11 +990,15 @@ private fun EstadoMensajeLector(
                     onClick = onVolver,
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primario,
-                        contentColor = colores.sobrePrimario
-                    )
+                        containerColor = colores.primarioHero,
+                        contentColor = colores.sobrePrimarioHero
+                    ),
+                    border = BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro)
                 ) {
-                    Text(loreTexto("Volver al Grimorio", "Back to Grimoire"))
+                    Text(
+                        text = loreTexto("Volver al Grimorio", "Back to Grimoire"),
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             }
         }

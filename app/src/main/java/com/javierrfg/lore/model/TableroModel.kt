@@ -2,37 +2,126 @@ package com.javierrfg.lore.model
 
 enum class BiomaTablero(
     val titulo: String,
-    val subtitulo: String
+    val subtitulo: String,
+    val tituloEn: String,
+    val subtituloEn: String
 ) {
-    ALDEA_INICIO("Aldea de Inicio", "Primeros pasos de tu campaña académica"),
-    BOSQUE_SUSURROS("Bosque de los Susurros", "Rutas bifurcadas entre seguridad y botín"),
-    PANTANO_MALDITO("Pantano Maldito", "Bruma espesa y atajo por Puerta Sellada"),
-    CIUDADELA_JEFE("Ciudadela del Jefe", "Asalto final al guardián del semestre")
+    ALDEA_INICIO(
+        titulo = "Aldea de Inicio",
+        subtitulo = "Primeros pasos de tu campaña académica",
+        tituloEn = "Starting Village",
+        subtituloEn = "First steps of your academic campaign"
+    ),
+    BOSQUE_SUSURROS(
+        titulo = "Bosque de los Susurros",
+        subtitulo = "Rutas bifurcadas entre seguridad y botín",
+        tituloEn = "Whispering Forest",
+        subtituloEn = "Branching paths between safety and loot"
+    ),
+    PANTANO_MALDITO(
+        titulo = "Pantano Maldito",
+        subtitulo = "Bruma espesa y atajo por Puerta Sellada",
+        tituloEn = "Cursed Swamp",
+        subtituloEn = "Thick mist and a Sealed Gate shortcut"
+    ),
+    CIUDADELA_JEFE(
+        titulo = "Ciudadela del Jefe",
+        subtitulo = "Asalto final al guardián del semestre",
+        tituloEn = "Boss Citadel",
+        subtituloEn = "Final assault on the semester guardian"
+    )
 }
 
 enum class TipoCasilla(
     val titulo: String,
-    val descripcion: String
+    val descripcion: String,
+    val tituloEn: String,
+    val descripcionEn: String
 ) {
-    CAMINO_REAL("Camino Real", "Avance seguro con recompensa base de monedas."),
-    COFRE_GREMIO("Cofre del Gremio", "Entrega monedas, objetos útiles o un dado adicional."),
-    PUERTA_SELLADA("Puerta Sellada", "Atajo directo hacia la Ciudadela. Exige 1 Llave."),
-    TRAMPA_FOSO("Trampa de Foso", "Hace retroceder casillas o descuenta monedas. Se evita con Escudo de Trampa."),
-    PANTANO_MALDICION("Pantano Maldito", "Aplica Ralentizado: reduce a la mitad tu próximo dado."),
-    EMBOSCADA_BANDIDOS("Emboscada de Bandidos", "Dispara un duelo rápido de dados para defender tu botín."),
-    TABERNA_MERCADER("Taberna del Mercader", "Tienda táctica para comprar Escudos de Trampa, Pociones o Dados Cargados."),
-    CASILLA_DUELO("Arena de Duelo", "Desafío de dados con gran recompensa extra si ganas."),
-    CIUDADELA_JEFE("Ciudadela del Jefe", "Desafía al Jefe de la campaña según tu nivel académico.")
+    CAMINO_REAL(
+        titulo = "Camino Real",
+        descripcion = "Avance seguro con recompensa base de monedas.",
+        tituloEn = "Royal Road",
+        descripcionEn = "Safe progress with a base coin reward."
+    ),
+    COFRE_GREMIO(
+        titulo = "Cofre del Gremio",
+        descripcion = "Entrega monedas, objetos útiles o un dado adicional.",
+        tituloEn = "Guild Chest",
+        descripcionEn = "Grants coins, useful items, or an extra die."
+    ),
+    PUERTA_SELLADA(
+        titulo = "Puerta Sellada",
+        descripcion = "Atajo directo hacia la Ciudadela. Exige 1 Llave.",
+        tituloEn = "Sealed Gate",
+        descripcionEn = "Direct shortcut to the Citadel. Requires 1 Key."
+    ),
+    TRAMPA_FOSO(
+        titulo = "Trampa de Foso",
+        descripcion = "Hace retroceder casillas o descuenta monedas. Se evita con Escudo de Trampa.",
+        tituloEn = "Pit Trap",
+        descripcionEn = "Pushes you back or deducts coins. Blocked by a Trap Shield."
+    ),
+    PANTANO_MALDICION(
+        titulo = "Pantano Maldito",
+        descripcion = "Aplica Ralentizado: reduce a la mitad tu próximo dado.",
+        tituloEn = "Cursed Swamp",
+        descripcionEn = "Applies Slowed: halves your next die roll."
+    ),
+    EMBOSCADA_BANDIDOS(
+        titulo = "Emboscada de Bandidos",
+        descripcion = "Dispara un duelo rápido de dados para defender tu botín.",
+        tituloEn = "Bandit Ambush",
+        descripcionEn = "Triggers a quick dice duel to defend your loot."
+    ),
+    TABERNA_MERCADER(
+        titulo = "Taberna del Mercader",
+        descripcion = "Tienda táctica para comprar Escudos de Trampa, Pociones o Dados Cargados.",
+        tituloEn = "Merchant's Tavern",
+        descripcionEn = "Tactical shop to buy Trap Shields, Potions, or Loaded Dice."
+    ),
+    CASILLA_DUELO(
+        titulo = "Arena de Duelo",
+        descripcion = "Desafío de dados con gran recompensa extra si ganas.",
+        tituloEn = "Duel Arena",
+        descripcionEn = "Dice challenge with a major bonus reward if you win."
+    ),
+    CIUDADELA_JEFE(
+        titulo = "Ciudadela del Jefe",
+        descripcion = "Desafía al Jefe de la campaña según tu nivel académico.",
+        tituloEn = "Boss Citadel",
+        descripcionEn = "Challenge the campaign Boss based on your academic level."
+    )
 }
 
 enum class ItemTaberna(
     val nombre: String,
     val descripcion: String,
-    val costoMonedas: Int
+    val costoMonedas: Int,
+    val nombreEn: String,
+    val descripcionEn: String
 ) {
-    ESCUDO("Escudo de Trampa", "Bloquea automáticamente una Trampa de Foso en el tablero.", 40),
-    POCION("Poción Purificadora", "Limpia al instante el estado Ralentizado del Pantano.", 35),
-    DADO_CARGADO("Dado Cargado", "Asegura un tiro alto (4, 5 o 6) en tu siguiente turno.", 60)
+    ESCUDO(
+        nombre = "Escudo de Trampa",
+        descripcion = "Bloquea automáticamente una Trampa de Foso en el tablero.",
+        costoMonedas = 40,
+        nombreEn = "Trap Shield",
+        descripcionEn = "Automatically blocks one Pit Trap on the board."
+    ),
+    POCION(
+        nombre = "Poción Purificadora",
+        descripcion = "Limpia al instante el estado Ralentizado del Pantano.",
+        costoMonedas = 35,
+        nombreEn = "Purifying Potion",
+        descripcionEn = "Instantly clears the Swamp's Slowed status."
+    ),
+    DADO_CARGADO(
+        nombre = "Dado Cargado",
+        descripcion = "Asegura un tiro alto (4, 5 o 6) en tu siguiente turno.",
+        costoMonedas = 60,
+        nombreEn = "Loaded Die",
+        descripcionEn = "Guarantees a high roll (4, 5, or 6) on your next turn."
+    )
 }
 
 data class MovimientoEconomiaTablero(
@@ -46,7 +135,9 @@ data class JefeCiudadela(
     val nombre: String,
     val titulo: String,
     val nivelRequerido: Int,
-    val vidaMaxima: Int
+    val vidaMaxima: Int,
+    val nombreEn: String = nombre,
+    val tituloEn: String = titulo
 )
 
 object CatalogoJefesCiudadela {
@@ -56,10 +147,42 @@ object CatalogoJefesCiudadela {
     fun obtenerJefeParaCampana(campanasCompletadas: Int): JefeCiudadela {
         val numeroCampana = campanasCompletadas + 1
         return when (campanasCompletadas) {
-            0 -> JefeCiudadela(1, "Centinela del Umbral", "Guardián de la Primera Entrega", 3, 100)
-            1 -> JefeCiudadela(2, "Vigía de los Susurros", "Custodio del Semestre Medio", 6, 130)
-            2 -> JefeCiudadela(3, "Señor de la Procrastinación", "Tirano del Pantano", 9, 160)
-            3 -> JefeCiudadela(4, "Archiduque del Semestre", "Señor de la Ciudadela", 11, 200)
+            0 -> JefeCiudadela(
+                campanaNumero = 1,
+                nombre = "Centinela del Umbral",
+                titulo = "Guardián de la Primera Entrega",
+                nivelRequerido = 3,
+                vidaMaxima = 100,
+                nombreEn = "Threshold Sentinel",
+                tituloEn = "Guardian of the First Deadline"
+            )
+            1 -> JefeCiudadela(
+                campanaNumero = 2,
+                nombre = "Vigía de los Susurros",
+                titulo = "Custodio del Semestre Medio",
+                nivelRequerido = 6,
+                vidaMaxima = 130,
+                nombreEn = "Whispering Watcher",
+                tituloEn = "Midterm Custodian"
+            )
+            2 -> JefeCiudadela(
+                campanaNumero = 3,
+                nombre = "Señor de la Procrastinación",
+                titulo = "Tirano del Pantano",
+                nivelRequerido = 9,
+                vidaMaxima = 160,
+                nombreEn = "Lord of Procrastination",
+                tituloEn = "Tyrant of the Swamp"
+            )
+            3 -> JefeCiudadela(
+                campanaNumero = 4,
+                nombre = "Archiduque del Semestre",
+                titulo = "Señor de la Ciudadela",
+                nivelRequerido = 11,
+                vidaMaxima = 200,
+                nombreEn = "Archduke of the Semester",
+                tituloEn = "Lord of the Citadel"
+            )
             else -> {
                 val extra = campanasCompletadas - 3
                 JefeCiudadela(
@@ -67,7 +190,9 @@ object CatalogoJefesCiudadela {
                     nombre = "Soberano del Examen Final",
                     titulo = "Leyenda de la Campaña #$numeroCampana",
                     nivelRequerido = 11 + (extra * 2),
-                    vidaMaxima = 200 + (extra * 35)
+                    vidaMaxima = 200 + (extra * 35),
+                    nombreEn = "Sovereign of the Final Exam",
+                    tituloEn = "Legend of Campaign #$numeroCampana"
                 )
             }
         }

@@ -14,28 +14,25 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.LocationOff
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.LocationOff
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.javierrfg.lore.model.CronicaGrimorio
@@ -75,11 +72,14 @@ fun GrimorioFormularioScreen(
         progresoLecturaTotal: Int
     ) -> Unit,
     onLimpiarEstadoFormulario: () -> Unit,
-    onVolver: () -> Unit
+    onVolver: () -> Unit,
+    onCambiarSoloLeibles: (Boolean) -> Unit = {}
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
-    val esIngles = LocalLorePreferencias.current.idioma == IdiomaLore.INGLES
+    val bordeSutil = colores.bordeSutilDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
+    val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
+    val focusManager = LocalFocusManager.current
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -101,6 +101,9 @@ fun GrimorioFormularioScreen(
     var consultaLibro by remember(cronicaAEditar?.id) {
         mutableStateOf("")
     }
+    var resultadosExpandidos by remember(cronicaAEditar?.id) {
+        mutableStateOf(true)
+    }
     var libroSeleccionado by remember(cronicaAEditar?.id) {
         mutableStateOf(
             if (cronicaAEditar != null && cronicaAEditar.libroTitulo.isNotBlank()) {
@@ -108,7 +111,10 @@ fun GrimorioFormularioScreen(
                     claveApi = cronicaAEditar.libroClaveApi,
                     titulo = cronicaAEditar.libroTitulo,
                     autor = cronicaAEditar.libroAutor,
-                    anioPublicacion = cronicaAEditar.libroAnio
+                    anioPublicacion = cronicaAEditar.libroAnio,
+                    coverId = cronicaAEditar.libroCoverId,
+                    iaId = cronicaAEditar.libroIaId,
+                    accesoEbook = cronicaAEditar.libroAccesoEbook
                 )
             } else {
                 null
@@ -141,13 +147,27 @@ fun GrimorioFormularioScreen(
     val rutasTemporalesImportadas = remember { mutableListOf<String>() }
     val guardadoConfirmado = remember { mutableStateOf(false) }
 
-    // Errores de validacion
+    // Errores de validación
     var errorTitulo by remember { mutableStateOf<String?>(null) }
     var errorAsignatura by remember { mutableStateOf<String?>(null) }
     var errorNotas by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(cronicaAEditar?.id) {
         onPrecargarGps(cronicaAEditar?.latitud, cronicaAEditar?.longitud)
+    }
+
+    // Reabre la lista cuando llega una nueva búsqueda
+    LaunchedEffect(uiState.resultadosLibros) {
+        if (uiState.resultadosLibros.isNotEmpty()) {
+            resultadosExpandidos = true
+        }
+    }
+
+    // Autocompleta el nombre del lugar detectado por Geocoder si el campo estaba vacío
+    LaunchedEffect(uiState.lugarGpsSugerido) {
+        if (uiState.lugarGpsSugerido.isNotBlank() && nombreSantuario.isBlank()) {
+            nombreSantuario = uiState.lugarGpsSugerido
+        }
     }
 
     LaunchedEffect(uiState.guardadoExitoso) {
@@ -160,7 +180,6 @@ fun GrimorioFormularioScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            // Si el usuario salió sin guardar, elimina archivos temporales importados en esta sesión
             val rutaConservada = if (guardadoConfirmado.value) documentoRutaLocal else ""
             rutasTemporalesImportadas
                 .filter { it.isNotBlank() && it != rutaOriginalGuardada && it != rutaConservada }
@@ -169,7 +188,6 @@ fun GrimorioFormularioScreen(
         }
     }
 
-    // Selector nativo de documentos (PDF y EPUB)
     val lanzadorDocumento = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -184,7 +202,6 @@ fun GrimorioFormularioScreen(
             )
             resultado.fold(
                 onSuccess = { importado ->
-                    // Si ya había un temporal previo en esta edición, se limpia
                     if (documentoRutaLocal.isNotBlank() && documentoRutaLocal != rutaOriginalGuardada) {
                         GrimorioDocumentoHelper.eliminarArchivoLocal(documentoRutaLocal)
                     }
@@ -215,7 +232,6 @@ fun GrimorioFormularioScreen(
         }
     }
 
-    // Permisos de ubicacion
     val lanzadorPermisoGps = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permisos ->
@@ -243,7 +259,7 @@ fun GrimorioFormularioScreen(
                         navigationIcon = {
                             IconButton(onClick = onVolver) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    imageVector = LoreIcons.Volver,
                                     contentDescription = loreTexto("Volver", "Back"),
                                     tint = colores.primario
                                 )
@@ -257,12 +273,11 @@ fun GrimorioFormularioScreen(
                                     loreTexto("Nueva Crónica", "New Chronicle")
                                 },
                                 style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.ExtraBold,
                                 color = colores.textoPrincipal
                             )
                         }
                     )
-                    HorizontalDivider(thickness = grosorBorde, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
                 }
             }
         ) { paddingValues ->
@@ -270,52 +285,80 @@ fun GrimorioFormularioScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
+                    .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
 
-                // 1. BUSQUEDA REAL EN API EXTERNA
+                // 1. BIBLIOGRAFÍA (Open Library)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                    border = BorderStroke(grosorBorde, colores.borde)
+                    border = BorderStroke(bordeSutil, colores.borde)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                contentDescription = null,
-                                tint = colores.primario
-                            )
-                            Text(
-                                text = loreTexto(
-                                    "Bibliografía (Open Library)",
-                                    "Bibliography (Open Library)"
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = LoreIcons.Libro,
+                                    contentDescription = null,
+                                    tint = colores.primario
+                                )
+                                Text(
+                                    text = loreTexto("Bibliografía", "Bibliography"),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colores.textoPrincipal
+                                )
+                            }
+
+                            FilterChip(
+                                selected = uiState.soloLibrosLeibles,
+                                onClick = { onCambiarSoloLeibles(!uiState.soloLibrosLeibles) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = loreTexto("Solo leíbles", "Readable only"),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = colores.superficieSutil,
+                                    labelColor = colores.textoSecundario,
+                                    iconColor = colores.primario,
+                                    selectedContainerColor = colores.primarioHero,
+                                    selectedLabelColor = colores.sobrePrimarioHero,
+                                    selectedLeadingIconColor = colores.acentoOro
                                 ),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = colores.textoPrincipal
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = uiState.soloLibrosLeibles,
+                                    borderColor = colores.borde,
+                                    selectedBorderColor = colores.acentoOro,
+                                    borderWidth = bordeSutil,
+                                    selectedBorderWidth = bordeDestacado
+                                )
                             )
                         }
-
-                        Text(
-                            text = loreTexto(
-                                "Busca un libro sobre tu asignatura y vincúlalo a esta crónica.",
-                                "Search a book about your subject and link it to this chronicle."
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colores.textoSecundario
-                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -325,18 +368,31 @@ fun GrimorioFormularioScreen(
                             OutlinedTextField(
                                 value = consultaLibro,
                                 onValueChange = { consultaLibro = it },
-                                label = {
-                                    Text(
-                                        loreTexto(
-                                            "",
-                                            ""
-                                        )
-                                    )
+                                label = { Text(loreTexto("Buscar libro o tema", "Search book or topic")) },
+                                placeholder = {
+                                    Text(loreTexto("Ej: Clean Code, Cálculo...", "E.g.: Clean Code, Calculus..."))
                                 },
+                                trailingIcon = if (consultaLibro.isNotBlank()) {
+                                    {
+                                        IconButton(onClick = { consultaLibro = "" }) {
+                                            Icon(
+                                                imageVector = LoreIcons.Cerrar,
+                                                contentDescription = loreTexto("Limpiar", "Clear"),
+                                                tint = colores.textoSecundario
+                                            )
+                                        }
+                                    }
+                                } else null,
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    imeAction = ImeAction.Search
+                                ),
                                 keyboardActions = KeyboardActions(
-                                    onSearch = { onBuscarLibros(consultaLibro) }
+                                    onSearch = {
+                                        focusManager.clearFocus()
+                                        onBuscarLibros(consultaLibro)
+                                    }
                                 ),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = loreTextFieldColors(),
@@ -344,17 +400,22 @@ fun GrimorioFormularioScreen(
                             )
 
                             Button(
-                                onClick = { onBuscarLibros(consultaLibro) },
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onBuscarLibros(consultaLibro)
+                                },
                                 enabled = !uiState.buscandoLibros,
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = colores.primario,
-                                    contentColor = colores.sobrePrimario
+                                    containerColor = colores.primarioHero,
+                                    contentColor = colores.sobrePrimarioHero
                                 ),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp)
+                                border = BorderStroke(bordeDestacado, colores.acentoOro),
+                                contentPadding = PaddingValues(horizontal = 14.dp),
+                                modifier = Modifier.height(56.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Search,
+                                    imageVector = LoreIcons.Buscar,
                                     contentDescription = loreTexto("Buscar libros", "Search books")
                                 )
                             }
@@ -365,19 +426,22 @@ fun GrimorioFormularioScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),
                                 color = colores.acentoOroSuave,
-                                border = BorderStroke(grosorBorde, colores.acentoOro)
+                                border = BorderStroke(bordeDestacado, colores.acentoOro)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(12.dp),
+                                    modifier = Modifier.padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = null,
-                                        tint = colores.exito
+                                    PortadaLibroOpenLibrary(
+                                        urlPortada = libro.urlPortada,
+                                        ancho = 40.dp,
+                                        alto = 56.dp
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
                                         Text(
                                             text = loreTexto("Libro vinculado", "Linked book"),
                                             style = MaterialTheme.typography.labelSmall,
@@ -388,26 +452,39 @@ fun GrimorioFormularioScreen(
                                             text = libro.titulo,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = colores.textoPrincipal
+                                            color = colores.textoPrincipal,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         val infoLibro = buildString {
                                             append(libro.autor)
                                             if (libro.anioPublicacion != null) {
                                                 append(" • ${libro.anioPublicacion}")
                                             }
-                                            if (libro.claveApi.isNotBlank()) {
-                                                append(" • ${libro.claveApi}")
-                                            }
                                         }
                                         Text(
                                             text = infoLibro,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colores.textoSecundario
+                                            style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                            color = colores.textoSecundario,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                        if (libro.tieneLecturaOnline) {
+                                            Text(
+                                                text = if (libro.esLecturaLibre) {
+                                                    loreTexto("Disponible para lectura libre", "Available for free reading")
+                                                } else {
+                                                    loreTexto("Disponible por préstamo web", "Available for web borrow")
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = colores.exito
+                                            )
+                                        }
                                     }
                                     IconButton(onClick = { libroSeleccionado = null }) {
                                         Icon(
-                                            imageVector = Icons.Default.Close,
+                                            imageVector = LoreIcons.Cerrar,
                                             contentDescription = loreTexto("Quitar libro", "Remove book"),
                                             tint = colores.textoPrincipal
                                         )
@@ -426,14 +503,14 @@ fun GrimorioFormularioScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(22.dp),
+                                        modifier = Modifier.size(20.dp),
                                         strokeWidth = 2.5.dp,
                                         color = colores.primario
                                     )
                                     Text(
                                         text = loreTexto(
-                                            "Consultando catálogo de Open Library...",
-                                            "Searching Open Library catalog..."
+                                            "Consultando Open Library...",
+                                            "Searching Open Library..."
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colores.textoPrincipal
@@ -442,41 +519,25 @@ fun GrimorioFormularioScreen(
                             }
 
                             uiState.errorApi != null -> {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = colores.errorSuave,
-                                    border = BorderStroke(grosorBorde, colores.error)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = uiState.errorApi,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colores.error,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        if (uiState.ultimaConsultaApi.isNotBlank()) {
-                                            OutlinedButton(
-                                                onClick = onReintentarBusqueda,
-                                                border = BorderStroke(grosorBorde, colores.error),
-                                                colors = ButtonDefaults.outlinedButtonColors(
-                                                    contentColor = colores.error
-                                                )
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Refresh,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = loreTexto("Reintentar", "Retry"),
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AvisoEstadoLore(mensaje = uiState.errorApi, esError = true)
+                                    if (uiState.ultimaConsultaApi.isNotBlank()) {
+                                        OutlinedButton(
+                                            onClick = onReintentarBusqueda,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(bordeDestacado, colores.error),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colores.error)
+                                        ) {
+                                            Icon(
+                                                imageVector = LoreIcons.Reintentar,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = loreTexto("Reintentar búsqueda", "Retry search"),
+                                                style = MaterialTheme.typography.labelLarge
+                                            )
                                         }
                                     }
                                 }
@@ -487,13 +548,20 @@ fun GrimorioFormularioScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp),
                                     color = colores.primarioSuave,
-                                    border = BorderStroke(1.dp, colores.borde)
+                                    border = BorderStroke(bordeSutil, colores.borde)
                                 ) {
                                     Text(
-                                        text = loreTexto(
-                                            "No se encontraron libros para \"${uiState.ultimaConsultaApi}\". Prueba con otra palabra clave.",
-                                            "No books found for \"${uiState.ultimaConsultaApi}\". Try another keyword."
-                                        ),
+                                        text = if (uiState.soloLibrosLeibles) {
+                                            loreTexto(
+                                                "No hay libros leíbles online para \"${uiState.ultimaConsultaApi}\". Prueba desactivando \"Solo leíbles\".",
+                                                "No online-readable books found for \"${uiState.ultimaConsultaApi}\". Try turning off \"Readable only\"."
+                                            )
+                                        } else {
+                                            loreTexto(
+                                                "No se encontraron libros para \"${uiState.ultimaConsultaApi}\". Prueba con otra palabra clave.",
+                                                "No books found for \"${uiState.ultimaConsultaApi}\". Try another keyword."
+                                            )
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colores.textoSecundario,
                                         modifier = Modifier.padding(12.dp)
@@ -502,64 +570,107 @@ fun GrimorioFormularioScreen(
                             }
 
                             uiState.resultadosLibros.isNotEmpty() -> {
-                                Text(
-                                    text = loreTexto(
-                                        "Toca un resultado para vincularlo (${uiState.resultadosLibros.size} encontrados):",
-                                        "Tap a result to link it (${uiState.resultadosLibros.size} found):"
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colores.primario
-                                )
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    uiState.resultadosLibros.take(6).forEach { libro ->
-                                        val seleccionado =
-                                            libroSeleccionado?.claveApi == libro.claveApi &&
-                                                    libro.claveApi.isNotBlank()
-                                        Surface(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    libroSeleccionado = libro
-                                                    if (titulo.isBlank()) {
-                                                        titulo = if (esIngles) {
-                                                            "Notes: ${libro.titulo}"
-                                                        } else {
-                                                            "Apuntes: ${libro.titulo}"
+                                if (!resultadosExpandidos) {
+                                    TextButton(
+                                        onClick = { resultadosExpandidos = true },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                    ) {
+                                        Text(
+                                            text = loreTexto(
+                                                "Ver otros resultados (${uiState.resultadosLibros.size})",
+                                                "Show other results (${uiState.resultadosLibros.size})"
+                                            ),
+                                            style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
+                                            color = colores.primario
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = loreTexto(
+                                            "Toca un libro para vincularlo (${uiState.resultadosLibros.size}):",
+                                            "Tap a book to link it (${uiState.resultadosLibros.size}):"
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
+                                        color = colores.primario
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        uiState.resultadosLibros.take(6).forEach { libro ->
+                                            val seleccionado =
+                                                libroSeleccionado?.claveApi == libro.claveApi &&
+                                                        libro.claveApi.isNotBlank()
+                                            val formaFila = RoundedCornerShape(12.dp)
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(formaFila)
+                                                    .clickable {
+                                                        libroSeleccionado = libro
+                                                        resultadosExpandidos = false
+                                                        if (titulo.isBlank()) {
+                                                            titulo = if (esIngles) {
+                                                                "Notes: ${libro.titulo}"
+                                                            } else {
+                                                                "Apuntes: ${libro.titulo}"
+                                                            }
+                                                            errorTitulo = null
                                                         }
-                                                        errorTitulo = null
-                                                    }
-                                                },
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = if (seleccionado) colores.acentoOroSuave else colores.fondo,
-                                            border = BorderStroke(
-                                                width = if (seleccionado) grosorBorde else 1.dp,
-                                                color = if (seleccionado) colores.acentoOro else colores.borde
-                                            )
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(10.dp),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                Text(
-                                                    text = libro.titulo,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = colores.textoPrincipal,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    },
+                                                shape = formaFila,
+                                                color = if (seleccionado) colores.acentoOroSuave else colores.superficieSutil,
+                                                border = BorderStroke(
+                                                    width = if (seleccionado) bordeDestacado else bordeSutil,
+                                                    color = if (seleccionado) colores.acentoOro else colores.borde
                                                 )
-                                                val subtitulo = buildString {
-                                                    append(libro.autor)
-                                                    if (libro.anioPublicacion != null) {
-                                                        append(" (${libro.anioPublicacion})")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    PortadaLibroOpenLibrary(
+                                                        urlPortada = libro.urlPortada,
+                                                        ancho = 38.dp,
+                                                        alto = 52.dp
+                                                    )
+                                                    Column(
+                                                        modifier = Modifier.weight(1f),
+                                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = libro.titulo,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = colores.textoPrincipal,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        val subtitulo = buildString {
+                                                            append(libro.autor)
+                                                            if (libro.anioPublicacion != null) {
+                                                                append(" (${libro.anioPublicacion})")
+                                                            }
+                                                        }
+                                                        Text(
+                                                            text = subtitulo,
+                                                            style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                                            color = colores.textoSecundario,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        if (libro.tieneLecturaOnline) {
+                                                            Text(
+                                                                text = if (libro.esLecturaLibre) {
+                                                                    loreTexto("Lectura libre", "Free to read")
+                                                                } else {
+                                                                    loreTexto("Préstamo web", "Web borrow")
+                                                                },
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = if (libro.esLecturaLibre) colores.exito else colores.primario
+                                                            )
+                                                        }
                                                     }
                                                 }
-                                                Text(
-                                                    text = subtitulo,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = colores.textoSecundario
-                                                )
                                             }
                                         }
                                     }
@@ -569,47 +680,34 @@ fun GrimorioFormularioScreen(
                     }
                 }
 
-                // 2. MATERIAL DE LECTURA LOCAL (PDF / EPUB)
+                // 2. MATERIAL PDF / EPUB
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                    border = BorderStroke(grosorBorde, colores.borde)
+                    border = BorderStroke(bordeSutil, colores.borde)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Description,
+                                imageVector = Icons.Rounded.Description,
                                 contentDescription = null,
                                 tint = colores.primario
                             )
                             Text(
-                                text = loreTexto(
-                                    "Material de Lectura (PDF / EPUB)",
-                                    "Reading Material (PDF / EPUB)"
-                                ),
+                                text = loreTexto("Material PDF / EPUB", "PDF / EPUB Material"),
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
                                 color = colores.textoPrincipal
                             )
                         }
-
-                        Text(
-                            text = loreTexto(
-                                "Adjunta un libro o apuntes en formato PDF o EPUB para leerlos directamente dentro del Grimorio.",
-                                "Attach a book or study notes in PDF or EPUB format to read them right inside the Grimoire."
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colores.textoSecundario
-                        )
 
                         Button(
                             onClick = {
@@ -624,10 +722,10 @@ fun GrimorioFormularioScreen(
                             enabled = !importandoDocumento,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = colores.primario,
-                                contentColor = colores.sobrePrimario
+                                containerColor = colores.primarioHero,
+                                contentColor = colores.sobrePrimarioHero
                             ),
-                            border = BorderStroke(grosorBorde, colores.acentoOro),
+                            border = BorderStroke(bordeDestacado, colores.acentoOro),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             if (importandoDocumento) {
@@ -639,10 +737,10 @@ fun GrimorioFormularioScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = loreTexto("Importando documento...", "Importing document..."),
-                                    fontWeight = FontWeight.Bold
+                                    style = MaterialTheme.typography.labelLarge
                                 )
                             } else {
-                                Icon(Icons.Default.UploadFile, contentDescription = null)
+                                Icon(Icons.Rounded.UploadFile, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (documentoRutaLocal.isNotBlank()) {
@@ -650,38 +748,38 @@ fun GrimorioFormularioScreen(
                                     } else {
                                         loreTexto("Adjuntar PDF o EPUB", "Attach PDF or EPUB")
                                     },
-                                    fontWeight = FontWeight.Bold
+                                    style = MaterialTheme.typography.labelLarge
                                 )
                             }
                         }
 
                         if (documentoRutaLocal.isNotBlank()) {
                             val textoUnidades = if (documentoTipo == GrimorioDocumentoHelper.TIPO_PDF) {
-                                loreTexto("$progresoLecturaTotal páginas", "$progresoLecturaTotal pages")
+                                lorePlural(progresoLecturaTotal, "página", "páginas", "page", "pages")
                             } else {
-                                loreTexto("$progresoLecturaTotal capítulos", "$progresoLecturaTotal chapters")
+                                lorePlural(progresoLecturaTotal, "capítulo", "capítulos", "chapter", "chapters")
                             }
 
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),
                                 color = colores.exitoSuave,
-                                border = BorderStroke(grosorBorde, colores.exito)
+                                border = BorderStroke(bordeDestacado, colores.exito)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(12.dp),
+                                    modifier = Modifier.padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = colores.primario
+                                        color = colores.primarioHero
                                     ) {
                                         Text(
                                             text = documentoTipo.ifBlank { "DOC" },
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = colores.sobrePrimario,
+                                            color = colores.sobrePrimarioHero,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                     }
@@ -697,7 +795,7 @@ fun GrimorioFormularioScreen(
                                         if (progresoLecturaTotal > 0) {
                                             Text(
                                                 text = textoUnidades,
-                                                style = MaterialTheme.typography.labelSmall,
+                                                style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                                                 color = colores.textoSecundario
                                             )
                                         }
@@ -716,7 +814,7 @@ fun GrimorioFormularioScreen(
                                         }
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Close,
+                                            imageVector = LoreIcons.Cerrar,
                                             contentDescription = loreTexto("Quitar documento", "Remove document"),
                                             tint = colores.textoPrincipal
                                         )
@@ -726,64 +824,36 @@ fun GrimorioFormularioScreen(
                         }
 
                         if (errorDocumento != null) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
-                                color = colores.errorSuave,
-                                border = BorderStroke(grosorBorde, colores.error)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Warning,
-                                        contentDescription = null,
-                                        tint = colores.error,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = errorDocumento.orEmpty(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colores.error,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
+                            AvisoEstadoLore(mensaje = errorDocumento.orEmpty(), esError = true)
                         }
                     }
                 }
 
-                // 3. HARDWARE GPS (Ubicacion del Santuario)
+                // 3. UBICACIÓN DE ESTUDIO (GPS + Geocoder)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                    border = BorderStroke(grosorBorde, colores.borde)
+                    border = BorderStroke(bordeSutil, colores.borde)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.LocationOn,
+                                imageVector = LoreIcons.Ubicacion,
                                 contentDescription = null,
                                 tint = colores.primario
                             )
                             Text(
-                                text = loreTexto(
-                                    "Santuario de Estudio",
-                                    "Study Sanctuary"
-                                ),
+                                text = loreTexto("Ubicación de estudio", "Study Location"),
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
                                 color = colores.textoPrincipal
                             )
                         }
@@ -791,15 +861,18 @@ fun GrimorioFormularioScreen(
                         OutlinedTextField(
                             value = nombreSantuario,
                             onValueChange = { nombreSantuario = it },
-                            label = {
-                                Text(
-                                    loreTexto(
-                                        "Nombre del lugar (Ej: Biblioteca, Escritorio)",
-                                        "Place name (E.g.: Library, Desk)"
-                                    )
-                                )
+                            label = { Text(loreTexto("Nombre del lugar", "Place name")) },
+                            placeholder = {
+                                Text(loreTexto("Ej: Biblioteca, Escritorio...", "E.g.: Library, Desk..."))
                             },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Next
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                            ),
                             shape = RoundedCornerShape(12.dp),
                             colors = loreTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
@@ -807,6 +880,7 @@ fun GrimorioFormularioScreen(
 
                         Button(
                             onClick = {
+                                focusManager.clearFocus()
                                 lanzadorPermisoGps.launch(
                                     arrayOf(
                                         Manifest.permission.ACCESS_FINE_LOCATION,
@@ -817,10 +891,10 @@ fun GrimorioFormularioScreen(
                             enabled = !uiState.capturandoGps,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = colores.primario,
-                                contentColor = colores.sobrePrimario
+                                containerColor = colores.primarioHero,
+                                contentColor = colores.sobrePrimarioHero
                             ),
-                            border = BorderStroke(grosorBorde, colores.acentoOro),
+                            border = BorderStroke(bordeDestacado, colores.acentoOro),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             if (uiState.capturandoGps) {
@@ -831,63 +905,78 @@ fun GrimorioFormularioScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = loreTexto(
-                                        "Obteniendo coordenadas GPS...",
-                                        "Getting GPS coordinates..."
-                                    ),
-                                    fontWeight = FontWeight.Bold
+                                    text = loreTexto("Obteniendo ubicación GPS...", "Getting GPS location..."),
+                                    style = MaterialTheme.typography.labelLarge
                                 )
                             } else {
-                                Icon(Icons.Default.MyLocation, contentDescription = null)
+                                Icon(Icons.Rounded.MyLocation, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (uiState.latitudCapturada != null) {
                                         loreTexto("Actualizar ubicación GPS", "Update GPS location")
                                     } else {
-                                        loreTexto("Capturar ubicación GPS actual", "Capture current GPS location")
+                                        loreTexto("Capturar ubicación GPS", "Capture GPS location")
                                     },
-                                    fontWeight = FontWeight.Bold
+                                    style = MaterialTheme.typography.labelLarge
                                 )
                             }
                         }
 
                         if (uiState.latitudCapturada != null && uiState.longitudCapturada != null) {
-                            val textoCoord = String.format(
-                                Locale.US,
-                                if (esIngles) "Latitude: %.5f  |  Longitude: %.5f" else "Latitud: %.5f  |  Longitud: %.5f",
-                                uiState.latitudCapturada,
-                                uiState.longitudCapturada
-                            )
+                            val lat = uiState.latitudCapturada
+                            val lon = uiState.longitudCapturada
+                            val textoCoord = String.format(Locale.US, "%.5f, %.5f", lat, lon)
+
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = colores.exitoSuave,
-                                border = BorderStroke(grosorBorde, colores.exito)
+                                border = BorderStroke(bordeDestacado, colores.exito)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(12.dp),
+                                    modifier = Modifier.padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.CheckCircle,
+                                        imageVector = LoreIcons.Completado,
                                         contentDescription = null,
                                         tint = colores.exito
                                     )
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = loreTexto(
-                                                "Coordenadas GPS vinculadas",
-                                                "GPS coordinates linked"
-                                            ),
+                                            text = loreTexto("Coordenadas vinculadas", "Coordinates linked"),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = colores.textoPrincipal
                                         )
                                         Text(
                                             text = textoCoord,
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.bodySmall.conNumerosTabulares(),
                                             color = colores.textoPrincipal
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            abrirUbicacionEnMapa(
+                                                context = context,
+                                                latitud = lat,
+                                                longitud = lon,
+                                                etiqueta = nombreSantuario.ifBlank { titulo }
+                                            )
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Map,
+                                            contentDescription = loreTexto("Ver en mapa", "View on map"),
+                                            tint = colores.primario
+                                        )
+                                    }
+                                    IconButton(onClick = { onPrecargarGps(null, null) }) {
+                                        Icon(
+                                            imageVector = LoreIcons.Cerrar,
+                                            contentDescription = loreTexto("Quitar ubicación", "Remove location"),
+                                            tint = colores.textoPrincipal
                                         )
                                     }
                                 }
@@ -897,9 +986,9 @@ fun GrimorioFormularioScreen(
                         if (uiState.errorGps != null) {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = colores.errorSuave,
-                                border = BorderStroke(grosorBorde, colores.error)
+                                border = BorderStroke(bordeDestacado, colores.error)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(12.dp),
@@ -907,10 +996,10 @@ fun GrimorioFormularioScreen(
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.LocationOff,
+                                            imageVector = Icons.Rounded.LocationOff,
                                             contentDescription = null,
                                             tint = colores.error,
                                             modifier = Modifier.size(18.dp)
@@ -923,34 +1012,40 @@ fun GrimorioFormularioScreen(
                                         )
                                     }
 
-                                    if (uiState.gpsDesactivado) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(
                                             onClick = {
-                                                try {
-                                                    context.startActivity(
-                                                        Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                                lanzadorPermisoGps.launch(
+                                                    arrayOf(
+                                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                                        Manifest.permission.ACCESS_COARSE_LOCATION
                                                     )
-                                                } catch (_: Exception) {
-                                                }
+                                                )
                                             },
-                                            border = BorderStroke(grosorBorde, colores.error),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                contentColor = colores.error
-                                            )
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(bordeDestacado, colores.error),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colores.error)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Settings,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
+                                            Icon(LoreIcons.Reintentar, null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = loreTexto(
-                                                    "Abrir ajustes de ubicación",
-                                                    "Open location settings"
-                                                ),
-                                                fontWeight = FontWeight.Bold
-                                            )
+                                            Text(loreTexto("Reintentar", "Retry"), style = MaterialTheme.typography.labelMedium)
+                                        }
+
+                                        if (uiState.gpsDesactivado) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    runCatching {
+                                                        context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(bordeDestacado, colores.error),
+                                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colores.error)
+                                            ) {
+                                                Icon(Icons.Rounded.Settings, null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(loreTexto("Ajustes GPS", "GPS Settings"), style = MaterialTheme.typography.labelMedium)
+                                            }
                                         }
                                     }
                                 }
@@ -959,12 +1054,12 @@ fun GrimorioFormularioScreen(
                     }
                 }
 
-                // 4. DATOS DE LA CRONICA (Guardado en Cloud Firestore)
+                // 4. DATOS DE LA CRÓNICA
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                    border = BorderStroke(grosorBorde, colores.borde)
+                    border = BorderStroke(bordeSutil, colores.borde)
                 ) {
                     Column(
                         modifier = Modifier
@@ -973,9 +1068,8 @@ fun GrimorioFormularioScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = loreTexto("Datos de la Crónica", "Chronicle Details"),
+                            text = loreTexto("Datos de la crónica", "Chronicle Details"),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
                             color = colores.textoPrincipal
                         )
 
@@ -989,6 +1083,13 @@ fun GrimorioFormularioScreen(
                             isError = errorTitulo != null,
                             supportingText = errorTitulo?.let { msg -> { Text(msg) } },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Next
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                            ),
                             shape = RoundedCornerShape(12.dp),
                             colors = loreTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
@@ -1004,6 +1105,13 @@ fun GrimorioFormularioScreen(
                             isError = errorAsignatura != null,
                             supportingText = errorAsignatura?.let { msg -> { Text(msg) } },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                imeAction = ImeAction.Next
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                            ),
                             shape = RoundedCornerShape(12.dp),
                             colors = loreTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
@@ -1020,67 +1128,36 @@ fun GrimorioFormularioScreen(
                             supportingText = errorNotas?.let { msg -> { Text(msg) } },
                             minLines = 3,
                             maxLines = 6,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences
+                            ),
                             shape = RoundedCornerShape(12.dp),
                             colors = loreTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
 
                         if (uiState.errorGuardado != null) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
-                                color = colores.errorSuave,
-                                border = BorderStroke(grosorBorde, colores.error)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Warning,
-                                        contentDescription = null,
-                                        tint = colores.error
-                                    )
-                                    Text(
-                                        text = uiState.errorGuardado,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colores.error,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
+                            AvisoEstadoLore(mensaje = uiState.errorGuardado, esError = true)
                         }
 
                         Button(
                             onClick = {
+                                focusManager.clearFocus()
                                 val tituloLimpio = titulo.trim()
                                 val asignaturaLimpia = asignatura.trim()
                                 val notasLimpias = notas.trim()
 
                                 errorTitulo = when {
-                                    tituloLimpio.isBlank() -> if (esIngles) {
-                                        "Title is required."
-                                    } else {
-                                        "El título es obligatorio."
-                                    }
-                                    tituloLimpio.length < 3 -> if (esIngles) {
-                                        "Enter at least 3 characters."
-                                    } else {
-                                        "Ingresa al menos 3 caracteres."
-                                    }
+                                    tituloLimpio.isBlank() -> if (esIngles) "Title is required." else "El título es obligatorio."
+                                    tituloLimpio.length < 3 -> if (esIngles) "Enter at least 3 characters." else "Ingresa al menos 3 caracteres."
                                     else -> null
                                 }
                                 errorAsignatura = if (asignaturaLimpia.isBlank()) {
                                     if (esIngles) "Enter the subject." else "Indica la asignatura."
-                                } else {
-                                    null
-                                }
+                                } else null
                                 errorNotas = if (notasLimpias.isBlank()) {
                                     if (esIngles) "Add your notes or summary." else "Agrega tus apuntes o resumen."
-                                } else {
-                                    null
-                                }
+                                } else null
 
                                 if (errorTitulo == null && errorAsignatura == null && errorNotas == null) {
                                     onGuardar(
@@ -1102,12 +1179,12 @@ fun GrimorioFormularioScreen(
                                 }
                             },
                             enabled = !uiState.guardando && !importandoDocumento,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = colores.primario,
-                                contentColor = colores.sobrePrimario
+                                containerColor = colores.primarioHero,
+                                contentColor = colores.sobrePrimarioHero
                             ),
-                            border = BorderStroke(grosorBorde, colores.acentoOro),
+                            border = BorderStroke(bordeDestacado, colores.acentoOro),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp)
@@ -1120,25 +1197,19 @@ fun GrimorioFormularioScreen(
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = loreTexto("Guardando en la nube...", "Saving to the cloud..."),
-                                    fontWeight = FontWeight.Bold
+                                    text = loreTexto("Guardando...", "Saving..."),
+                                    style = MaterialTheme.typography.labelLarge
                                 )
                             } else {
-                                Icon(Icons.Default.Save, contentDescription = null)
+                                Icon(LoreIcons.Guardar, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (esEdicion) {
-                                        loreTexto(
-                                            "Actualizar Crónica en Firestore",
-                                            "Update Chronicle in Firestore"
-                                        )
+                                        loreTexto("Actualizar crónica", "Update chronicle")
                                     } else {
-                                        loreTexto(
-                                            "Guardar Crónica en Firestore",
-                                            "Save Chronicle in Firestore"
-                                        )
+                                        loreTexto("Guardar crónica", "Save chronicle")
                                     },
-                                    fontWeight = FontWeight.ExtraBold
+                                    style = MaterialTheme.typography.labelLarge
                                 )
                             }
                         }

@@ -40,6 +40,7 @@ data class GremioUiState(
     val usuariosCercanos: List<UsuarioCercanoGremio> = emptyList(),
     val escaneandoCercanos: Boolean = false,
     val escaneoCercanosRealizado: Boolean = false,
+    val gpsRadarDesactivado: Boolean = false,
     val errorRadarGps: String? = null,
     val mensajeFeedback: String? = null,
     val mensajeError: String? = null
@@ -97,8 +98,11 @@ class GremioViewModel(
     private var mensajesJob: Job? = null
     private var solicitudesRecibidasJob: Job? = null
     private var solicitudesEnviadasJob: Job? = null
+    private var escaneoRadarJob: Job? = null
 
     private val clavesAutoPublicadas = mutableSetOf<String>()
+    private val aplausosEnCurso = mutableSetOf<String>()
+    private val hazanasEliminando = mutableSetOf<String>()
 
     override fun onCleared() {
         FcmTokenManager.chatAbiertoConUid = ""
@@ -128,7 +132,10 @@ class GremioViewModel(
             mensajesJob?.cancel()
             solicitudesRecibidasJob?.cancel()
             solicitudesEnviadasJob?.cancel()
+            escaneoRadarJob?.cancel()
             clavesAutoPublicadas.clear()
+            aplausosEnCurso.clear()
+            hazanasEliminando.clear()
             _uiState.value = GremioUiState()
             return
         }
@@ -140,6 +147,8 @@ class GremioViewModel(
 
         uidActual = uid
         clavesAutoPublicadas.clear()
+        aplausosEnCurso.clear()
+        hazanasEliminando.clear()
         _uiState.update {
             it.copy(
                 uidActual = uid,
@@ -221,24 +230,38 @@ class GremioViewModel(
         solicitudesRecibidasJob?.cancel()
         solicitudesRecibidasJob = viewModelScope.launch {
             repository.observarSolicitudesRecibidas(uid).collect { resultado ->
-                resultado.onSuccess { lista ->
-                    _uiState.update { it.copy(solicitudesRecibidas = lista) }
-                }
+                resultado.fold(
+                    onSuccess = { lista ->
+                        _uiState.update { it.copy(solicitudesRecibidas = lista) }
+                    },
+                    onFailure = { err ->
+                        _uiState.update {
+                            it.copy(mensajeError = err.localizedMessage ?: "No se pudieron cargar las solicitudes.")
+                        }
+                    }
+                )
             }
         }
 
         solicitudesEnviadasJob?.cancel()
         solicitudesEnviadasJob = viewModelScope.launch {
             repository.observarSolicitudesEnviadas(uid).collect { resultado ->
-                resultado.onSuccess { lista ->
-                    _uiState.update { it.copy(solicitudesEnviadas = lista) }
-                }
+                resultado.fold(
+                    onSuccess = { lista ->
+                        _uiState.update { it.copy(solicitudesEnviadas = lista) }
+                    },
+                    onFailure = { err ->
+                        _uiState.update {
+                            it.copy(mensajeError = err.localizedMessage ?: "No se pudieron cargar tus solicitudes enviadas.")
+                        }
+                    }
+                )
             }
         }
     }
 
     fun publicarHazanaManual(titulo: String, detalle: String) {
-        if (uidActual.isBlank()) return
+        if (uidActual.isBlank() || _uiState.value.publicandoHazana) return
         val tituloLimpio = titulo.trim()
         val detalleLimpio = detalle.trim()
         if (tituloLimpio.length < 3) {
@@ -302,30 +325,42 @@ class GremioViewModel(
 
     fun alternarAplauso(hazana: HazanaGremio) {
         if (uidActual.isBlank() || hazana.id.isBlank()) return
+        if (!aplausosEnCurso.add(hazana.id)) return
         val yaAplaudio = hazana.aplausosUids.contains(uidActual)
+
         viewModelScope.launch {
-            repository.alternarAplauso(hazana.id, uidActual, yaAplaudio)
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(mensajeError = err.localizedMessage ?: "No se pudo registrar tu reacción.")
+            try {
+                repository.alternarAplauso(hazana.id, uidActual, yaAplaudio)
+                    .onFailure { err ->
+                        _uiState.update {
+                            it.copy(mensajeError = err.localizedMessage ?: "No se pudo registrar tu reacción.")
+                        }
                     }
-                }
+            } finally {
+                aplausosEnCurso.remove(hazana.id)
+            }
         }
     }
 
     fun eliminarHazana(hazanaId: String) {
         if (uidActual.isBlank() || hazanaId.isBlank()) return
+        if (!hazanasEliminando.add(hazanaId)) return
+
         viewModelScope.launch {
-            repository.eliminarHazana(hazanaId).fold(
-                onSuccess = {
-                    _uiState.update { it.copy(mensajeFeedback = "Publicación eliminada del Tablón.") }
-                },
-                onFailure = { err ->
-                    _uiState.update {
-                        it.copy(mensajeError = err.localizedMessage ?: "No se pudo eliminar la publicación.")
+            try {
+                repository.eliminarHazana(hazanaId).fold(
+                    onSuccess = {
+                        _uiState.update { it.copy(mensajeFeedback = "Publicación eliminada del Tablón.") }
+                    },
+                    onFailure = { err ->
+                        _uiState.update {
+                            it.copy(mensajeError = err.localizedMessage ?: "No se pudo eliminar la publicación.")
+                        }
                     }
-                }
-            )
+                )
+            } finally {
+                hazanasEliminando.remove(hazanaId)
+            }
         }
     }
 
@@ -337,16 +372,20 @@ class GremioViewModel(
         onUbicacionPropiaCapturada: (Double, Double) -> Unit = { _, _ -> }
     ) {
         if (uidActual.isBlank()) return
+        if (_uiState.value.escaneandoCercanos && !compartirUbicacionPropia) return
 
-        viewModelScope.launch {
+        val appContext = context.applicationContext
+        escaneoRadarJob?.cancel()
+        escaneoRadarJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     escaneandoCercanos = true,
+                    gpsRadarDesactivado = false,
                     errorRadarGps = null
                 )
             }
 
-            when (val gps = ProximidadGpsHelper.capturarUbicacionAproximada(context)) {
+            when (val gps = ProximidadGpsHelper.capturarUbicacionAproximada(appContext)) {
                 is ResultadoGpsProximidad.Exito -> {
                     if (compartirUbicacionPropia) {
                         onUbicacionPropiaCapturada(gps.latitudAproximada, gps.longitudAproximada)
@@ -364,6 +403,7 @@ class GremioViewModel(
                                     usuariosCercanos = lista,
                                     escaneandoCercanos = false,
                                     escaneoCercanosRealizado = true,
+                                    gpsRadarDesactivado = false,
                                     errorRadarGps = null
                                 )
                             }
@@ -372,6 +412,7 @@ class GremioViewModel(
                             _uiState.update {
                                 it.copy(
                                     escaneandoCercanos = false,
+                                    gpsRadarDesactivado = false,
                                     errorRadarGps = err.localizedMessage ?: "No se pudieron buscar usuarios cercanos."
                                 )
                             }
@@ -383,6 +424,7 @@ class GremioViewModel(
                     _uiState.update {
                         it.copy(
                             escaneandoCercanos = false,
+                            gpsRadarDesactivado = false,
                             errorRadarGps = "Concede el permiso de ubicación para usar el Radar de Campus."
                         )
                     }
@@ -392,6 +434,7 @@ class GremioViewModel(
                     _uiState.update {
                         it.copy(
                             escaneandoCercanos = false,
+                            gpsRadarDesactivado = true,
                             errorRadarGps = "Activa el GPS de tu teléfono para buscar compañeros cercanos."
                         )
                     }
@@ -401,6 +444,7 @@ class GremioViewModel(
                     _uiState.update {
                         it.copy(
                             escaneandoCercanos = false,
+                            gpsRadarDesactivado = false,
                             errorRadarGps = "No se pudo obtener señal GPS en este momento. Intenta de nuevo."
                         )
                     }
@@ -410,6 +454,7 @@ class GremioViewModel(
                     _uiState.update {
                         it.copy(
                             escaneandoCercanos = false,
+                            gpsRadarDesactivado = false,
                             errorRadarGps = gps.mensaje
                         )
                     }
@@ -422,13 +467,14 @@ class GremioViewModel(
         _uiState.update {
             it.copy(
                 escaneandoCercanos = false,
+                gpsRadarDesactivado = false,
                 errorRadarGps = "Permiso de ubicación rechazado. Actívalo para descubrir compañeros cercanos."
             )
         }
     }
 
     fun limpiarErrorRadarGps() {
-        _uiState.update { it.copy(errorRadarGps = null) }
+        _uiState.update { it.copy(errorRadarGps = null, gpsRadarDesactivado = false) }
     }
 
     // SOLICITUDES DE AMISTAD
@@ -441,6 +487,7 @@ class GremioViewModel(
     ) {
         if (uidActual.isBlank() || paraUid.isBlank()) return
         if (paraUid in _uiState.value.amigosUids) return
+        if (_uiState.value.procesandoSolicitudId != null) return
 
         viewModelScope.launch {
             _uiState.update { it.copy(procesandoSolicitudId = paraUid, mensajeError = null) }
@@ -491,6 +538,8 @@ class GremioViewModel(
         onAmistadMutuaConfirmada: () -> Unit = {}
     ) {
         if (uidActual.isBlank() || solicitud.id.isBlank()) return
+        if (_uiState.value.procesandoSolicitudId != null) return
+
         viewModelScope.launch {
             _uiState.update { it.copy(procesandoSolicitudId = solicitud.id, mensajeError = null) }
             repository.aceptarSolicitudAmistad(solicitud).fold(
@@ -523,6 +572,8 @@ class GremioViewModel(
 
     fun rechazarOCancelarSolicitud(solicitudId: String, esCancelacionPropia: Boolean) {
         if (uidActual.isBlank() || solicitudId.isBlank()) return
+        if (_uiState.value.procesandoSolicitudId != null) return
+
         viewModelScope.launch {
             _uiState.update { it.copy(procesandoSolicitudId = solicitudId, mensajeError = null) }
             repository.eliminarSolicitudAmistad(solicitudId).fold(
@@ -617,7 +668,9 @@ class GremioViewModel(
 
     fun enviarMensajeChat(amigoUid: String, texto: String) {
         if (uidActual.isBlank() || amigoUid.isBlank() || texto.isBlank()) return
+        if (_uiState.value.enviandoMensaje) return
         val textoLimpio = texto.trim()
+
         viewModelScope.launch {
             _uiState.update { it.copy(enviandoMensaje = true, mensajeError = null) }
             val res = repository.enviarMensajeChat(

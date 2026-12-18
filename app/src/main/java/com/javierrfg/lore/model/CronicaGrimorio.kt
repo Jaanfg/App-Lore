@@ -10,8 +10,44 @@ data class LibroReferencia(
     val titulo: String = "",
     val autor: String = "Autor desconocido",
     val anioPublicacion: Int? = null,
-    val temaPrincipal: String = ""
-)
+    val temaPrincipal: String = "",
+    val coverId: Int? = null,
+    val iaId: String = "",
+    val accesoEbook: String = ""
+) {
+    @get:Exclude
+    val urlPortada: String
+        get() = if (coverId != null && coverId > 0) {
+            "https://covers.openlibrary.org/b/id/$coverId-M.jpg"
+        } else {
+            ""
+        }
+
+    @get:Exclude
+    val esLecturaLibre: Boolean
+        get() = accesoEbook.equals("public", ignoreCase = true) && iaId.isNotBlank()
+
+    @get:Exclude
+    val esPrestamoWeb: Boolean
+        get() = accesoEbook.equals("borrowable", ignoreCase = true) && iaId.isNotBlank()
+
+    @get:Exclude
+    val tieneLecturaOnline: Boolean
+        get() = esLecturaLibre || esPrestamoWeb
+
+    @get:Exclude
+    val urlLecturaOnline: String
+        get() = if (tieneLecturaOnline) "https://archive.org/details/$iaId" else ""
+
+    @get:Exclude
+    val urlOpenLibrary: String
+        get() = if (claveApi.isNotBlank()) {
+            val ruta = if (claveApi.startsWith("/")) claveApi else "/$claveApi"
+            "https://openlibrary.org$ruta"
+        } else {
+            ""
+        }
+}
 
 /**
  * Vincula los datos del estudiante, el libro real obtenido de la API,
@@ -29,6 +65,9 @@ data class CronicaGrimorio(
     val libroTitulo: String = "",
     val libroAutor: String = "",
     val libroAnio: Int? = null,
+    val libroCoverId: Int? = null,
+    val libroIaId: String = "",
+    val libroAccesoEbook: String = "",
     // Vínculo con el hardware GPS
     val latitud: Double? = null,
     val longitud: Double? = null,
@@ -47,6 +86,10 @@ data class CronicaGrimorio(
         get() = documentoRutaLocal.isNotBlank() && documentoTipo.isNotBlank()
 
     @get:Exclude
+    val tieneUbicacionGps: Boolean
+        get() = latitud != null && longitud != null
+
+    @get:Exclude
     val porcentajeLectura: Float
         get() = if (progresoLecturaTotal <= 0) {
             0f
@@ -62,4 +105,28 @@ data class CronicaGrimorio(
         } else {
             ""
         }
+
+    @get:Exclude
+    val urlPortadaLibro: String
+        get() = if (libroCoverId != null && libroCoverId > 0) {
+            "https://covers.openlibrary.org/b/id/$libroCoverId-M.jpg"
+        } else {
+            ""
+        }
+
+    @get:Exclude
+    val esLecturaLibre: Boolean
+        get() = libroAccesoEbook.equals("public", ignoreCase = true) && libroIaId.isNotBlank()
+
+    @get:Exclude
+    val esPrestamoWeb: Boolean
+        get() = libroAccesoEbook.equals("borrowable", ignoreCase = true) && libroIaId.isNotBlank()
+
+    @get:Exclude
+    val tieneLecturaOnline: Boolean
+        get() = esLecturaLibre || esPrestamoWeb
+
+    @get:Exclude
+    val urlLecturaOnline: String
+        get() = if (tieneLecturaOnline) "https://archive.org/details/$libroIaId" else ""
 }

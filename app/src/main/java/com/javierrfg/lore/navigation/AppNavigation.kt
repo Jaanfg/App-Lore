@@ -472,7 +472,10 @@ fun AppNavigation(
                     onEliminarCronica = { grimorioViewModel.eliminarCronica(it) },
                     onReintentarCarga = { grimorioViewModel.reintentarCargarCronicas() },
                     onLimpiarFeedback = { grimorioViewModel.limpiarMensajeFeedback() },
-                    onVolver = { navController.popBackStack() }
+                    onVolver = { navController.popBackStack() },
+                    onActualizarUbicacionActual = { grimorioViewModel.actualizarUbicacionActualGrimorio() },
+                    onPermisoUbicacionActualDenegado = { grimorioViewModel.registrarPermisoUbicacionGrimorioDenegado() },
+                    onLimpiarErrorUbicacionActual = { grimorioViewModel.limpiarErrorUbicacionActual() }
                 )
             }
 
@@ -505,7 +508,8 @@ fun AppNavigation(
                         )
                     },
                     onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
-                    onVolver = { navController.popBackStack() }
+                    onVolver = { navController.popBackStack() },
+                    onCambiarSoloLeibles = { grimorioViewModel.cambiarFiltroSoloLeibles(it) }
                 )
             }
 
@@ -542,7 +546,8 @@ fun AppNavigation(
                         )
                     },
                     onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
-                    onVolver = { navController.popBackStack() }
+                    onVolver = { navController.popBackStack() },
+                    onCambiarSoloLeibles = { grimorioViewModel.cambiarFiltroSoloLeibles(it) }
                 )
             }
 
@@ -723,7 +728,10 @@ fun AppNavigation(
         }
 
         Column(
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             AnimatedVisibility(
@@ -797,8 +805,20 @@ private fun NotificacionNivelBanner(nivel: Int, onCerrar: () -> Unit) {
         border = BorderStroke(2.dp, LoreOroMedieval),
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(LoreOroMedieval.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(LoreOroMedieval.copy(alpha = 0.25f)),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(LoreIcons.Estrellas, loreTexto("Nivel alcanzado", "Level reached"), tint = LoreOroMedieval, modifier = Modifier.size(28.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -821,14 +841,29 @@ private fun NotificacionTrofeoBanner(logro: LogroTrofeo, onAbrirRecompensas: () 
         RangoTrofeo.ORO -> RankGold
     }
     Card(
-        modifier = Modifier.fillMaxWidth().clickable { onAbrirRecompensas() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable { onAbrirRecompensas() },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = LoreTintaNoche),
         border = BorderStroke(2.dp, colorTrofeo),
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(colorTrofeo.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colorTrofeo.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(LoreIcons.Trofeo, loreTexto("Trofeo desbloqueado", "Trophy unlocked"), tint = colorTrofeo, modifier = Modifier.size(28.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -875,16 +910,25 @@ private fun DialogoAnimacionLlave(reducirAnimaciones: Boolean, onCerrar: () -> U
     Dialog(onDismissRequest = onCerrar) {
         Card(
             shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(2.dp, colores.acentoOro),
+            colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
+            border = BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro),
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(modifier = Modifier.size(92.dp).scale(escala.value).clip(CircleShape).background(colores.acentoOroSuave), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(92.dp)
+                        .scale(escala.value)
+                        .clip(CircleShape)
+                        .background(colores.acentoOroSuave),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(LoreIcons.Llave, loreTexto("Llave obtenida", "Key obtained"), tint = colores.acentoOro, modifier = Modifier.size(54.dp).rotate(rotacion.value))
                 }
                 Text(loreTexto("Botín de Misión Obtenido", "Quest Loot Earned"), style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal, textAlign = TextAlign.Center)
@@ -904,7 +948,11 @@ private fun DialogoAnimacionLlave(reducirAnimaciones: Boolean, onCerrar: () -> U
                         onCerrar()
                     },
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colores.primarioHero,
+                        contentColor = colores.sobrePrimarioHero
+                    ),
+                    border = BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(loreTexto("Guardar en Inventario", "Store in Inventory"), style = MaterialTheme.typography.labelLarge)
@@ -946,12 +994,14 @@ private fun DialogoAnimacionCofre(mensajeRecompensa: String, reducirAnimaciones:
     Dialog(onDismissRequest = { if (cofreAbierto) onCerrar() }) {
         Card(
             shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(2.dp, if (cofreAbierto) colores.acentoOro else colores.primario),
+            colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
+            border = BorderStroke(colores.bordeDestacadoDp.dp, if (cofreAbierto) colores.acentoOro else colores.primario),
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {

@@ -25,8 +25,12 @@ data class OpenLibraryDoc(
     val authorName: List<String>? = null,
     @SerializedName("first_publish_year")
     val firstPublishYear: Int? = null,
-    @SerializedName("subject")
-    val subject: List<String>? = null
+    @SerializedName("cover_i")
+    val coverId: Int? = null,
+    @SerializedName("ebook_access")
+    val ebookAccess: String? = null,
+    @SerializedName("ia")
+    val ia: List<String>? = null
 )
 
 interface OpenLibraryApi {
@@ -34,7 +38,8 @@ interface OpenLibraryApi {
     suspend fun buscarLibros(
         @Query("q") consulta: String,
         @Query("limit") limite: Int = 15,
-        @Query("fields") campos: String = "key,title,author_name,first_publish_year,subject"
+        @Query("fields") campos: String = "key,title,author_name,first_publish_year,cover_i,ebook_access,ia",
+        @Query("mode") modo: String? = null
     ): OpenLibrarySearchResponse
 }
 

@@ -1,5 +1,6 @@
 package com.javierrfg.lore.viewmodel
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicLong
@@ -31,6 +33,7 @@ data class TableroUiState(
     val llavesCompartidas: Int = 0,
     val movimientosEconomiaPendientes: List<MovimientoEconomiaTablero> = emptyList(),
     val cargando: Boolean = false,
+    val sincronizando: Boolean = false,
     val errorFirestore: String? = null,
     val ultimoDadoLanzado: Int? = null,
     val dadoFueReducidoPorPantano: Boolean = false,
@@ -52,6 +55,10 @@ data class TableroUiState(
 ) {
     val casillaActual: CasillaTablero
         get() = MapaMedievalLore.obtenerCasilla(estado.casillaActualId)
+
+    val progresoCampana: Float
+        get() = (estado.casillaActualId.toFloat() / MapaMedievalLore.CASILLA_JEFE_ID.toFloat())
+            .coerceIn(0f, 1f)
 
     val dadosGanadosHoyActualizados: Int
         get() {
@@ -88,6 +95,15 @@ class TableroViewModel(
     private var enfoqueJob: Job? = null
     private var turnoJob: Job? = null
     private var dadoBienvenidaPendiente: Boolean = false
+    private var estadoInicialCargado: Boolean = false
+    private var ultimoToqueEconomiaMs: Long = 0L
+
+    private fun permitirAccionEconomia(cooldownMs: Long = 350L): Boolean {
+        val ahora = SystemClock.elapsedRealtime()
+        if (ahora - ultimoToqueEconomiaMs < cooldownMs) return false
+        ultimoToqueEconomiaMs = ahora
+        return true
+    }
 
     fun establecerUsuario(uid: String) {
         if (uid == uidActual && observacionJob?.isActive == true) return
@@ -96,12 +112,14 @@ class TableroViewModel(
         enfoqueJob?.cancel()
         turnoJob?.cancel()
         dadoBienvenidaPendiente = false
+        estadoInicialCargado = false
+        ultimoToqueEconomiaMs = 0L
 
         if (uid.isBlank()) {
             _uiState.value = TableroUiState()
             return
         }
-        iniciarObservacionTablero(uid)
+        iniciarObservacionTablero(uid, esReintentoManual = false)
     }
 
     fun otorgarDadoBienvenidaTutorial() {
@@ -118,10 +136,12 @@ class TableroViewModel(
         val nuevoEstado = estadoBase.copy(
             dadosDisponibles = estadoBase.dadosDisponibles + 1
         )
+        estadoInicialCargado = true
         _uiState.update {
             it.copy(
                 estado = nuevoEstado,
                 cargando = false,
+                sincronizando = false,
                 errorFirestore = null,
                 mensajeBanner = "¡Tutorial completado! Recibiste +1 Dado de bienvenida para el Tablero."
             )
@@ -159,34 +179,54 @@ class TableroViewModel(
     }
 
     fun reintentarSincronizacion() {
-        if (uidActual.isNotBlank()) {
-            observacionJob?.cancel()
-            iniciarObservacionTablero(uidActual)
-        }
+        if (uidActual.isBlank()) return
+        observacionJob?.cancel()
+        iniciarObservacionTablero(uidActual, esReintentoManual = true)
     }
 
-    private fun iniciarObservacionTablero(uid: String) {
+    private fun iniciarObservacionTablero(uid: String, esReintentoManual: Boolean) {
+        val mostrarCargaCompleta = !estadoInicialCargado && _uiState.value.estado.uidUsuario.isBlank()
         observacionJob = viewModelScope.launch {
-            _uiState.update { it.copy(cargando = true, errorFirestore = null) }
+            _uiState.update {
+                it.copy(
+                    cargando = mostrarCargaCompleta,
+                    sincronizando = !mostrarCargaCompleta && esReintentoManual,
+                    errorFirestore = null
+                )
+            }
             repository.observarEstadoTablero(uid).collect { resultado ->
                 resultado.fold(
                     onSuccess = { estadoNube ->
+                        estadoInicialCargado = true
                         if (dadoBienvenidaPendiente) {
                             dadoBienvenidaPendiente = false
                             aplicarDadoBienvenida(estadoNube)
                         } else {
                             _uiState.update { actual ->
                                 if (actual.animacionDadoActiva || actual.moviendoFicha) {
-                                    actual.copy(cargando = false, errorFirestore = null)
+                                    actual.copy(
+                                        cargando = false,
+                                        sincronizando = false,
+                                        errorFirestore = null
+                                    )
                                 } else {
-                                    actual.copy(estado = estadoNube, cargando = false, errorFirestore = null)
+                                    actual.copy(
+                                        estado = estadoNube,
+                                        cargando = false,
+                                        sincronizando = false,
+                                        errorFirestore = null
+                                    )
                                 }
                             }
                         }
                     },
                     onFailure = { error ->
                         _uiState.update {
-                            it.copy(cargando = false, errorFirestore = error.message ?: "No se pudo sincronizar el tablero.")
+                            it.copy(
+                                cargando = false,
+                                sincronizando = false,
+                                errorFirestore = error.message ?: "No se pudo sincronizar el tablero."
+                            )
                         }
                     }
                 )
@@ -221,7 +261,8 @@ class TableroViewModel(
         )
 
         val aviso = if (dadosAcreditados > 0) {
-            "Misión \"$tituloMision\": +$dadosAcreditados dado(s) para el Tablero."
+            val textoDados = if (dadosAcreditados == 1) "1 dado" else "$dadosAcreditados dados"
+            "Misión \"$tituloMision\": +$textoDados para el Tablero."
         } else {
             "Tope diario de ${MapaMedievalLore.TOPE_DADOS_DIARIOS} dados alcanzado."
         }
@@ -234,7 +275,11 @@ class TableroViewModel(
         val actual = _uiState.value
         val estado = actual.estado
 
-        if (actual.eventoActivo !is EventoTablero.Ninguno || actual.animacionDadoActiva || actual.moviendoFicha) {
+        if (actual.eventoActivo !is EventoTablero.Ninguno ||
+            actual.enfoqueActivo ||
+            actual.animacionDadoActiva ||
+            actual.moviendoFicha
+        ) {
             return
         }
 
@@ -348,7 +393,10 @@ class TableroViewModel(
 
     fun seleccionarRutaBifurcacion(destinoId: Int) {
         val actual = _uiState.value
+        if (actual.moviendoFicha || actual.animacionDadoActiva) return
         val evento = actual.eventoActivo as? EventoTablero.ElegirBifurcacion ?: return
+        if (destinoId !in evento.opcionesIds) return
+
         val destino = MapaMedievalLore.obtenerCasilla(destinoId)
         var estado = actual.estado
         var deltaLlaves = 0
@@ -483,6 +531,7 @@ class TableroViewModel(
 
     fun resolverResultadoMinijuego(ganoJugador: Boolean, monedasEnJuego: Int, esDueloEspecial: Boolean) {
         val actual = _uiState.value
+        if (actual.eventoActivo !is EventoTablero.MinijuegoDuelo) return
         val estado = actual.estado
         if (ganoJugador) {
             val dadoExtra = if (esDueloEspecial) 1 else 0
@@ -504,7 +553,9 @@ class TableroViewModel(
     }
 
     fun abrirTabernaSiCorresponde() {
-        val casilla = _uiState.value.casillaActual
+        val actual = _uiState.value
+        if (actual.eventoActivo !is EventoTablero.Ninguno || actual.enfoqueActivo || actual.moviendoFicha) return
+        val casilla = actual.casillaActual
         if (casilla.tipo == TipoCasilla.TABERNA_MERCADER) {
             _uiState.update { it.copy(eventoActivo = EventoTablero.TabernaAbierta(casilla.nombre)) }
         }
@@ -512,6 +563,9 @@ class TableroViewModel(
 
     fun comprarEnTaberna(item: ItemTaberna) {
         val actual = _uiState.value
+        if (actual.eventoActivo !is EventoTablero.TabernaAbierta) return
+        if (!permitirAccionEconomia()) return
+
         val estado = actual.estado
         if (actual.monedasCompartidas < item.costoMonedas) {
             mostrarBanner("Monedas insuficientes para ${item.nombre}.")
@@ -529,6 +583,7 @@ class TableroViewModel(
     }
 
     fun usarPocionLimpiarPantano() {
+        if (!permitirAccionEconomia()) return
         val estado = _uiState.value.estado
         if (!estado.ralentizado) {
             mostrarBanner("No tienes ninguna maldición activa.")
@@ -618,22 +673,32 @@ class TableroViewModel(
         danoAlJefe: Int
     ) {
         if (_uiState.value.enfoqueActivo) return
+        val duracionSegura = duracionSegundos.coerceAtLeast(1)
+        val instanteFinMs = SystemClock.elapsedRealtime() + (duracionSegura * 1000L)
+
         enfoqueJob?.cancel()
         enfoqueJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     enfoqueActivo = true,
                     tituloBloqueActivo = titulo,
-                    segundosTotalesEnfoque = duracionSegundos,
-                    segundosRestantesEnfoque = duracionSegundos
+                    segundosTotalesEnfoque = duracionSegura,
+                    segundosRestantesEnfoque = duracionSegura
                 )
             }
-            var restantes = duracionSegundos
-            while (restantes > 0) {
-                delay(1000L)
-                restantes--
-                _uiState.update { it.copy(segundosRestantesEnfoque = restantes) }
+
+            while (true) {
+                val restanteMs = instanteFinMs - SystemClock.elapsedRealtime()
+                if (restanteMs <= 0L) break
+                val segundosRestantes = ((restanteMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                _uiState.update { actual ->
+                    if (actual.segundosRestantesEnfoque == segundosRestantes) actual
+                    else actual.copy(segundosRestantesEnfoque = segundosRestantes)
+                }
+                delay(minOf(250L, restanteMs))
             }
+
+            _uiState.update { it.copy(segundosRestantesEnfoque = 0) }
             completarBloqueEnfoque(titulo, dadosRecompensa, monedasRecompensa, otorgaEscudo, danoAlJefe)
         }
     }
@@ -677,7 +742,12 @@ class TableroViewModel(
         )
 
         _uiState.update {
-            it.copy(enfoqueActivo = false, tituloBloqueActivo = "", segundosTotalesEnfoque = 0, segundosRestantesEnfoque = 0)
+            it.copy(
+                enfoqueActivo = false,
+                tituloBloqueActivo = "",
+                segundosTotalesEnfoque = 0,
+                segundosRestantesEnfoque = 0
+            )
         }
 
         if (estadoActualizado.casillaActualId == MapaMedievalLore.CASILLA_JEFE_ID && !actual.esDerrotaAutomaticaPorNivel) {
@@ -685,6 +755,7 @@ class TableroViewModel(
             return
         }
 
+        val textoDados = if (dadosAcreditados == 1) "1 dado" else "$dadosAcreditados dados"
         val avisoTope = if (dadosAcreditados < dadosRecompensa) " (tope diario)." else "."
         val avisoPantano = if (limpioMaldicion) " Ralentizado limpio." else ""
         val avisoEscudo = if (otorgaEscudo) " +1 Escudo" else ""
@@ -696,7 +767,7 @@ class TableroViewModel(
             estadoActualizado,
             EventoTablero.ResultadoCasilla(
                 "Bloque Completado",
-                "+$dadosAcreditados dado(s), +$monedasRecompensa monedas$avisoEscudo$avisoTope$avisoPantano$avisoNivel",
+                "+$textoDados, +$monedasRecompensa monedas$avisoEscudo$avisoTope$avisoPantano$avisoNivel",
                 true
             ),
             deltaMonedas = monedasRecompensa
@@ -724,14 +795,19 @@ class TableroViewModel(
         deltaMonedas: Int = 0,
         deltaLlaves: Int = 0
     ) {
-        var estadoFinal = nuevoEstado
-        _uiState.update { actual ->
+        val idMovimiento = if (deltaMonedas != 0 || deltaLlaves != 0) {
+            contadorMovimientos.incrementAndGet()
+        } else {
+            0L
+        }
+
+        val estadoConfirmado = _uiState.updateAndGet { actual ->
             val nuevasMonedas = (actual.monedasCompartidas + deltaMonedas).coerceAtLeast(0)
             val nuevasLlaves = (actual.llavesCompartidas + deltaLlaves).coerceAtLeast(0)
-            estadoFinal = nuevoEstado.copy(monedas = nuevasMonedas, llaves = nuevasLlaves)
-            val nuevosMovimientos = if (deltaMonedas != 0 || deltaLlaves != 0) {
+            val estadoConEconomia = nuevoEstado.copy(monedas = nuevasMonedas, llaves = nuevasLlaves)
+            val nuevosMovimientos = if (idMovimiento != 0L) {
                 actual.movimientosEconomiaPendientes + MovimientoEconomiaTablero(
-                    id = contadorMovimientos.incrementAndGet(),
+                    id = idMovimiento,
                     deltaMonedas = deltaMonedas,
                     deltaLlaves = deltaLlaves
                 )
@@ -739,21 +815,24 @@ class TableroViewModel(
                 actual.movimientosEconomiaPendientes
             }
             actual.copy(
-                estado = estadoFinal,
+                estado = estadoConEconomia,
                 monedasCompartidas = nuevasMonedas,
                 llavesCompartidas = nuevasLlaves,
                 movimientosEconomiaPendientes = nuevosMovimientos,
                 eventoActivo = nuevoEvento
             )
         }
-        persistirEstadoEnNube(estadoFinal)
+
+        persistirEstadoEnNube(estadoConfirmado.estado)
     }
 
     private fun persistirEstadoEnNube(estado: EstadoTablero) {
         if (uidActual.isNotBlank()) {
             viewModelScope.launch {
                 val resultado = repository.guardarEstadoTablero(uidActual, estado)
-                resultado.onFailure { error -> _uiState.update { it.copy(errorFirestore = error.message) } }
+                resultado.onFailure { error ->
+                    _uiState.update { it.copy(errorFirestore = error.message) }
+                }
             }
         }
     }

@@ -16,29 +16,39 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class GrimorioUiState(
-    // Estado de Cloud Firestore
+    // Estado de sincronización en la nube
     val cronicas: List<CronicaGrimorio> = emptyList(),
     val cargandoCronicas: Boolean = false,
+    val sincronizandoCronicas: Boolean = false,
     val errorFirestore: String? = null,
     val guardando: Boolean = false,
     val guardadoExitoso: Boolean = false,
     val errorGuardado: String? = null,
     val mensajeFeedback: String? = null,
 
-    // Estado de API externa
+    // Estado de API externa (Open Library)
     val ultimaConsultaApi: String = "",
+    val soloLibrosLeibles: Boolean = false,
     val buscandoLibros: Boolean = false,
     val busquedaApiRealizada: Boolean = false,
     val resultadosLibros: List<LibroReferencia> = emptyList(),
     val errorApi: String? = null,
 
-    // Estado de Hardware
+    // Estado de Hardware GPS en el formulario
     val capturandoGps: Boolean = false,
     val latitudCapturada: Double? = null,
     val longitudCapturada: Double? = null,
+    val lugarGpsSugerido: String = "",
     val permisoGpsDenegado: Boolean = false,
     val gpsDesactivado: Boolean = false,
-    val errorGps: String? = null
+    val errorGps: String? = null,
+
+    // Estado de Santuario actual en el listado del Grimorio
+    val actualizandoUbicacionActual: Boolean = false,
+    val ubicacionActualLat: Double? = null,
+    val ubicacionActualLon: Double? = null,
+    val lugarActualDetectado: String = "",
+    val errorUbicacionActual: String? = null
 )
 
 class GrimorioViewModel(
@@ -49,39 +59,56 @@ class GrimorioViewModel(
     val uiState: StateFlow<GrimorioUiState> = _uiState.asStateFlow()
 
     private var uidActual: String = ""
+    private var cronicasInicialesCargadas: Boolean = false
     private var observacionJob: Job? = null
+    private var busquedaJob: Job? = null
+    private var gpsJob: Job? = null
+    private var ubicacionListaJob: Job? = null
 
     fun establecerUsuario(uid: String) {
         if (uid == uidActual && observacionJob?.isActive == true) return
         uidActual = uid
+        cronicasInicialesCargadas = false
         observacionJob?.cancel()
+        busquedaJob?.cancel()
+        gpsJob?.cancel()
+        ubicacionListaJob?.cancel()
 
         if (uid.isBlank()) {
             _uiState.value = GrimorioUiState()
             return
         }
 
-        iniciarObservacionCronicas(uid)
+        iniciarObservacionCronicas(uid, esReintentoManual = false)
     }
 
     fun reintentarCargarCronicas() {
         if (uidActual.isNotBlank()) {
             observacionJob?.cancel()
-            iniciarObservacionCronicas(uidActual)
+            iniciarObservacionCronicas(uidActual, esReintentoManual = true)
         }
     }
 
-    private fun iniciarObservacionCronicas(uid: String) {
+    private fun iniciarObservacionCronicas(uid: String, esReintentoManual: Boolean) {
+        val mostrarCargaCompleta = !cronicasInicialesCargadas && _uiState.value.cronicas.isEmpty()
         observacionJob = viewModelScope.launch {
-            _uiState.update { it.copy(cargandoCronicas = true, errorFirestore = null) }
+            _uiState.update {
+                it.copy(
+                    cargandoCronicas = mostrarCargaCompleta,
+                    sincronizandoCronicas = !mostrarCargaCompleta && esReintentoManual,
+                    errorFirestore = null
+                )
+            }
 
             repository.observarCronicas(uid).collect { resultado ->
                 resultado.fold(
                     onSuccess = { lista ->
+                        cronicasInicialesCargadas = true
                         _uiState.update {
                             it.copy(
                                 cronicas = lista,
                                 cargandoCronicas = false,
+                                sincronizandoCronicas = false,
                                 errorFirestore = null
                             )
                         }
@@ -90,8 +117,9 @@ class GrimorioViewModel(
                         _uiState.update {
                             it.copy(
                                 cargandoCronicas = false,
+                                sincronizandoCronicas = false,
                                 errorFirestore = error.message
-                                    ?: "No se pudo conectar con Cloud Firestore."
+                                    ?: "No se pudo conectar con la nube."
                             )
                         }
                     }
@@ -104,13 +132,15 @@ class GrimorioViewModel(
         return _uiState.value.cronicas.find { it.id == cronicaId }
     }
 
-    // CONSUMO DE API EXTERNA
+    // CONSUMO DE API EXTERNA (Open Library)
 
     fun buscarLibros(consulta: String) {
         val termino = consulta.trim()
         if (termino.isBlank()) {
+            busquedaJob?.cancel()
             _uiState.update {
                 it.copy(
+                    buscandoLibros = false,
                     errorApi = "Escribe un tema, asignatura o título para buscar en la biblioteca.",
                     busquedaApiRealizada = false,
                     resultadosLibros = emptyList()
@@ -119,7 +149,9 @@ class GrimorioViewModel(
             return
         }
 
-        viewModelScope.launch {
+        val soloLeibles = _uiState.value.soloLibrosLeibles
+        busquedaJob?.cancel()
+        busquedaJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     ultimaConsultaApi = termino,
@@ -129,7 +161,7 @@ class GrimorioViewModel(
                 )
             }
 
-            val resultado = repository.buscarLibrosEnApi(termino)
+            val resultado = repository.buscarLibrosEnApi(termino, soloLeibles)
             resultado.fold(
                 onSuccess = { libros ->
                     _uiState.update {
@@ -156,6 +188,15 @@ class GrimorioViewModel(
         }
     }
 
+    fun cambiarFiltroSoloLeibles(soloLeibles: Boolean) {
+        if (_uiState.value.soloLibrosLeibles == soloLeibles) return
+        _uiState.update { it.copy(soloLibrosLeibles = soloLeibles) }
+        val consultaPrevia = _uiState.value.ultimaConsultaApi
+        if (consultaPrevia.isNotBlank()) {
+            buscarLibros(consultaPrevia)
+        }
+    }
+
     fun reintentarBusquedaLibros() {
         val consultaPrevia = _uiState.value.ultimaConsultaApi
         if (consultaPrevia.isNotBlank()) {
@@ -163,10 +204,12 @@ class GrimorioViewModel(
         }
     }
 
-    // HARDWARE GPS
+    // HARDWARE GPS (Formulario de crónica)
 
     fun capturarUbicacionGps() {
-        viewModelScope.launch {
+        if (_uiState.value.capturandoGps) return
+        gpsJob?.cancel()
+        gpsJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     capturandoGps = true,
@@ -176,13 +219,17 @@ class GrimorioViewModel(
                 )
             }
 
-            when (val resultado = repository.capturarUbicacionActual()) {
+            when (val resultado = repository.capturarUbicacionActual(incluirNombreLugar = true)) {
                 is ResultadoUbicacion.Exito -> {
                     _uiState.update {
                         it.copy(
                             capturandoGps = false,
                             latitudCapturada = resultado.latitud,
                             longitudCapturada = resultado.longitud,
+                            lugarGpsSugerido = resultado.lugarSugerido,
+                            ubicacionActualLat = resultado.latitud,
+                            ubicacionActualLon = resultado.longitud,
+                            lugarActualDetectado = resultado.lugarSugerido.ifBlank { it.lugarActualDetectado },
                             errorGps = null
                         )
                     }
@@ -245,11 +292,90 @@ class GrimorioViewModel(
             it.copy(
                 latitudCapturada = latitud,
                 longitudCapturada = longitud,
+                lugarGpsSugerido = "",
                 errorGps = null,
                 permisoGpsDenegado = false,
                 gpsDesactivado = false
             )
         }
+    }
+
+    // HARDWARE GPS (Detección de Santuario actual en el listado)
+
+    fun actualizarUbicacionActualGrimorio() {
+        if (_uiState.value.actualizandoUbicacionActual) return
+        ubicacionListaJob?.cancel()
+        ubicacionListaJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    actualizandoUbicacionActual = true,
+                    errorUbicacionActual = null
+                )
+            }
+
+            when (val resultado = repository.capturarUbicacionActual(incluirNombreLugar = true)) {
+                is ResultadoUbicacion.Exito -> {
+                    _uiState.update {
+                        it.copy(
+                            actualizandoUbicacionActual = false,
+                            ubicacionActualLat = resultado.latitud,
+                            ubicacionActualLon = resultado.longitud,
+                            lugarActualDetectado = resultado.lugarSugerido,
+                            errorUbicacionActual = null
+                        )
+                    }
+                }
+
+                ResultadoUbicacion.SinPermiso -> {
+                    _uiState.update {
+                        it.copy(
+                            actualizandoUbicacionActual = false,
+                            errorUbicacionActual = "Activa el permiso de ubicación para filtrar crónicas de este lugar."
+                        )
+                    }
+                }
+
+                ResultadoUbicacion.GpsDesactivado -> {
+                    _uiState.update {
+                        it.copy(
+                            actualizandoUbicacionActual = false,
+                            errorUbicacionActual = "Activa el GPS del dispositivo para detectar tu santuario actual."
+                        )
+                    }
+                }
+
+                ResultadoUbicacion.NoDisponible -> {
+                    _uiState.update {
+                        it.copy(
+                            actualizandoUbicacionActual = false,
+                            errorUbicacionActual = "No se pudo obtener señal GPS en este momento."
+                        )
+                    }
+                }
+
+                is ResultadoUbicacion.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            actualizandoUbicacionActual = false,
+                            errorUbicacionActual = resultado.mensaje
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun registrarPermisoUbicacionGrimorioDenegado() {
+        _uiState.update {
+            it.copy(
+                actualizandoUbicacionActual = false,
+                errorUbicacionActual = "Permiso de ubicación rechazado. Puedes seguir viendo todas tus crónicas."
+            )
+        }
+    }
+
+    fun limpiarErrorUbicacionActual() {
+        _uiState.update { it.copy(errorUbicacionActual = null) }
     }
 
     // CLOUD FIRESTORE
@@ -270,6 +396,7 @@ class GrimorioViewModel(
         progresoLecturaActual: Int = 0,
         progresoLecturaTotal: Int = 0
     ) {
+        if (_uiState.value.guardando) return
         if (uidActual.isBlank()) {
             _uiState.update {
                 it.copy(errorGuardado = "No hay sesión activa para guardar en la nube.")
@@ -299,6 +426,9 @@ class GrimorioViewModel(
                 libroTitulo = libro?.titulo.orEmpty(),
                 libroAutor = libro?.autor.orEmpty(),
                 libroAnio = libro?.anioPublicacion,
+                libroCoverId = libro?.coverId,
+                libroIaId = libro?.iaId.orEmpty(),
+                libroAccesoEbook = libro?.accesoEbook.orEmpty(),
                 latitud = latitud,
                 longitud = longitud,
                 documentoNombre = documentoNombre.trim(),
@@ -321,9 +451,9 @@ class GrimorioViewModel(
                         GrimorioDocumentoHelper.eliminarArchivoLocal(rutaAnterior)
                     }
                     val mensaje = if (idExistente.isNullOrBlank()) {
-                        "Crónica guardada en Cloud Firestore."
+                        "Crónica guardada en la nube."
                     } else {
-                        "Crónica actualizada en Cloud Firestore."
+                        "Crónica actualizada en la nube."
                     }
                     _uiState.update {
                         it.copy(
@@ -340,7 +470,7 @@ class GrimorioViewModel(
                             guardando = false,
                             guardadoExitoso = false,
                             errorGuardado = error.message
-                                ?: "No se pudo guardar en Cloud Firestore."
+                                ?: "No se pudo guardar en la nube."
                         )
                     }
                 }
@@ -401,9 +531,12 @@ class GrimorioViewModel(
     }
 
     fun limpiarEstadoFormulario() {
+        busquedaJob?.cancel()
+        gpsJob?.cancel()
         _uiState.update {
             it.copy(
                 ultimaConsultaApi = "",
+                soloLibrosLeibles = false,
                 buscandoLibros = false,
                 busquedaApiRealizada = false,
                 resultadosLibros = emptyList(),
@@ -411,6 +544,7 @@ class GrimorioViewModel(
                 capturandoGps = false,
                 latitudCapturada = null,
                 longitudCapturada = null,
+                lugarGpsSugerido = "",
                 permisoGpsDenegado = false,
                 gpsDesactivado = false,
                 errorGps = null,

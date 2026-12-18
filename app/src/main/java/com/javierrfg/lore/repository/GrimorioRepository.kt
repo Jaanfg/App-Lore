@@ -26,9 +26,12 @@ class GrimorioRepository(
     private fun coleccionCronicas(uid: String) =
         firestore.collection("usuarios").document(uid).collection("cronicas")
 
-    // CONSUMO DE API EXTERNA
+    // CONSUMO DE API EXTERNA (Open Library)
 
-    suspend fun buscarLibrosEnApi(consulta: String): Result<List<LibroReferencia>> {
+    suspend fun buscarLibrosEnApi(
+        consulta: String,
+        soloLeibles: Boolean = false
+    ): Result<List<LibroReferencia>> {
         val termino = consulta.trim()
         if (termino.isBlank()) {
             return Result.success(emptyList())
@@ -36,8 +39,12 @@ class GrimorioRepository(
 
         return withContext(Dispatchers.IO) {
             try {
-                val respuesta = api.buscarLibros(consulta = termino)
-                val libros = respuesta.documentos.mapNotNull { doc ->
+                val respuesta = api.buscarLibros(
+                    consulta = termino,
+                    limite = if (soloLeibles) 25 else 15,
+                    modo = if (soloLeibles) "ebooks" else null
+                )
+                val librosMapeados = respuesta.documentos.mapNotNull { doc ->
                     val tituloLimpio = doc.title?.trim().orEmpty()
                     if (tituloLimpio.isBlank()) {
                         null
@@ -47,11 +54,22 @@ class GrimorioRepository(
                             titulo = tituloLimpio,
                             autor = doc.authorName?.firstOrNull()?.trim() ?: "Autor desconocido",
                             anioPublicacion = doc.firstPublishYear,
-                            temaPrincipal = doc.subject?.firstOrNull()?.trim().orEmpty()
+                            coverId = doc.coverId,
+                            iaId = doc.ia?.firstOrNull()?.trim().orEmpty(),
+                            accesoEbook = doc.ebookAccess?.trim().orEmpty()
                         )
                     }
                 }
-                Result.success(libros)
+
+                val librosFinales = if (soloLeibles) {
+                    librosMapeados
+                        .filter { it.tieneLecturaOnline }
+                        .sortedByDescending { it.esLecturaLibre }
+                } else {
+                    librosMapeados
+                }
+
+                Result.success(librosFinales)
             } catch (e: IOException) {
                 Result.failure(
                     Exception("Sin conexión a internet. Revisa tu red e intenta nuevamente.")
@@ -64,12 +82,12 @@ class GrimorioRepository(
         }
     }
 
-    // HARDWARE GPS
+    // HARDWARE GPS + GEOCODER
 
     fun tienePermisoUbicacion(): Boolean = proveedorUbicacion.tienePermisoUbicacion()
 
-    suspend fun capturarUbicacionActual(): ResultadoUbicacion =
-        proveedorUbicacion.obtenerUbicacionActual()
+    suspend fun capturarUbicacionActual(incluirNombreLugar: Boolean = true): ResultadoUbicacion =
+        proveedorUbicacion.obtenerUbicacionActual(incluirNombreLugar = incluirNombreLugar)
 
     // CLOUD FIRESTORE (CRUD completo por usuario)
 
@@ -86,7 +104,7 @@ class GrimorioRepository(
                 if (error != null) {
                     trySend(
                         Result.failure(
-                            Exception("No se pudieron cargar tus crónicas de la nube: ${error.localizedMessage ?: "error de acceso"}")
+                            Exception("No se pudieron cargar tus crónicas: ${error.localizedMessage ?: "error de acceso"}")
                         )
                     )
                     return@addSnapshotListener
@@ -120,7 +138,7 @@ class GrimorioRepository(
             Result.success(documentoNuevo.id)
         } catch (e: Exception) {
             Result.failure(
-                Exception("Error al guardar la crónica en Firestore: ${e.localizedMessage ?: "sin conexión"}")
+                Exception("No se pudo guardar la crónica en la nube: ${e.localizedMessage ?: "sin conexión"}")
             )
         }
     }
@@ -131,9 +149,11 @@ class GrimorioRepository(
         }
 
         return try {
+            val ahora = System.currentTimeMillis()
             val registroActualizado = cronica.copy(
                 uidUsuario = uid,
-                fechaActualizacion = System.currentTimeMillis()
+                fechaCreacion = if (cronica.fechaCreacion > 0L) cronica.fechaCreacion else ahora,
+                fechaActualizacion = ahora
             )
             coleccionCronicas(uid)
                 .document(cronica.id)
@@ -142,7 +162,7 @@ class GrimorioRepository(
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(
-                Exception("Error al actualizar la crónica: ${e.localizedMessage ?: "intenta nuevamente"}")
+                Exception("No se pudo actualizar la crónica: ${e.localizedMessage ?: "intenta nuevamente"}")
             )
         }
     }
@@ -182,7 +202,7 @@ class GrimorioRepository(
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(
-                Exception("Error al eliminar la crónica: ${e.localizedMessage ?: "intenta nuevamente"}")
+                Exception("No se pudo eliminar la crónica: ${e.localizedMessage ?: "intenta nuevamente"}")
             )
         }
     }

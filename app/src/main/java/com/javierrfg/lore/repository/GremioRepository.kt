@@ -193,6 +193,7 @@ class GremioRepository(
         val ahora = System.currentTimeMillis()
         val chatId = UtilidadesChatGremio.generarChatId(uidEmisor, uidReceptor)
         val chatRef = firestore.collection(COLECCION_CHATS).document(chatId)
+        val mensajeRef = chatRef.collection(SUBCOLECCION_MENSAJES).document()
 
         val resumenChat = mapOf(
             "chatId" to chatId,
@@ -205,7 +206,6 @@ class GremioRepository(
                 uidEmisor to 0L
             )
         )
-        chatRef.set(resumenChat, SetOptions.merge()).await()
 
         val mensajeMap = mapOf(
             "autorUid" to uidEmisor,
@@ -213,7 +213,11 @@ class GremioRepository(
             "texto" to mensajeLimpio,
             "enviadoEn" to ahora
         )
-        chatRef.collection(SUBCOLECCION_MENSAJES).document().set(mensajeMap).await()
+
+        val batch = firestore.batch()
+        batch.set(chatRef, resumenChat, SetOptions.merge())
+        batch.set(mensajeRef, mensajeMap)
+        batch.commit().await()
     }
 
     suspend fun marcarChatComoLeido(
