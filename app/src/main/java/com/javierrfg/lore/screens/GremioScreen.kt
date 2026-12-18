@@ -1,5 +1,8 @@
 package com.javierrfg.lore.screens
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,6 +15,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +42,7 @@ import com.javierrfg.lore.model.ResumenChatGremio
 import com.javierrfg.lore.model.SolicitudAmistad
 import com.javierrfg.lore.model.TipoHazana
 import com.javierrfg.lore.ui.theme.*
+import com.javierrfg.lore.util.ProximidadGpsHelper
 import com.javierrfg.lore.viewmodel.AuthUiState
 import com.javierrfg.lore.viewmodel.GremioUiState
 import java.text.SimpleDateFormat
@@ -104,6 +112,10 @@ fun GremioScreen(
     onRechazarSolicitudAmistad: (String) -> Unit,
     onCancelarSolicitudAmistad: (String) -> Unit,
     onEliminarAmigo: (String) -> Unit,
+    onCambiarCompartirProximidad: (Boolean) -> Unit,
+    onEscanearCercanos: (Boolean) -> Unit,
+    onPermisoUbicacionRadarDenegado: () -> Unit,
+    onLimpiarErrorRadar: () -> Unit,
     onAbrirPerfilAmigo: (String) -> Unit,
     onCerrarPerfilAmigo: () -> Unit,
     onAbrirChat: (String) -> Unit,
@@ -315,6 +327,10 @@ fun GremioScreen(
                             onRechazarSolicitud = onRechazarSolicitudAmistad,
                             onCancelarSolicitud = onCancelarSolicitudAmistad,
                             onEliminarAmigo = onEliminarAmigo,
+                            onCambiarCompartirProximidad = onCambiarCompartirProximidad,
+                            onEscanearCercanos = onEscanearCercanos,
+                            onPermisoUbicacionRadarDenegado = onPermisoUbicacionRadarDenegado,
+                            onLimpiarErrorRadar = onLimpiarErrorRadar,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -787,10 +803,56 @@ private fun ContenidoAmigosGremio(
     onRechazarSolicitud: (String) -> Unit,
     onCancelarSolicitud: (String) -> Unit,
     onEliminarAmigo: (String) -> Unit,
+    onCambiarCompartirProximidad: (Boolean) -> Unit,
+    onEscanearCercanos: (Boolean) -> Unit,
+    onPermisoUbicacionRadarDenegado: () -> Unit,
+    onLimpiarErrorRadar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
     val grosorBorde = colores.bordeGrosorDp.dp
+    val context = LocalContext.current
+    val esIngles = loreTexto("es", "en") == "en"
+
+    val compartirProximidad = authState.datosPrivados.privacidad.compartirProximidadCampus
+    var activarVisibilidadAlConceder by remember { mutableStateOf(false) }
+
+    val lanzadorPermisoUbicacion = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permisos ->
+        val concedido = permisos[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                permisos[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (concedido) {
+            val compartirAhora = activarVisibilidadAlConceder || compartirProximidad
+            if (activarVisibilidadAlConceder) {
+                onCambiarCompartirProximidad(true)
+            }
+            activarVisibilidadAlConceder = false
+            onEscanearCercanos(compartirAhora)
+        } else {
+            activarVisibilidadAlConceder = false
+            onPermisoUbicacionRadarDenegado()
+        }
+    }
+
+    val dispararEscaneoRadar: (Boolean) -> Unit = { activarVisibilidad ->
+        onLimpiarErrorRadar()
+        if (ProximidadGpsHelper.tienePermisoUbicacion(context)) {
+            val compartirAhora = activarVisibilidad || compartirProximidad
+            if (activarVisibilidad) {
+                onCambiarCompartirProximidad(true)
+            }
+            onEscanearCercanos(compartirAhora)
+        } else {
+            activarVisibilidadAlConceder = activarVisibilidad
+            lanzadorPermisoUbicacion.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -946,6 +1008,171 @@ private fun ContenidoAmigosGremio(
             }
         }
 
+        // Radar de Campus por Proximidad GPS (con privacidad opcional)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+            border = BorderStroke(grosorBorde, if (compartirProximidad) colores.acentoOro else colores.borde)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(shape = RoundedCornerShape(10.dp), color = colores.primarioSuave) {
+                        Icon(
+                            imageVector = Icons.Rounded.MyLocation,
+                            contentDescription = null,
+                            tint = colores.primario,
+                            modifier = Modifier.padding(7.dp).size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = loreTexto("Radar de Campus", "Campus Radar"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colores.textoPrincipal
+                        )
+                        Text(
+                            text = loreTexto(
+                                "Descubre compañeros cercanos.",
+                                "Discover nearby peers."
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colores.textoSecundario
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colores.fondo,
+                    border = BorderStroke(1.dp, colores.borde)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = loreTexto("Visible en el radar", "Visible on radar"),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colores.textoPrincipal
+                            )
+                            Text(
+                                text = if (compartirProximidad) {
+                                    loreTexto("Tu zona aproximada es visible por 24 h.", "Your approximate area is visible for 24h.")
+                                } else {
+                                    loreTexto("Oculto. Nadie te verá al escanear.", "Hidden. Nobody sees you when scanning.")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colores.textoSecundario
+                            )
+                        }
+                        Switch(
+                            checked = compartirProximidad,
+                            onCheckedChange = { activar ->
+                                if (activar) {
+                                    dispararEscaneoRadar(true)
+                                } else {
+                                    onCambiarCompartirProximidad(false)
+                                }
+                            }
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = { dispararEscaneoRadar(false) },
+                    enabled = !gremioState.escaneandoCercanos,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = colores.primario, contentColor = colores.sobrePrimario),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (gremioState.escaneandoCercanos) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colores.acentoOro)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(loreTexto("Escaneando campus...", "Scanning campus..."))
+                    } else {
+                        Icon(Icons.Rounded.LocationOn, null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(loreTexto("Escanear aventureros cercanos", "Scan nearby adventurers"))
+                    }
+                }
+
+                if (gremioState.errorRadarGps != null) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = colores.errorSuave,
+                        border = BorderStroke(1.dp, colores.error)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = gremioState.errorRadarGps,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colores.error,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = onLimpiarErrorRadar, modifier = Modifier.size(22.dp)) {
+                                Icon(LoreIcons.Cerrar, null, tint = colores.error, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                }
+
+                if (gremioState.usuariosCercanos.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        gremioState.usuariosCercanos.forEach { cercano ->
+                            val candidato = cercano.perfil
+                            val yaEsAmigo = authState.perfilPublico.amigosUids.contains(candidato.uid)
+                            val solicitudRecibida = gremioState.obtenerSolicitudRecibidaDe(candidato.uid)
+                            val solicitudEnviada = gremioState.obtenerSolicitudEnviadaA(candidato.uid)
+                            val etiquetaDistancia = ProximidadGpsHelper.formatearDistanciaAproximada(
+                                distanciaMetros = cercano.distanciaMetros,
+                                esIngles = esIngles
+                            )
+
+                            FilaResultadoBusquedaAmigo(
+                                usuario = candidato,
+                                esAmigo = yaEsAmigo,
+                                solicitudRecibida = solicitudRecibida,
+                                solicitudEnviada = solicitudEnviada,
+                                procesando = gremioState.procesandoSolicitudId == candidato.uid ||
+                                        gremioState.procesandoSolicitudId == solicitudRecibida?.id ||
+                                        gremioState.procesandoSolicitudId == solicitudEnviada?.id,
+                                etiquetaDistancia = etiquetaDistancia,
+                                onVerPerfil = { onVerPerfil(candidato.uid) },
+                                onChatear = { onChatear(candidato.uid) },
+                                onEnviarSolicitud = { onEnviarSolicitud(candidato) },
+                                onAceptarSolicitud = { solicitudRecibida?.let(onAceptarSolicitud) },
+                                onRechazarSolicitud = { solicitudRecibida?.let { onRechazarSolicitud(it.id) } },
+                                onCancelarSolicitud = { solicitudEnviada?.let { onCancelarSolicitud(it.id) } },
+                                onEliminarAmigo = { onEliminarAmigo(candidato.uid) }
+                            )
+                        }
+                    }
+                } else if (gremioState.escaneoCercanosRealizado && !gremioState.escaneandoCercanos && gremioState.errorRadarGps == null) {
+                    Text(
+                        text = loreTexto(
+                            "No se detectaron otros usuarios con el radar encendido dentro de 5 km.",
+                            "No other users with radar enabled were found within 5 km."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colores.textoSecundario
+                    )
+                }
+            }
+        }
+
         // Solicitudes enviadas pendientes
         if (gremioState.solicitudesEnviadas.isNotEmpty()) {
             Card(
@@ -1069,6 +1296,7 @@ private fun FilaResultadoBusquedaAmigo(
     solicitudRecibida: SolicitudAmistad?,
     solicitudEnviada: SolicitudAmistad?,
     procesando: Boolean,
+    etiquetaDistancia: String? = null,
     onVerPerfil: () -> Unit,
     onChatear: () -> Unit,
     onEnviarSolicitud: () -> Unit,
@@ -1090,11 +1318,30 @@ private fun FilaResultadoBusquedaAmigo(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             AvatarCircularLore(usuario.fotoUrl.takeIf { it.isNotBlank() }, usuario.iniciales, 42.dp, colores.acentoOro, colores.primarioSuave, colores.primario)
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(usuario.etiquetaPrincipal, style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val subdetalle = listOf(if (usuario.nombreUsuario.isNotBlank()) "@${usuario.nombreUsuario}" else "", usuario.institucion).filter { it.isNotBlank() }.joinToString(" · ")
                 if (subdetalle.isNotBlank()) {
                     Text(subdetalle, style = MaterialTheme.typography.labelSmall, color = colores.textoSecundario, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (!etiquetaDistancia.isNullOrBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocationOn,
+                            contentDescription = null,
+                            tint = colores.primario,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = etiquetaDistancia,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colores.primario
+                        )
+                    }
                 }
             }
 

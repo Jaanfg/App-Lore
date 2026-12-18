@@ -373,6 +373,26 @@ fun AppNavigation(
                         gremioViewModel.rechazarOCancelarSolicitud(solicitudId, esCancelacionPropia = true)
                     },
                     onEliminarAmigo = { authViewModel.eliminarAmigo(it) },
+                    onCambiarCompartirProximidad = { activo ->
+                        authViewModel.actualizarPrivacidad(
+                            authState.datosPrivados.privacidad.copy(compartirProximidadCampus = activo)
+                        )
+                    },
+                    onEscanearCercanos = { compartirAhora ->
+                        gremioViewModel.escanearAventurerosCercanos(
+                            context = context,
+                            compartirUbicacionPropia = compartirAhora,
+                            onUbicacionPropiaCapturada = { lat, lon ->
+                                authViewModel.actualizarUbicacionAproximada(lat, lon)
+                            }
+                        )
+                    },
+                    onPermisoUbicacionRadarDenegado = {
+                        gremioViewModel.registrarErrorPermisoRadarGps()
+                    },
+                    onLimpiarErrorRadar = {
+                        gremioViewModel.limpiarErrorRadarGps()
+                    },
                     onAbrirPerfilAmigo = { authViewModel.abrirPerfilAmigo(it) },
                     onCerrarPerfilAmigo = { authViewModel.limpiarPerfilAmigoSeleccionado() },
                     onAbrirChat = { amigoUid ->

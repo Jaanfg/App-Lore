@@ -28,7 +28,8 @@ data class PrivacidadPerfil(
     val mostrarCarrera: Boolean = true,
     val mostrarAsignaturas: Boolean = true,
     val mostrarEstadisticas: Boolean = true,
-    val mostrarTrofeos: Boolean = true
+    val mostrarTrofeos: Boolean = true,
+    val compartirProximidadCampus: Boolean = false
 )
 
 /**
@@ -108,7 +109,10 @@ data class PerfilPublicoUsuario(
     val totalMisiones: Int = 0,
     val asignaturas: List<String> = emptyList(),
     val trofeosObtenidos: List<TrofeoPublico> = emptyList(),
-    val amigosUids: List<String> = emptyList()
+    val amigosUids: List<String> = emptyList(),
+    val latitudAproximada: Double? = null,
+    val longitudAproximada: Double? = null,
+    val ubicacionActualizadaEn: Long = 0L
 ) {
     val etiquetaPrincipal: String
         get() = nombreVisible.trim()
@@ -127,6 +131,11 @@ data class PerfilPublicoUsuario(
             }.ifBlank { "L" }
         }
 }
+
+data class UsuarioCercanoGremio(
+    val perfil: PerfilPublicoUsuario,
+    val distanciaMetros: Int
+)
 
 data class DatosRegistroLore(
     val nombreUsuario: String = "",

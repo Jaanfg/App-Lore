@@ -1,5 +1,6 @@
 package com.javierrfg.lore.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.javierrfg.lore.model.HazanaGremio
@@ -7,10 +8,13 @@ import com.javierrfg.lore.model.MensajeChatGremio
 import com.javierrfg.lore.model.ResumenChatGremio
 import com.javierrfg.lore.model.SolicitudAmistad
 import com.javierrfg.lore.model.TipoHazana
+import com.javierrfg.lore.model.UsuarioCercanoGremio
 import com.javierrfg.lore.notifications.FcmTokenManager
 import com.javierrfg.lore.notifications.PushNotificationSender
 import com.javierrfg.lore.repository.GremioRepository
 import com.javierrfg.lore.repository.ResultadoEnvioSolicitud
+import com.javierrfg.lore.util.ProximidadGpsHelper
+import com.javierrfg.lore.util.ResultadoGpsProximidad
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +37,10 @@ data class GremioUiState(
     val solicitudesRecibidas: List<SolicitudAmistad> = emptyList(),
     val solicitudesEnviadas: List<SolicitudAmistad> = emptyList(),
     val procesandoSolicitudId: String? = null,
+    val usuariosCercanos: List<UsuarioCercanoGremio> = emptyList(),
+    val escaneandoCercanos: Boolean = false,
+    val escaneoCercanosRealizado: Boolean = false,
+    val errorRadarGps: String? = null,
     val mensajeFeedback: String? = null,
     val mensajeError: String? = null
 ) {
@@ -319,6 +327,108 @@ class GremioViewModel(
                 }
             )
         }
+    }
+
+    // RADAR DE CAMPUS (PROXIMIDAD GPS)
+
+    fun escanearAventurerosCercanos(
+        context: Context,
+        compartirUbicacionPropia: Boolean,
+        onUbicacionPropiaCapturada: (Double, Double) -> Unit = { _, _ -> }
+    ) {
+        if (uidActual.isBlank()) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    escaneandoCercanos = true,
+                    errorRadarGps = null
+                )
+            }
+
+            when (val gps = ProximidadGpsHelper.capturarUbicacionAproximada(context)) {
+                is ResultadoGpsProximidad.Exito -> {
+                    if (compartirUbicacionPropia) {
+                        onUbicacionPropiaCapturada(gps.latitudAproximada, gps.longitudAproximada)
+                    }
+
+                    val res = repository.buscarUsuariosCercanos(
+                        uidPropio = uidActual,
+                        latPropia = gps.latitudAproximada,
+                        lonPropia = gps.longitudAproximada
+                    )
+                    res.fold(
+                        onSuccess = { lista ->
+                            _uiState.update {
+                                it.copy(
+                                    usuariosCercanos = lista,
+                                    escaneandoCercanos = false,
+                                    escaneoCercanosRealizado = true,
+                                    errorRadarGps = null
+                                )
+                            }
+                        },
+                        onFailure = { err ->
+                            _uiState.update {
+                                it.copy(
+                                    escaneandoCercanos = false,
+                                    errorRadarGps = err.localizedMessage ?: "No se pudieron buscar usuarios cercanos."
+                                )
+                            }
+                        }
+                    )
+                }
+
+                ResultadoGpsProximidad.SinPermiso -> {
+                    _uiState.update {
+                        it.copy(
+                            escaneandoCercanos = false,
+                            errorRadarGps = "Concede el permiso de ubicación para usar el Radar de Campus."
+                        )
+                    }
+                }
+
+                ResultadoGpsProximidad.GpsDesactivado -> {
+                    _uiState.update {
+                        it.copy(
+                            escaneandoCercanos = false,
+                            errorRadarGps = "Activa el GPS de tu teléfono para buscar compañeros cercanos."
+                        )
+                    }
+                }
+
+                ResultadoGpsProximidad.NoDisponible -> {
+                    _uiState.update {
+                        it.copy(
+                            escaneandoCercanos = false,
+                            errorRadarGps = "No se pudo obtener señal GPS en este momento. Intenta de nuevo."
+                        )
+                    }
+                }
+
+                is ResultadoGpsProximidad.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            escaneandoCercanos = false,
+                            errorRadarGps = gps.mensaje
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun registrarErrorPermisoRadarGps() {
+        _uiState.update {
+            it.copy(
+                escaneandoCercanos = false,
+                errorRadarGps = "Permiso de ubicación rechazado. Actívalo para descubrir compañeros cercanos."
+            )
+        }
+    }
+
+    fun limpiarErrorRadarGps() {
+        _uiState.update { it.copy(errorRadarGps = null) }
     }
 
     // SOLICITUDES DE AMISTAD

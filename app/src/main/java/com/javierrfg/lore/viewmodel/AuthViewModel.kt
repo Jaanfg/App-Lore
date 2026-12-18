@@ -573,7 +573,16 @@ class AuthViewModel : ViewModel() {
                     user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(privados.nombre).build()).await()
                 }
 
-                val publico = construirPerfilPublicoFiltrado(uid, privados, fotoSincronizada, emptyList(), ultimoResumenLocal)
+                val publico = construirPerfilPublicoFiltrado(
+                    uid = uid,
+                    privados = privados,
+                    fotoUrl = fotoSincronizada,
+                    amigosUids = emptyList(),
+                    resumen = ultimoResumenLocal,
+                    latitudAproximada = null,
+                    longitudAproximada = null,
+                    ubicacionActualizadaEn = 0L
+                )
                 guardarPrivadoYPublicoEnFirestore(uid, correoLimpio, "lore", privados, publico)
                 iniciarObservacionPerfilPublico(uid)
 
@@ -652,8 +661,18 @@ class AuthViewModel : ViewModel() {
 
                 val fotoGoogle = user.photoUrl?.toString().orEmpty()
                 val fotoSincronizada = fotoUri?.let { AvatarSyncHelper.comprimirUriADataUri(context, it) } ?: fotoGoogle
+                val actualPub = _authState.value.perfilPublico
 
-                val publico = construirPerfilPublicoFiltrado(uid, privados, fotoSincronizada, _authState.value.perfilPublico.amigosUids, ultimoResumenLocal)
+                val publico = construirPerfilPublicoFiltrado(
+                    uid = uid,
+                    privados = privados,
+                    fotoUrl = fotoSincronizada,
+                    amigosUids = actualPub.amigosUids,
+                    resumen = ultimoResumenLocal,
+                    latitudAproximada = actualPub.latitudAproximada,
+                    longitudAproximada = actualPub.longitudAproximada,
+                    ubicacionActualizadaEn = actualPub.ubicacionActualizadaEn
+                )
                 guardarPrivadoYPublicoEnFirestore(uid, user.email.orEmpty(), "google", privados, publico)
                 eliminarFotoLocalInterna(context, uid)
                 iniciarObservacionPerfilPublico(uid)
@@ -715,8 +734,16 @@ class AuthViewModel : ViewModel() {
                     privacidad = datos.privacidad
                 )
 
+                val actualPub = estadoActual.perfilPublico
                 val publico = construirPerfilPublicoFiltrado(
-                    uid, privados, fotoSincronizada, estadoActual.perfilPublico.amigosUids, ultimoResumenLocal
+                    uid = uid,
+                    privados = privados,
+                    fotoUrl = fotoSincronizada,
+                    amigosUids = actualPub.amigosUids,
+                    resumen = ultimoResumenLocal,
+                    latitudAproximada = actualPub.latitudAproximada,
+                    longitudAproximada = actualPub.longitudAproximada,
+                    ubicacionActualizadaEn = actualPub.ubicacionActualizadaEn
                 )
                 guardarPrivadoYPublicoEnFirestore(uid, estadoActual.correoUsuario, estadoActual.proveedorAuth, privados, publico)
 
@@ -746,8 +773,16 @@ class AuthViewModel : ViewModel() {
         if (uid.isBlank()) return
 
         val privadosActualizados = estadoActual.datosPrivados.copy(privacidad = nuevaPrivacidad)
+        val actualPub = estadoActual.perfilPublico
         val publicoActualizado = construirPerfilPublicoFiltrado(
-            uid, privadosActualizados, estadoActual.perfilPublico.fotoUrl, estadoActual.perfilPublico.amigosUids, ultimoResumenLocal
+            uid = uid,
+            privados = privadosActualizados,
+            fotoUrl = actualPub.fotoUrl,
+            amigosUids = actualPub.amigosUids,
+            resumen = ultimoResumenLocal,
+            latitudAproximada = actualPub.latitudAproximada,
+            longitudAproximada = actualPub.longitudAproximada,
+            ubicacionActualizadaEn = actualPub.ubicacionActualizadaEn
         )
 
         _authState.update { it.copy(datosPrivados = privadosActualizados, perfilPublico = publicoActualizado) }
@@ -756,6 +791,39 @@ class AuthViewModel : ViewModel() {
             runCatching {
                 guardarPrivadoYPublicoEnFirestore(uid, estadoActual.correoUsuario, estadoActual.proveedorAuth, privadosActualizados, publicoActualizado)
                 sincronizarAutorEnHazanas(uid, publicoActualizado.etiquetaPrincipal, publicoActualizado.fotoUrl)
+            }
+        }
+    }
+
+    fun actualizarUbicacionAproximada(latitudAproximada: Double, longitudAproximada: Double) {
+        val estadoActual = _authState.value
+        val uid = estadoActual.uid
+        if (uid.isBlank() || !estadoActual.datosPrivados.privacidad.compartirProximidadCampus) return
+
+        val ahora = System.currentTimeMillis()
+        _authState.update { state ->
+            state.copy(
+                perfilPublico = state.perfilPublico.copy(
+                    latitudAproximada = latitudAproximada,
+                    longitudAproximada = longitudAproximada,
+                    ubicacionActualizadaEn = ahora
+                )
+            )
+        }
+
+        viewModelScope.launch {
+            runCatching {
+                firestore.collection(COLECCION_PUBLICOS)
+                    .document(uid)
+                    .set(
+                        mapOf(
+                            "latitudAproximada" to latitudAproximada,
+                            "longitudAproximada" to longitudAproximada,
+                            "ubicacionActualizadaEn" to ahora
+                        ),
+                        SetOptions.merge()
+                    )
+                    .await()
             }
         }
     }
@@ -1008,8 +1076,16 @@ class AuthViewModel : ViewModel() {
         val uid = estadoActual.uid
         if (uid.isBlank() || !estadoActual.perfilCargado || estadoActual.requiereCompletarPerfil || estadoActual.requiereVerificarCorreo || !cambioResumen) return
 
+        val actualPub = estadoActual.perfilPublico
         val publicoFiltrado = construirPerfilPublicoFiltrado(
-            uid, estadoActual.datosPrivados, estadoActual.perfilPublico.fotoUrl, estadoActual.perfilPublico.amigosUids, nuevoResumen
+            uid = uid,
+            privados = estadoActual.datosPrivados,
+            fotoUrl = actualPub.fotoUrl,
+            amigosUids = actualPub.amigosUids,
+            resumen = nuevoResumen,
+            latitudAproximada = actualPub.latitudAproximada,
+            longitudAproximada = actualPub.longitudAproximada,
+            ubicacionActualizadaEn = actualPub.ubicacionActualizadaEn
         )
         if (publicoFiltrado == estadoActual.perfilPublico) return
 
@@ -1182,7 +1258,10 @@ class AuthViewModel : ViewModel() {
         privados: DatosPrivadosUsuario,
         fotoUrl: String,
         amigosUids: List<String>,
-        resumen: ResumenEstadisticasLocal
+        resumen: ResumenEstadisticasLocal,
+        latitudAproximada: Double?,
+        longitudAproximada: Double?,
+        ubicacionActualizadaEn: Long
     ): PerfilPublicoUsuario {
         val p = privados.privacidad
         return PerfilPublicoUsuario(
@@ -1204,7 +1283,10 @@ class AuthViewModel : ViewModel() {
             totalMisiones = if (p.mostrarEstadisticas) resumen.totalMisiones else 0,
             asignaturas = if (p.mostrarAsignaturas) resumen.asignaturas else emptyList(),
             trofeosObtenidos = if (p.mostrarTrofeos) resumen.trofeosObtenidos else emptyList(),
-            amigosUids = amigosUids
+            amigosUids = amigosUids,
+            latitudAproximada = if (p.compartirProximidadCampus) latitudAproximada else null,
+            longitudAproximada = if (p.compartirProximidadCampus) longitudAproximada else null,
+            ubicacionActualizadaEn = if (p.compartirProximidadCampus) ubicacionActualizadaEn else 0L
         )
     }
 
@@ -1238,7 +1320,8 @@ class AuthViewModel : ViewModel() {
                 "mostrarCarrera" to p.mostrarCarrera,
                 "mostrarAsignaturas" to p.mostrarAsignaturas,
                 "mostrarEstadisticas" to p.mostrarEstadisticas,
-                "mostrarTrofeos" to p.mostrarTrofeos
+                "mostrarTrofeos" to p.mostrarTrofeos,
+                "compartirProximidadCampus" to p.compartirProximidadCampus
             ),
             "ultimaActualizacion" to System.currentTimeMillis()
         )
@@ -1258,6 +1341,10 @@ class AuthViewModel : ViewModel() {
 
     private suspend fun escribirDocumentoPublico(uid: String, publico: PerfilPublicoUsuario) {
         val trofeosMap = publico.trofeosObtenidos.map { mapOf("id" to it.id, "titulo" to it.titulo, "rango" to it.rango) }
+        val tieneProximidad = publico.latitudAproximada != null &&
+                publico.longitudAproximada != null &&
+                publico.ubicacionActualizadaEn > 0L
+
         val datosPublicosMap = hashMapOf<String, Any?>(
             "uid" to uid,
             "nombreVisible" to publico.nombreVisible,
@@ -1279,6 +1366,9 @@ class AuthViewModel : ViewModel() {
             "totalMisiones" to publico.totalMisiones,
             "asignaturas" to publico.asignaturas,
             "trofeosObtenidos" to trofeosMap,
+            "latitudAproximada" to if (tieneProximidad) publico.latitudAproximada else FieldValue.delete(),
+            "longitudAproximada" to if (tieneProximidad) publico.longitudAproximada else FieldValue.delete(),
+            "ubicacionActualizadaEn" to if (tieneProximidad) publico.ubicacionActualizadaEn else FieldValue.delete(),
             "nombre" to FieldValue.delete(),
             "apellido" to FieldValue.delete(),
             "nombreCompleto" to FieldValue.delete(),
@@ -1318,7 +1408,8 @@ class AuthViewModel : ViewModel() {
             mostrarCarrera = privMap?.get("mostrarCarrera") as? Boolean ?: legacyEstudios,
             mostrarAsignaturas = privMap?.get("mostrarAsignaturas") as? Boolean ?: true,
             mostrarEstadisticas = privMap?.get("mostrarEstadisticas") as? Boolean ?: true,
-            mostrarTrofeos = privMap?.get("mostrarTrofeos") as? Boolean ?: true
+            mostrarTrofeos = privMap?.get("mostrarTrofeos") as? Boolean ?: true,
+            compartirProximidadCampus = privMap?.get("compartirProximidadCampus") as? Boolean ?: false
         )
 
         val nombreFallback = fallbackPublico.nombreVisible.removePrefix("@").substringBefore(" ")
@@ -1377,7 +1468,10 @@ class AuthViewModel : ViewModel() {
             totalMisiones = (data["totalMisiones"] as? Number)?.toInt() ?: 0,
             asignaturas = asignaturas,
             trofeosObtenidos = trofeosRaw,
-            amigosUids = amigosUids
+            amigosUids = amigosUids,
+            latitudAproximada = (data["latitudAproximada"] as? Number)?.toDouble(),
+            longitudAproximada = (data["longitudAproximada"] as? Number)?.toDouble(),
+            ubicacionActualizadaEn = (data["ubicacionActualizadaEn"] as? Number)?.toLong() ?: 0L
         )
     }
 }

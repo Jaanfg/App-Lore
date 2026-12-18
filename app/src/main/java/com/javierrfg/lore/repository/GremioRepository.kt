@@ -7,10 +7,14 @@ import com.google.firebase.firestore.SetOptions
 import com.javierrfg.lore.model.EstadoSolicitudAmistad
 import com.javierrfg.lore.model.HazanaGremio
 import com.javierrfg.lore.model.MensajeChatGremio
+import com.javierrfg.lore.model.PerfilPublicoUsuario
 import com.javierrfg.lore.model.ResumenChatGremio
 import com.javierrfg.lore.model.SolicitudAmistad
 import com.javierrfg.lore.model.TipoHazana
+import com.javierrfg.lore.model.TrofeoPublico
+import com.javierrfg.lore.model.UsuarioCercanoGremio
 import com.javierrfg.lore.model.UtilidadesChatGremio
+import com.javierrfg.lore.util.ProximidadGpsHelper
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -31,6 +35,7 @@ class GremioRepository(
         private const val SUBCOLECCION_MENSAJES = "mensajes"
         private const val COLECCION_SOLICITUDES = "solicitudes_amistad"
         private const val COLECCION_USUARIOS_PUBLICOS = "usuarios_publicos"
+        private const val VENTANA_ACTIVA_RADAR_MS = 24L * 60L * 60L * 1000L
     }
 
     fun observarHazanas(): Flow<Result<List<HazanaGremio>>> = callbackFlow {
@@ -357,6 +362,45 @@ class GremioRepository(
         batch.commit().await()
     }
 
+    // PROXIMIDAD GPS (RADAR DE CAMPUS)
+
+    suspend fun buscarUsuariosCercanos(
+        uidPropio: String,
+        latPropia: Double,
+        lonPropia: Double,
+        radioMetros: Int = 5000
+    ): Result<List<UsuarioCercanoGremio>> = runCatching {
+        val ahora = System.currentTimeMillis()
+        val limiteAntiguedad = ahora - VENTANA_ACTIVA_RADAR_MS
+
+        val snapshot = firestore.collection(COLECCION_USUARIOS_PUBLICOS)
+            .limit(120)
+            .get()
+            .await()
+
+        snapshot.documents
+            .mapNotNull { doc -> mapearPerfilPublico(doc.id, doc.data) }
+            .filter { perfil ->
+                perfil.uid.isNotBlank() &&
+                        perfil.uid != uidPropio &&
+                        perfil.latitudAproximada != null &&
+                        perfil.longitudAproximada != null &&
+                        perfil.ubicacionActualizadaEn >= limiteAntiguedad
+            }
+            .map { perfil ->
+                val distancia = ProximidadGpsHelper.calcularDistanciaMetros(
+                    latA = latPropia,
+                    lonA = lonPropia,
+                    latB = perfil.latitudAproximada!!,
+                    lonB = perfil.longitudAproximada!!
+                )
+                UsuarioCercanoGremio(perfil = perfil, distanciaMetros = distancia)
+            }
+            .filter { it.distanciaMetros <= radioMetros }
+            .sortedBy { it.distanciaMetros }
+            .take(20)
+    }
+
     private fun docASolicitud(id: String, data: Map<String, Any>): SolicitudAmistad {
         return SolicitudAmistad(
             id = id,
@@ -371,6 +415,50 @@ class GremioRepository(
             estado = EstadoSolicitudAmistad.desdeClave(data["estado"] as? String),
             creadaEn = (data["creadaEn"] as? Number)?.toLong() ?: 0L,
             actualizadaEn = (data["actualizadaEn"] as? Number)?.toLong() ?: 0L
+        )
+    }
+
+    private fun mapearPerfilPublico(uid: String, data: Map<String, Any>?): PerfilPublicoUsuario? {
+        if (data == null) return null
+        val asignaturas = (data["asignaturas"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+        val amigosUids = (data["amigosUids"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+        val trofeosRaw = (data["trofeosObtenidos"] as? List<*>)?.mapNotNull { item ->
+            val map = item as? Map<*, *> ?: return@mapNotNull null
+            TrofeoPublico(
+                id = (map["id"] as? Number)?.toInt() ?: 0,
+                titulo = map["titulo"] as? String ?: "",
+                rango = map["rango"] as? String ?: ""
+            )
+        }.orEmpty()
+
+        val usuario = data["nombreUsuario"] as? String ?: ""
+        val nombreVis = (data["nombreVisible"] as? String)?.takeIf { it.isNotBlank() }
+            ?: (data["nombre"] as? String)?.takeIf { it.isNotBlank() }
+            ?: if (usuario.isNotBlank()) "@$usuario" else ""
+
+        return PerfilPublicoUsuario(
+            uid = data["uid"] as? String ?: uid,
+            nombreVisible = nombreVis,
+            nombreUsuario = usuario,
+            fotoUrl = data["fotoUrl"] as? String ?: "",
+            edadVisible = (data["edadVisible"] as? Number)?.toInt()?.takeIf { it > 0 },
+            pais = data["pais"] as? String ?: "",
+            ciudad = data["ciudad"] as? String ?: "",
+            carrera = data["carrera"] as? String ?: "",
+            institucion = data["institucion"] as? String ?: "",
+            mostrarEstadisticas = data["mostrarEstadisticas"] as? Boolean ?: true,
+            nivelActual = (data["nivelActual"] as? Number)?.toInt() ?: 0,
+            xpTotal = (data["xpTotal"] as? Number)?.toInt() ?: 0,
+            tituloHeroe = data["tituloHeroe"] as? String ?: "",
+            rachaDias = (data["rachaDias"] as? Number)?.toInt() ?: 0,
+            misionesCompletadas = (data["misionesCompletadas"] as? Number)?.toInt() ?: 0,
+            totalMisiones = (data["totalMisiones"] as? Number)?.toInt() ?: 0,
+            asignaturas = asignaturas,
+            trofeosObtenidos = trofeosRaw,
+            amigosUids = amigosUids,
+            latitudAproximada = (data["latitudAproximada"] as? Number)?.toDouble(),
+            longitudAproximada = (data["longitudAproximada"] as? Number)?.toDouble(),
+            ubicacionActualizadaEn = (data["ubicacionActualizadaEn"] as? Number)?.toLong() ?: 0L
         )
     }
 }
