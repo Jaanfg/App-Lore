@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.javierrfg.lore"
+    namespace = "com.jaanfg.lore"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -14,7 +14,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.javierrfg.lore"
+        applicationId = "com.jaanfg.lore"
         minSdk = 26
         targetSdk = 37
         versionCode = 1

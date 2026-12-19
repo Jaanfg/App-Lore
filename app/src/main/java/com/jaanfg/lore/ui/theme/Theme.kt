@@ -1,0 +1,136 @@
+package com.jaanfg.lore.ui.theme
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Build
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
+import androidx.core.view.WindowCompat
+import com.jaanfg.lore.model.PreferenciasLore
+
+@Composable
+fun LoreTheme(
+    preferencias: PreferenciasLore = PreferenciasLore(),
+    content: @Composable () -> Unit
+) {
+    val paletaLore = when {
+        preferencias.modoNocturno && preferencias.altoContraste -> LorePaletaNocturnoAltoContraste
+        preferencias.modoNocturno -> LorePaletaNocturno
+        preferencias.altoContraste -> LorePaletaClaroAltoContraste
+        else -> LorePaletaClaro
+    }
+
+    val colorScheme = remember(paletaLore) {
+        if (paletaLore.esModoNocturno) {
+            darkColorScheme(
+                primary = paletaLore.primario,
+                onPrimary = paletaLore.sobrePrimario,
+                primaryContainer = paletaLore.primarioSuave,
+                onPrimaryContainer = paletaLore.textoPrincipal,
+                secondary = paletaLore.acentoOro,
+                onSecondary = paletaLore.sobreAcentoOro,
+                secondaryContainer = paletaLore.acentoOroSuave,
+                onSecondaryContainer = paletaLore.textoPrincipal,
+                tertiary = paletaLore.exito,
+                onTertiary = paletaLore.fondo,
+                background = paletaLore.fondo,
+                onBackground = paletaLore.textoPrincipal,
+                surface = paletaLore.superficie,
+                onSurface = paletaLore.textoPrincipal,
+                surfaceVariant = paletaLore.superficieSutil,
+                onSurfaceVariant = paletaLore.textoSecundario,
+                outline = paletaLore.borde,
+                outlineVariant = paletaLore.borde.copy(alpha = 0.6f),
+                error = paletaLore.error,
+                onError = paletaLore.fondo,
+                errorContainer = paletaLore.errorSuave,
+                onErrorContainer = paletaLore.error
+            )
+        } else {
+            lightColorScheme(
+                primary = paletaLore.primario,
+                onPrimary = paletaLore.sobrePrimario,
+                primaryContainer = paletaLore.primarioSuave,
+                onPrimaryContainer = paletaLore.textoPrincipal,
+                secondary = paletaLore.acentoOro,
+                onSecondary = paletaLore.sobreAcentoOro,
+                secondaryContainer = paletaLore.acentoOroSuave,
+                onSecondaryContainer = paletaLore.textoPrincipal,
+                tertiary = paletaLore.exito,
+                onTertiary = paletaLore.sobrePrimario,
+                background = paletaLore.fondo,
+                onBackground = paletaLore.textoPrincipal,
+                surface = paletaLore.superficie,
+                onSurface = paletaLore.textoPrincipal,
+                surfaceVariant = paletaLore.superficieSutil,
+                onSurfaceVariant = paletaLore.textoSecundario,
+                outline = paletaLore.borde,
+                outlineVariant = paletaLore.borde.copy(alpha = 0.6f),
+                error = paletaLore.error,
+                onError = paletaLore.sobrePrimario,
+                errorContainer = paletaLore.errorSuave,
+                onErrorContainer = paletaLore.error
+            )
+        }
+    }
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        DisposableEffect(view, paletaLore.esModoNocturno, paletaLore.fondo) {
+            val window = view.context.encontrarActivityTheme()?.window
+            if (window != null) {
+                if (Build.VERSION.SDK_INT < 35) {
+                    @Suppress("DEPRECATION")
+                    window.statusBarColor = paletaLore.fondo.toArgb()
+                    @Suppress("DEPRECATION")
+                    window.navigationBarColor = paletaLore.fondo.toArgb()
+                }
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !paletaLore.esModoNocturno
+                controller.isAppearanceLightNavigationBars = !paletaLore.esModoNocturno
+            }
+            onDispose { }
+        }
+    }
+
+    val densidadActual = LocalDensity.current
+    val densidadEscalada = remember(
+        densidadActual.density,
+        densidadActual.fontScale,
+        preferencias.escalaTexto
+    ) {
+        Density(
+            density = densidadActual.density,
+            fontScale = (densidadActual.fontScale * preferencias.escalaTexto.factor).coerceIn(0.85f, 1.85f)
+        )
+    }
+
+    CompositionLocalProvider(
+        LocalLorePreferencias provides preferencias,
+        LocalLoreIdioma provides preferencias.idioma,
+        LocalLoreColors provides paletaLore,
+        LocalDensity provides densidadEscalada
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
+}
+
+private tailrec fun Context.encontrarActivityTheme(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.encontrarActivityTheme()
+    else -> null
+}
