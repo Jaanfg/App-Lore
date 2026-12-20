@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -83,6 +85,7 @@ private fun calcularFechaRelativaChile(diasExtra: Int): String {
 fun FormularioScreen(
     misionAEditar: Item?,
     fechaPreseleccionada: String? = null,
+    asignaturasCursando: List<String> = emptyList(),
     onGuardarMision: (String, String, String, String, String) -> Unit,
     onVolver: () -> Unit
 ) {
@@ -204,36 +207,78 @@ fun FormularioScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        OutlinedTextField(
-                            value = asignatura,
-                            onValueChange = {
-                                asignatura = it
-                                mensajeError = null
-                            },
-                            label = { Text(loreTexto("Asignatura *", "Subject *")) },
-                            placeholder = {
-                                Text(
-                                    loreTexto(
-                                        "Ej: Anatomía, Derecho, Cálculo, Historia...",
-                                        "E.g.: Anatomy, Law, Calculus, History..."
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = asignatura,
+                                onValueChange = {
+                                    asignatura = it
+                                    mensajeError = null
+                                },
+                                label = { Text(loreTexto("Asignatura *", "Subject *")) },
+                                placeholder = {
+                                    Text(
+                                        loreTexto(
+                                            "Ej: Anatomía, Derecho, Cálculo, Historia...",
+                                            "E.g.: Anatomy, Law, Calculus, History..."
+                                        )
                                     )
-                                )
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Words,
-                                imeAction = ImeAction.Next
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onNext = {
-                                    focusManager.clearFocus()
-                                    mostrarSelectorFecha = true
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Words,
+                                    imeAction = ImeAction.Next
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onNext = {
+                                        focusManager.clearFocus()
+                                        mostrarSelectorFecha = true
+                                    }
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = loreTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            if (asignaturasCursando.isNotEmpty()) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    items(asignaturasCursando, key = { it }) { ramo ->
+                                        val seleccionado = asignatura.trim().equals(ramo.trim(), ignoreCase = true)
+                                        FilterChip(
+                                            selected = seleccionado,
+                                            onClick = {
+                                                asignatura = ramo
+                                                mensajeError = null
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = ramo,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                containerColor = colores.superficieSutil,
+                                                labelColor = colores.textoPrincipal,
+                                                selectedContainerColor = colores.primarioHero,
+                                                selectedLabelColor = colores.sobrePrimarioHero
+                                            ),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = seleccionado,
+                                                borderColor = colores.borde,
+                                                selectedBorderColor = colores.acentoOro,
+                                                borderWidth = bordeSutil,
+                                                selectedBorderWidth = bordeDestacado
+                                            )
+                                        )
+                                    }
                                 }
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = loreTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                            }
+                        }
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(modifier = Modifier.fillMaxWidth()) {

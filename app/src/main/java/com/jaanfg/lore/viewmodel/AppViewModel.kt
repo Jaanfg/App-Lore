@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jaanfg.lore.data.Item
 import com.jaanfg.lore.data.ProgresoUsuario
+import com.jaanfg.lore.model.MisionSugeridaOraculo
 import com.jaanfg.lore.model.OfertaTiendaGremio
+import com.jaanfg.lore.model.PropuestaMisionSyllabus
 import com.jaanfg.lore.repository.AppRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -539,6 +541,77 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                     completada = completadaActual
                 )
                 repository.actualizarMision(misionEditada)
+            }
+        }
+    }
+
+    fun guardarMisionesDesdeSyllabus(
+        nombreAsignatura: String,
+        propuestas: List<PropuestaMisionSyllabus>
+    ) {
+        if (userIdActual.isBlank() || propuestas.isEmpty()) return
+        val ramoLimpio = nombreAsignatura.trim()
+        viewModelScope.launch {
+            propuestas.filter { it.seleccionada }.forEach { propuesta ->
+                val xpCalculada = when {
+                    propuesta.dificultad.contains("Oro", ignoreCase = true) -> 500
+                    propuesta.dificultad.contains("Plata", ignoreCase = true) -> 300
+                    else -> 150
+                }
+                repository.insertarMision(
+                    Item(
+                        userId = userIdActual,
+                        titulo = propuesta.titulo.trim(),
+                        asignatura = ramoLimpio,
+                        dificultad = propuesta.dificultad,
+                        recompensaXp = xpCalculada,
+                        descripcion = propuesta.descripcion.trim().ifBlank { "Evaluación del syllabus." },
+                        fechaEntrega = propuesta.fechaEntrega.trim(),
+                        completada = false
+                    )
+                )
+            }
+        }
+    }
+
+    fun guardarMisionesDesdeOraculo(sugerencias: List<MisionSugeridaOraculo>) {
+        if (userIdActual.isBlank() || sugerencias.isEmpty()) return
+        viewModelScope.launch {
+            sugerencias.filter { it.seleccionada }.forEach { sugerida ->
+                val xpCalculada = when {
+                    sugerida.dificultad.contains("Oro", ignoreCase = true) -> 500
+                    sugerida.dificultad.contains("Plata", ignoreCase = true) -> 300
+                    else -> 150
+                }
+                repository.insertarMision(
+                    Item(
+                        userId = userIdActual,
+                        titulo = sugerida.titulo.trim(),
+                        asignatura = sugerida.asignatura.trim().ifBlank { "Estudio General" },
+                        dificultad = sugerida.dificultad,
+                        recompensaXp = xpCalculada,
+                        descripcion = sugerida.descripcion.trim().ifBlank { "Misión sugerida por el Oráculo." },
+                        fechaEntrega = sugerida.fechaEntrega.trim(),
+                        completada = false
+                    )
+                )
+            }
+        }
+    }
+
+    fun registrarRecompensaCombateOraculo(aciertos: Int) {
+        if (userIdActual.isBlank() || aciertos <= 0) return
+        val xpGanada = aciertos * 35
+        val monedasGanadas = aciertos * 12
+        viewModelScope.launch {
+            progresoMutex.withLock {
+                val progreso = repository.obtenerProgresoActual(userIdActual)
+                repository.guardarProgreso(
+                    progreso.copy(
+                        xpExtra = progreso.xpExtra + xpGanada,
+                        monedas = progreso.monedas + monedasGanadas
+                    )
+                )
             }
         }
     }

@@ -51,15 +51,18 @@ fun InicioScreen(
     nombreSaludo: String,
     inicialesUsuario: String,
     avatarUsuario: Any?,
-    totalCronicasNube: Int,
+    totalCronicasGuardadas: Int,
     dadosDisponiblesTablero: Int,
     ultimaLectura: CronicaGrimorio? = null,
+    totalAsignaturasCursando: Int = 0,
     onIrATablero: () -> Unit,
     onIrAGrimorio: () -> Unit,
     onIrAListado: () -> Unit,
     onIrACalendario: () -> Unit,
     onIrAPerfil: () -> Unit,
     onIrARecompensas: () -> Unit,
+    onIrAAsignaturas: () -> Unit = {},
+    onIrAOraculo: () -> Unit = {},
     onAbrirMision: (Int) -> Unit,
     onAbrirLectura: (String) -> Unit = {},
     onCrearMision: () -> Unit
@@ -369,7 +372,7 @@ fun InicioScreen(
                     )
                     TarjetaMetricaInicio(
                         icono = LoreIcons.Grimorio,
-                        valor = "$totalCronicasNube",
+                        valor = "$totalCronicasGuardadas",
                         etiqueta = loreTexto("Crónicas", "Chronicles"),
                         colorValor = colores.acentoOro,
                         fondoIcono = colores.acentoOroSuave,
@@ -379,7 +382,36 @@ fun InicioScreen(
                     )
                 }
 
-                // Accesos complementarios (Calendario y Logros) en 2 columnas
+                // Grilla 2x2: Asignaturas + Oráculo IA
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TarjetaAccesoCompacto(
+                        icono = LoreIcons.Asignatura,
+                        titulo = loreTexto("Asignaturas", "Subjects"),
+                        subtitulo = if (totalAsignaturasCursando > 0) {
+                            lorePlural(totalAsignaturasCursando, "en curso", "en curso", "active", "active")
+                        } else {
+                            loreTexto("Syllabus PDF", "PDF Syllabus")
+                        },
+                        colorIcono = colores.primario,
+                        fondoIcono = colores.primarioSuave,
+                        onClick = onIrAAsignaturas,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TarjetaAccesoCompacto(
+                        icono = LoreIcons.MagiaIa,
+                        titulo = loreTexto("Oráculo IA", "AI Oracle"),
+                        subtitulo = loreTexto("Misiones y Duelo", "Quests & Quiz"),
+                        colorIcono = colores.acentoOro,
+                        fondoIcono = colores.acentoOroSuave,
+                        onClick = onIrAOraculo,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Grilla 2x2: Calendario + Logros
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)

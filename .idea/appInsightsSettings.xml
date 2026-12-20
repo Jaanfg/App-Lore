@@ -9,10 +9,10 @@
             <InsightsFilterSettings>
               <option name="connection">
                 <ConnectionSetting>
-                  <option name="appId" value="com.javierrfg.lore" />
-                  <option name="mobileSdkAppId" value="1:954724187892:android:8ec715e3eddd60bb0968a1" />
-                  <option name="projectId" value="studyquest-98589" />
-                  <option name="projectNumber" value="954724187892" />
+                  <option name="appId" value="com.jaanfg.lore" />
+                  <option name="mobileSdkAppId" value="1:381945821974:android:0b5b48dac6083073346e37" />
+                  <option name="projectId" value="lore-app-cl" />
+                  <option name="projectNumber" value="381945821974" />
                 </ConnectionSetting>
               </option>
               <option name="signal" value="SIGNAL_UNSPECIFIED" />

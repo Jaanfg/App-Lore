@@ -49,6 +49,7 @@ fun ListadoScreen(
     onFiltroSeleccionado: (String) -> Unit,
     onSeleccionarMision: (Int) -> Unit,
     onIrAFormulario: () -> Unit,
+    onIrAAsignaturas: () -> Unit = {},
     onVolver: () -> Unit
 ) {
     val colores = LocalLoreColors.current
@@ -228,6 +229,15 @@ fun ListadoScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 color = colores.textoPrincipal
                             )
+                        },
+                        actions = {
+                            IconButton(onClick = onIrAAsignaturas) {
+                                Icon(
+                                    imageVector = LoreIcons.Asignatura,
+                                    contentDescription = loreTexto("Asignaturas", "Subjects"),
+                                    tint = colores.primario
+                                )
+                            }
                         }
                     )
                     HorizontalDivider(thickness = bordeSutil, color = colores.borde)

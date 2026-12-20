@@ -94,4 +94,11 @@ dependencies {
     implementation("androidx.credentials:credentials:1.6.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
+
+    // Extracción de texto desde PDF (Syllabus -> Misiones)
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+
+    // Google ML Kit: Escáner de Documentos + Reconocimiento de Texto OCR on-device
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 }

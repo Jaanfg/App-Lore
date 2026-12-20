@@ -12,6 +12,8 @@ object Rutas {
     const val PERFIL = "perfil"
     const val RECOMPENSAS = "recompensas"
     const val CALENDARIO = "calendario"
+    const val ASIGNATURAS = "asignaturas"
+    const val ORACULO = "oraculo"
 
     // Grimorio de Estudio
     const val GRIMORIO = "grimorio"

@@ -49,6 +49,7 @@ import com.jaanfg.lore.audio.EfectoSonidoLore
 import com.jaanfg.lore.audio.LocalLoreFeedback
 import com.jaanfg.lore.audio.PatronHapticoLore
 import com.jaanfg.lore.components.TutorialInteractivoDialog
+import com.jaanfg.lore.model.ContextoOraculoUsuario
 import com.jaanfg.lore.model.TipoHazana
 import com.jaanfg.lore.model.TrofeoPublico
 import com.jaanfg.lore.notifications.FcmTokenManager
@@ -56,10 +57,12 @@ import com.jaanfg.lore.notifications.NotificacionesLoreScheduler
 import com.jaanfg.lore.screens.*
 import com.jaanfg.lore.ui.theme.*
 import com.jaanfg.lore.viewmodel.AppViewModel
+import com.jaanfg.lore.viewmodel.AsignaturasViewModel
 import com.jaanfg.lore.viewmodel.AuthViewModel
 import com.jaanfg.lore.viewmodel.GremioViewModel
 import com.jaanfg.lore.viewmodel.GrimorioViewModel
 import com.jaanfg.lore.viewmodel.LogroTrofeo
+import com.jaanfg.lore.viewmodel.OraculoViewModel
 import com.jaanfg.lore.viewmodel.PreferenciasViewModel
 import com.jaanfg.lore.viewmodel.RangoTrofeo
 import com.jaanfg.lore.viewmodel.TableroViewModel
@@ -87,7 +90,9 @@ fun AppNavigation(
     grimorioViewModel: GrimorioViewModel,
     tableroViewModel: TableroViewModel,
     preferenciasViewModel: PreferenciasViewModel,
-    gremioViewModel: GremioViewModel = viewModel()
+    gremioViewModel: GremioViewModel = viewModel(),
+    asignaturasViewModel: AsignaturasViewModel = viewModel(),
+    oraculoViewModel: OraculoViewModel = viewModel()
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -99,6 +104,8 @@ fun AppNavigation(
     val grimorioState by grimorioViewModel.uiState.collectAsState()
     val tableroState by tableroViewModel.uiState.collectAsState()
     val gremioState by gremioViewModel.uiState.collectAsState()
+    val asignaturasState by asignaturasViewModel.uiState.collectAsState()
+    val oraculoState by oraculoViewModel.uiState.collectAsState()
     val preferencias by preferenciasViewModel.preferencias.collectAsState()
     val reducirAnimaciones = preferencias.reducirAnimaciones
     val feedback = LocalLoreFeedback.current
@@ -158,6 +165,7 @@ fun AppNavigation(
         appViewModel.establecerUsuario(authState.uid, authState.correoUsuario)
         grimorioViewModel.establecerUsuario(authState.uid)
         tableroViewModel.establecerUsuario(authState.uid)
+        asignaturasViewModel.establecerUsuario(authState.uid)
         authViewModel.cargarFotoLocalGuardada(context, authState.uid)
     }
 
@@ -393,18 +401,121 @@ fun AppNavigation(
                             nombreSaludo = authState.nombreSaludo,
                             inicialesUsuario = authState.datosPrivados.iniciales,
                             avatarUsuario = authState.avatarParaMostrar,
-                            totalCronicasNube = grimorioState.cronicas.size,
+                            totalCronicasGuardadas = grimorioState.cronicas.size,
                             dadosDisponiblesTablero = tableroState.estado.dadosDisponibles,
                             ultimaLectura = ultimaLectura,
+                            totalAsignaturasCursando = asignaturasState.cursando.size,
                             onIrATablero = { navegarPestanaPrincipal(Rutas.TABLERO) },
                             onIrAGrimorio = { navegarPestanaPrincipal(Rutas.GRIMORIO) },
                             onIrAListado = { navegarPestanaPrincipal(Rutas.LISTADO) },
                             onIrACalendario = { navController.navigate(Rutas.CALENDARIO) },
                             onIrAPerfil = { navController.navigate(Rutas.PERFIL) },
                             onIrARecompensas = { navController.navigate(Rutas.RECOMPENSAS) },
+                            onIrAAsignaturas = { navController.navigate(Rutas.ASIGNATURAS) },
+                            onIrAOraculo = { navController.navigate(Rutas.ORACULO) },
                             onAbrirMision = { navController.navigate(Rutas.crearRutaDetalle(it)) },
                             onAbrirLectura = { navController.navigate(crearRutaLectorGrimorio(it)) },
                             onCrearMision = { navController.navigate(Rutas.FORMULARIO_NUEVO) }
+                        )
+                    }
+
+                    composable(Rutas.ASIGNATURAS) {
+                        AsignaturasScreen(
+                            uiState = asignaturasState,
+                            misionesUsuario = uiState.misiones,
+                            onGuardarAsignatura = { id, nombre, codigo, semestre, profesor, colorHex, estado, nota ->
+                                asignaturasViewModel.guardarAsignatura(
+                                    idExistente = id,
+                                    nombre = nombre,
+                                    codigo = codigo,
+                                    semestre = semestre,
+                                    profesor = profesor,
+                                    colorHex = colorHex,
+                                    estado = estado,
+                                    notaFinal = nota
+                                )
+                            },
+                            onCambiarEstado = { ramo, nuevoEstado, nota ->
+                                asignaturasViewModel.cambiarEstadoAsignatura(ramo, nuevoEstado, nota)
+                            },
+                            onEliminarAsignatura = { asignaturasViewModel.eliminarAsignatura(it) },
+                            onProcesarSyllabusPdf = { ramo, uri ->
+                                asignaturasViewModel.procesarSyllabusPdf(context, ramo, uri)
+                            },
+                            onProcesarSyllabusEscaneado = { ramo, paginasUris, pdfUri ->
+                                asignaturasViewModel.procesarSyllabusEscaneado(context, ramo, paginasUris, pdfUri)
+                            },
+                            onErrorEscaner = { msg ->
+                                asignaturasViewModel.registrarErrorExterno(msg)
+                            },
+                            onAlternarPropuesta = { asignaturasViewModel.alternarSeleccionPropuesta(it) },
+                            onActualizarPropuesta = { asignaturasViewModel.actualizarPropuesta(it) },
+                            onAgregarPropuestaManual = { asignaturasViewModel.agregarPropuestaManual() },
+                            onEliminarPropuesta = { asignaturasViewModel.eliminarPropuesta(it) },
+                            onConfirmarPropuestas = { ramo, propuestas ->
+                                appViewModel.guardarMisionesDesdeSyllabus(ramo.nombre, propuestas)
+                                asignaturasViewModel.registrarMisionesGeneradasExito(propuestas.size, ramo.nombre)
+                            },
+                            onCerrarHojaPropuestas = { asignaturasViewModel.cerrarHojaPropuestas() },
+                            onLimpiarMensajes = { asignaturasViewModel.limpiarMensajes() },
+                            onReintentarCarga = { asignaturasViewModel.reintentarCarga() },
+                            onVolver = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(Rutas.ORACULO) {
+                        LaunchedEffect(Unit) {
+                            oraculoViewModel.cargarPreferenciasSiFalta(context)
+                        }
+
+                        val contextoUsuario = remember(
+                            authState.datosPrivados.carrera,
+                            uiState.nivelActual,
+                            asignaturasState.nombresCursando,
+                            uiState.misiones,
+                            grimorioState.lugarActualDetectado
+                        ) {
+                            val ramosDetectados = asignaturasState.nombresCursando.ifEmpty {
+                                uiState.misiones.map { it.asignatura }.filter { it.isNotBlank() }.distinct()
+                            }
+                            val entregas = uiState.misiones
+                                .filter { !it.completada }
+                                .take(5)
+                                .map { "${it.titulo} (${it.asignatura}, ${it.fechaEntrega})" }
+                            ContextoOraculoUsuario(
+                                carrera = authState.datosPrivados.carrera,
+                                nivelActual = uiState.nivelActual,
+                                asignaturasCursando = ramosDetectados,
+                                entregasProximas = entregas,
+                                lugarActual = grimorioState.lugarActualDetectado
+                            )
+                        }
+
+                        OraculoScreen(
+                            uiState = oraculoState,
+                            contextoUsuario = contextoUsuario,
+                            cronicasDisponibles = grimorioState.cronicas,
+                            onGuardarConfiguracion = { oraculoViewModel.guardarConfiguracion(context, it) },
+                            onGenerarMisiones = {
+                                oraculoViewModel.generarMisionesProgresivas(context, contextoUsuario)
+                            },
+                            onAlternarMisionSugerida = { oraculoViewModel.alternarSeleccionMision(it) },
+                            onAgregarMisionesAlTablero = { seleccionadas ->
+                                appViewModel.guardarMisionesDesdeOraculo(seleccionadas)
+                                oraculoViewModel.registrarMisionesAgregadas(seleccionadas.size)
+                            },
+                            onIniciarCombate = { cronica ->
+                                oraculoViewModel.iniciarCombatePreguntas(context, cronica)
+                            },
+                            onResponderPregunta = { oraculoViewModel.responderPregunta(it) },
+                            onAvanzarPregunta = {
+                                oraculoViewModel.avanzarPregunta { aciertos, _, _ ->
+                                    appViewModel.registrarRecompensaCombateOraculo(aciertos)
+                                }
+                            },
+                            onReiniciarCombate = { oraculoViewModel.reiniciarCombate() },
+                            onLimpiarMensajes = { oraculoViewModel.limpiarMensajes() },
+                            onVolver = { navController.popBackStack() }
                         )
                     }
 
@@ -555,6 +666,7 @@ fun AppNavigation(
                             uiState = grimorioState,
                             uidUsuario = authState.uid,
                             cronicaAEditar = null,
+                            asignaturasCursando = asignaturasState.nombresCursando,
                             onBuscarLibros = { grimorioViewModel.buscarLibros(it) },
                             onReintentarBusqueda = { grimorioViewModel.reintentarBusquedaLibros() },
                             onCapturarGps = { grimorioViewModel.capturarUbicacionGps() },
@@ -593,6 +705,7 @@ fun AppNavigation(
                             uiState = grimorioState,
                             uidUsuario = authState.uid,
                             cronicaAEditar = grimorioViewModel.obtenerCronicaPorId(cronicaId),
+                            asignaturasCursando = asignaturasState.nombresCursando,
                             onBuscarLibros = { grimorioViewModel.buscarLibros(it) },
                             onReintentarBusqueda = { grimorioViewModel.reintentarBusquedaLibros() },
                             onCapturarGps = { grimorioViewModel.capturarUbicacionGps() },
@@ -644,6 +757,7 @@ fun AppNavigation(
                             onFiltroSeleccionado = { appViewModel.seleccionarFiltro(it) },
                             onSeleccionarMision = { navController.navigate(Rutas.crearRutaDetalle(it)) },
                             onIrAFormulario = { navController.navigate(Rutas.FORMULARIO_NUEVO) },
+                            onIrAAsignaturas = { navController.navigate(Rutas.ASIGNATURAS) },
                             onVolver = { navegarPestanaPrincipal(Rutas.INICIO) }
                         )
                     }
@@ -661,6 +775,7 @@ fun AppNavigation(
                         FormularioScreen(
                             misionAEditar = null,
                             fechaPreseleccionada = null,
+                            asignaturasCursando = asignaturasState.nombresCursando,
                             onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
                                 appViewModel.guardarMision(null, titulo, asignatura, dificultad, descripcion, fecha)
                                 navController.popBackStack()
@@ -676,6 +791,7 @@ fun AppNavigation(
                         FormularioScreen(
                             misionAEditar = null,
                             fechaPreseleccionada = backStackEntry.arguments?.getString("fecha"),
+                            asignaturasCursando = asignaturasState.nombresCursando,
                             onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
                                 appViewModel.guardarMision(null, titulo, asignatura, dificultad, descripcion, fecha)
                                 navController.popBackStack()
@@ -693,6 +809,7 @@ fun AppNavigation(
                         FormularioScreen(
                             misionAEditar = misionExistente,
                             fechaPreseleccionada = null,
+                            asignaturasCursando = asignaturasState.nombresCursando,
                             onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
                                 appViewModel.guardarMision(
                                     misionExistente?.id, titulo, asignatura, dificultad, descripcion, fecha,

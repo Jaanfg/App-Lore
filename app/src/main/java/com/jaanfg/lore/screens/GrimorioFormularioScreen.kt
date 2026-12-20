@@ -1,13 +1,17 @@
 package com.jaanfg.lore.screens
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -16,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
@@ -35,15 +40,20 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.jaanfg.lore.model.CronicaGrimorio
 import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.model.LibroReferencia
 import com.jaanfg.lore.ui.theme.*
 import com.jaanfg.lore.util.DocumentoImportadoGrimorio
 import com.jaanfg.lore.util.GrimorioDocumentoHelper
+import com.jaanfg.lore.util.OcrEscanerHelper
+import com.jaanfg.lore.util.OcrEscanerHelper.encontrarActivity
 import com.jaanfg.lore.viewmodel.GrimorioUiState
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,6 +61,7 @@ fun GrimorioFormularioScreen(
     uiState: GrimorioUiState,
     uidUsuario: String,
     cronicaAEditar: CronicaGrimorio?,
+    asignaturasCursando: List<String> = emptyList(),
     onBuscarLibros: (String) -> Unit,
     onReintentarBusqueda: () -> Unit,
     onCapturarGps: () -> Unit,
@@ -151,6 +162,8 @@ fun GrimorioFormularioScreen(
     }
     var importandoDocumento by remember { mutableStateOf(false) }
     var progresoImportacion by remember { mutableIntStateOf(0) }
+    var etiquetaProcesoDoc by remember { mutableStateOf("") }
+    var mensajeExitoOcr by remember { mutableStateOf<String?>(null) }
     var errorDocumento by remember { mutableStateOf<String?>(null) }
     var docRecienImportado by remember { mutableStateOf<DocumentoImportadoGrimorio?>(null) }
 
@@ -203,6 +216,8 @@ fun GrimorioFormularioScreen(
         scope.launch {
             importandoDocumento = true
             progresoImportacion = 0
+            etiquetaProcesoDoc = if (esIngles) "Importing document..." else "Importando documento..."
+            mensajeExitoOcr = null
             errorDocumento = null
             val resultado = GrimorioDocumentoHelper.importarDocumentoDesdeUri(
                 context = context,
@@ -243,6 +258,109 @@ fun GrimorioFormularioScreen(
                     progresoImportacion = 0
                 }
             )
+        }
+    }
+
+    // Escáner ML Kit Document Scanner + OCR on-device para pizarras y guías
+    val lanzadorEscanerOcr = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { resultado ->
+        if (resultado.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(resultado.data)
+        val paginasUris = scanResult?.pages?.map { it.imageUri }.orEmpty()
+        val pdfUri = scanResult?.pdf?.uri
+        if (paginasUris.isEmpty()) return@rememberLauncherForActivityResult
+
+        scope.launch {
+            importandoDocumento = true
+            progresoImportacion = 5
+            etiquetaProcesoDoc = if (esIngles) "Reading text with OCR..." else "Leyendo texto con OCR..."
+            errorDocumento = null
+            mensajeExitoOcr = null
+
+            val ocrRes = OcrEscanerHelper.extraerTextoDeImagenes(
+                context = context,
+                uris = paginasUris,
+                onProgreso = { p ->
+                    val factor = if (pdfUri != null) 0.70f else 0.95f
+                    progresoImportacion = (p * factor).roundToInt().coerceIn(5, 95)
+                }
+            )
+
+            val textoDetectado = ocrRes.getOrDefault("").trim()
+            if (textoDetectado.isNotBlank()) {
+                notas = if (notas.isBlank()) textoDetectado else "$notas\n\n$textoDetectado"
+                errorNotas = null
+                if (titulo.isBlank()) {
+                    val primeraLinea = textoDetectado.lineSequence()
+                        .map { it.trim() }
+                        .firstOrNull { it.length >= 4 }
+                        ?.take(58)
+                    titulo = primeraLinea ?: if (esIngles) "Scanned notes" else "Apuntes escaneados"
+                    errorTitulo = null
+                }
+            }
+
+            if (pdfUri != null) {
+                etiquetaProcesoDoc = if (esIngles) "Saving scanned PDF..." else "Guardando PDF escaneado..."
+                val importRes = GrimorioDocumentoHelper.importarDocumentoDesdeUri(
+                    context = context,
+                    uid = uidUsuario,
+                    uri = pdfUri,
+                    onProgreso = { p ->
+                        progresoImportacion = (70 + (p * 0.30f).roundToInt()).coerceIn(70, 100)
+                    }
+                )
+                importRes.onSuccess { importado ->
+                    if (documentoRutaLocal.isNotBlank() && documentoRutaLocal != rutaOriginalGuardada) {
+                        GrimorioDocumentoHelper.eliminarArchivoLocal(documentoRutaLocal)
+                    }
+                    rutasTemporalesImportadas.add(importado.rutaLocal)
+                    documentoNombre = if (titulo.isNotBlank()) "${titulo.take(32)}.pdf" else "Escaneo_OCR.pdf"
+                    documentoTipo = importado.tipo
+                    documentoRutaLocal = importado.rutaLocal
+                    progresoLecturaActual = 0
+                    progresoLecturaTotal = importado.totalUnidades
+                }
+            }
+
+            progresoImportacion = 100
+            importandoDocumento = false
+
+            if (ocrRes.isFailure) {
+                errorDocumento = ocrRes.exceptionOrNull()?.message
+                    ?: if (esIngles) "OCR failed on scanned images." else "No se pudo leer el texto escaneado."
+            } else if (textoDetectado.isNotBlank()) {
+                mensajeExitoOcr = if (esIngles) {
+                    "OCR complete: text added to your notes (${paginasUris.size} pages scanned)."
+                } else {
+                    "OCR completado: texto agregado a tus apuntes (${paginasUris.size} hojas escaneadas)."
+                }
+            } else {
+                mensajeExitoOcr = if (esIngles) {
+                    "Scan attached as PDF, though no readable text was detected."
+                } else {
+                    "Escaneo adjuntado como PDF, aunque no se detectó texto legible."
+                }
+            }
+        }
+    }
+
+    val lanzarEscaneoPizarra: () -> Unit = {
+        focusManager.clearFocus()
+        val activity = context.encontrarActivity()
+        if (activity == null) {
+            errorDocumento = if (esIngles) "Cannot launch scanner here." else "No se pudo iniciar el escáner en esta pantalla."
+        } else {
+            val scanner = GmsDocumentScanning.getClient(OcrEscanerHelper.crearOpcionesEscaner(maxPaginas = 12))
+            scanner.getStartScanIntent(activity)
+                .addOnSuccessListener { intentSender ->
+                    lanzadorEscanerOcr.launch(IntentSenderRequest.Builder(intentSender).build())
+                }
+                .addOnFailureListener { err ->
+                    errorDocumento = err.localizedMessage
+                        ?: if (esIngles) "Could not open document scanner." else "No se pudo abrir el escáner de documentos."
+                }
         }
     }
 
@@ -395,7 +513,7 @@ fun GrimorioFormularioScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 1. MATERIAL PDF / EPUB (primero para acceso directo al lector integrado)
+                // 1. MATERIAL PDF / EPUB Y ESCÁNER OCR DE PIZARRAS
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -418,44 +536,80 @@ fun GrimorioFormularioScreen(
                                 tint = colores.primario
                             )
                             Text(
-                                text = loreTexto("Libro o documento (PDF / EPUB)", "Book or document (PDF / EPUB)"),
+                                text = loreTexto("Documentos y Escáner OCR", "Documents & OCR Scanner"),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colores.textoPrincipal
                             )
                         }
 
-                        Button(
-                            onClick = {
-                                lanzadorDocumento.launch(
-                                    arrayOf(
-                                        "application/pdf",
-                                        "application/epub+zip",
-                                        "application/octet-stream"
-                                    )
-                                )
-                            },
-                            enabled = !importandoDocumento,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colores.primarioHero,
-                                contentColor = colores.sobrePrimarioHero
-                            ),
-                            border = BorderStroke(bordeDestacado, colores.acentoOro),
-                            modifier = Modifier.fillMaxWidth()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.UploadFile, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = when {
-                                    importandoDocumento -> loreTexto("Importando... $progresoImportacion%", "Importing... $progresoImportacion%")
-                                    documentoRutaLocal.isNotBlank() -> loreTexto("Cambiar archivo PDF o EPUB", "Replace PDF or EPUB file")
-                                    else -> loreTexto("Adjuntar PDF o EPUB", "Attach PDF or EPUB")
+                            Button(
+                                onClick = {
+                                    lanzadorDocumento.launch(
+                                        arrayOf(
+                                            "application/pdf",
+                                            "application/epub+zip",
+                                            "application/octet-stream"
+                                        )
+                                    )
                                 },
-                                style = MaterialTheme.typography.labelLarge.conNumerosTabulares()
-                            )
+                                enabled = !importandoDocumento,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colores.primarioHero,
+                                    contentColor = colores.sobrePrimarioHero
+                                ),
+                                border = BorderStroke(bordeDestacado, colores.acentoOro),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (documentoRutaLocal.isNotBlank()) {
+                                        loreTexto("Cambiar archivo", "Replace file")
+                                    } else {
+                                        loreTexto("PDF / EPUB", "PDF / EPUB")
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = lanzarEscaneoPizarra,
+                                enabled = !importandoDocumento,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(bordeDestacado, colores.primario),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colores.primario),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = loreTexto("Escanear OCR", "Scan OCR"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
-                        // Barra de porcentaje 0% a 100% durante la importación
+                        Text(
+                            text = loreTexto(
+                                "Escanea pizarras o guías impresas: extrae el texto directo a tus apuntes y guarda el PDF.",
+                                "Scan whiteboards or printed handouts: extracts text into your notes and saves the PDF."
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colores.textoSecundario
+                        )
+
+                        // Barra de porcentaje 0% a 100% durante importación o lectura OCR
                         if (importandoDocumento) {
                             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Row(
@@ -463,7 +617,7 @@ fun GrimorioFormularioScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = loreTexto("Importando documento...", "Importing document..."),
+                                        text = etiquetaProcesoDoc.ifBlank { loreTexto("Procesando...", "Processing...") },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colores.textoSecundario
                                     )
@@ -481,6 +635,10 @@ fun GrimorioFormularioScreen(
                                     colorRiel = colores.primarioSuave
                                 )
                             }
+                        }
+
+                        if (mensajeExitoOcr != null) {
+                            AvisoEstadoLore(mensaje = mensajeExitoOcr.orEmpty(), esError = false)
                         }
 
                         if (documentoRutaLocal.isNotBlank()) {
@@ -1176,35 +1334,77 @@ fun GrimorioFormularioScreen(
                         )
 
                         if (!esLecturaLibre) {
-                            OutlinedTextField(
-                                value = asignatura,
-                                onValueChange = {
-                                    asignatura = it
-                                    errorAsignatura = null
-                                },
-                                label = {
-                                    Text(
-                                        if (documentoRutaLocal.isNotBlank()) {
-                                            loreTexto("Asignatura (opcional)", "Subject (optional)")
-                                        } else {
-                                            loreTexto("Asignatura *", "Subject *")
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = asignatura,
+                                    onValueChange = {
+                                        asignatura = it
+                                        errorAsignatura = null
+                                    },
+                                    label = {
+                                        Text(
+                                            if (documentoRutaLocal.isNotBlank()) {
+                                                loreTexto("Asignatura (opcional)", "Subject (optional)")
+                                            } else {
+                                                loreTexto("Asignatura *", "Subject *")
+                                            }
+                                        )
+                                    },
+                                    isError = errorAsignatura != null,
+                                    supportingText = errorAsignatura?.let { msg -> { Text(msg) } },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = KeyboardCapitalization.Words,
+                                        imeAction = ImeAction.Next
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = loreTextFieldColors(),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                if (asignaturasCursando.isNotEmpty()) {
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        items(asignaturasCursando, key = { it }) { ramo ->
+                                            val seleccionado = asignatura.trim().equals(ramo.trim(), ignoreCase = true)
+                                            FilterChip(
+                                                selected = seleccionado,
+                                                onClick = {
+                                                    asignatura = ramo
+                                                    errorAsignatura = null
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = ramo,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    containerColor = colores.superficieSutil,
+                                                    labelColor = colores.textoPrincipal,
+                                                    selectedContainerColor = colores.primarioHero,
+                                                    selectedLabelColor = colores.sobrePrimarioHero
+                                                ),
+                                                border = FilterChipDefaults.filterChipBorder(
+                                                    enabled = true,
+                                                    selected = seleccionado,
+                                                    borderColor = colores.borde,
+                                                    selectedBorderColor = colores.acentoOro,
+                                                    borderWidth = bordeSutil,
+                                                    selectedBorderWidth = bordeDestacado
+                                                )
+                                            )
                                         }
-                                    )
-                                },
-                                isError = errorAsignatura != null,
-                                supportingText = errorAsignatura?.let { msg -> { Text(msg) } },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(
-                                    capitalization = KeyboardCapitalization.Words,
-                                    imeAction = ImeAction.Next
-                                ),
-                                keyboardActions = KeyboardActions(
-                                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = loreTextFieldColors(),
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                                    }
+                                }
+                            }
                         }
 
                         OutlinedTextField(
@@ -1216,7 +1416,7 @@ fun GrimorioFormularioScreen(
                             label = {
                                 Text(
                                     if (esLecturaLibre || documentoRutaLocal.isNotBlank()) {
-                                        loreTexto("Notas o comentarios (opcional)", "Notes or comments (optional)")
+                                        loreTexto("Apuntes o texto OCR (opcional)", "Notes or OCR text (optional)")
                                     } else {
                                         loreTexto("Resumen o apuntes clave *", "Summary or key notes *")
                                     }
@@ -1225,7 +1425,7 @@ fun GrimorioFormularioScreen(
                             isError = errorNotas != null,
                             supportingText = errorNotas?.let { msg -> { Text(msg) } },
                             minLines = 3,
-                            maxLines = 6,
+                            maxLines = 8,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                             shape = RoundedCornerShape(12.dp),
                             colors = loreTextFieldColors(),
