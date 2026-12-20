@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.jaanfg.lore.R
 import com.jaanfg.lore.model.CatalogoTiendaGremio
 import com.jaanfg.lore.model.DatosRegistroLore
 import com.jaanfg.lore.model.IdiomaLore
@@ -47,7 +48,6 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
-import com.jaanfg.lore.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -204,12 +204,30 @@ fun RegistroScreen(
                 .padding(horizontal = 22.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.logo_lore),
-                contentDescription = loreTexto("Logotipo Lore", "Lore Logo"),
-                modifier = Modifier.fillMaxWidth(0.64f).height(62.dp),
-                contentScale = ContentScale.Fit
-            )
+            if (colores.esModoNocturno) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colores.superficieElevada,
+                    border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.28f))
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.logo_lore),
+                        contentDescription = loreTexto("Logotipo Lore", "Lore Logo"),
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                            .fillMaxWidth(0.58f)
+                            .height(54.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+            } else {
+                Image(
+                    painter = painterResource(id = R.drawable.logo_lore),
+                    contentDescription = loreTexto("Logotipo Lore", "Lore Logo"),
+                    modifier = Modifier.fillMaxWidth(0.64f).height(62.dp),
+                    contentScale = ContentScale.Fit
+                )
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
             DivisorMedieval()
@@ -427,7 +445,7 @@ fun RegistroScreen(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(loreTexto("Ya tengo cuenta, volver al Login", "Already have an account? Back to Login"), style = MaterialTheme.typography.labelLarge, color = colores.primario)
+                            Text(loreTexto("Ya tengo cuenta, iniciar sesión", "Already have an account? Sign in"), style = MaterialTheme.typography.labelLarge, color = colores.primario)
                         }
                     } else {
                         Text(
@@ -984,14 +1002,11 @@ private fun PanelRequisitosContrasena(contrasena: String) {
                 )
             }
 
-            LinearProgressIndicator(
-                progress = { progreso },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-                color = colorBarra,
-                trackColor = colores.borde.copy(alpha = 0.55f)
+            BarraProgresoLore(
+                progreso = progreso,
+                alto = 5.dp,
+                colorIndicador = colorBarra,
+                colorRiel = colores.borde.copy(alpha = 0.55f)
             )
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1153,7 +1168,15 @@ internal fun SelectorPrivacidadCompacto(
                     selected = seleccionada,
                     onClick = { onCambio(privacidad.copy(visibilidadNombre = opcion)) },
                     label = {
-                        Text(loreTexto(opcion.es, opcion.en), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = loreTexto(opcion.es, opcion.en),
+                            style = MaterialTheme.typography.labelSmall,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     },
                     colors = FilterChipDefaults.filterChipColors(
                         containerColor = colores.superficieSutil,

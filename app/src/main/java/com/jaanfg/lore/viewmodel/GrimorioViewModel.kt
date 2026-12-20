@@ -7,6 +7,7 @@ import com.jaanfg.lore.data.location.ResultadoUbicacion
 import com.jaanfg.lore.model.CronicaGrimorio
 import com.jaanfg.lore.model.LibroReferencia
 import com.jaanfg.lore.repository.GrimorioRepository
+import com.jaanfg.lore.util.DocumentoImportadoGrimorio
 import com.jaanfg.lore.util.GrimorioDocumentoHelper
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +17,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class GrimorioUiState(
-    // Estado de sincronización en la nube
     val cronicas: List<CronicaGrimorio> = emptyList(),
     val cargandoCronicas: Boolean = false,
     val sincronizandoCronicas: Boolean = false,
@@ -119,7 +119,7 @@ class GrimorioViewModel(
                                 cargandoCronicas = false,
                                 sincronizandoCronicas = false,
                                 errorFirestore = error.message
-                                    ?: "No se pudo conectar con la nube."
+                                    ?: "No se pudo cargar tu Grimorio."
                             )
                         }
                     }
@@ -378,7 +378,103 @@ class GrimorioViewModel(
         _uiState.update { it.copy(errorUbicacionActual = null) }
     }
 
-    // CLOUD FIRESTORE
+    // PERSISTENCIA DE CRÓNICAS Y LECTURAS LIBRES
+
+    fun guardarLecturaLibre(
+        documento: DocumentoImportadoGrimorio,
+        onCreada: (String) -> Unit = {}
+    ) {
+        if (_uiState.value.guardando) return
+        if (uidActual.isBlank()) {
+            _uiState.update { it.copy(errorFirestore = "No hay sesión activa para guardar la lectura.") }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(guardando = true, errorFirestore = null) }
+            val tituloLimpio = documento.tituloSugerido
+                .ifBlank { documento.nombreVisible.substringBeforeLast('.') }
+                .ifBlank { documento.nombreVisible }
+
+            val registro = CronicaGrimorio(
+                uidUsuario = uidActual,
+                titulo = tituloLimpio,
+                asignatura = "",
+                notas = "",
+                documentoNombre = documento.nombreVisible,
+                documentoTipo = documento.tipo,
+                documentoRutaLocal = documento.rutaLocal,
+                progresoLecturaActual = 0,
+                progresoLecturaTotal = documento.totalUnidades.coerceAtLeast(0)
+            )
+
+            repository.crearCronica(uidActual, registro).fold(
+                onSuccess = { nuevoId ->
+                    _uiState.update {
+                        it.copy(
+                            guardando = false,
+                            mensajeFeedback = "Lectura libre guardada."
+                        )
+                    }
+                    onCreada(nuevoId)
+                },
+                onFailure = { error ->
+                    GrimorioDocumentoHelper.eliminarArchivoLocal(documento.rutaLocal)
+                    _uiState.update {
+                        it.copy(
+                            guardando = false,
+                            errorFirestore = error.message ?: "No se pudo guardar la lectura."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun vincularDocumentoACronica(
+        cronicaId: String,
+        documento: DocumentoImportadoGrimorio,
+        onVinculada: (String) -> Unit = {}
+    ) {
+        if (_uiState.value.guardando || uidActual.isBlank()) return
+        val existente = obtenerCronicaPorId(cronicaId) ?: return
+        val rutaAnterior = existente.documentoRutaLocal
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(guardando = true, errorFirestore = null) }
+            val actualizada = existente.copy(
+                documentoNombre = documento.nombreVisible,
+                documentoTipo = documento.tipo,
+                documentoRutaLocal = documento.rutaLocal,
+                progresoLecturaActual = 0,
+                progresoLecturaTotal = documento.totalUnidades.coerceAtLeast(0)
+            )
+
+            repository.actualizarCronica(uidActual, actualizada).fold(
+                onSuccess = {
+                    if (rutaAnterior.isNotBlank() && rutaAnterior != documento.rutaLocal) {
+                        GrimorioDocumentoHelper.eliminarArchivoLocal(rutaAnterior)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            guardando = false,
+                            mensajeFeedback = "Documento vinculado a \"${existente.titulo}\"."
+                        )
+                    }
+                    onVinculada(cronicaId)
+                },
+                onFailure = { error ->
+                    GrimorioDocumentoHelper.eliminarArchivoLocal(documento.rutaLocal)
+                    _uiState.update {
+                        it.copy(
+                            guardando = false,
+                            errorFirestore = error.message ?: "No se pudo vincular el documento."
+                        )
+                    }
+                }
+            )
+        }
+    }
 
     fun guardarCronica(
         idExistente: String?,
@@ -399,7 +495,7 @@ class GrimorioViewModel(
         if (_uiState.value.guardando) return
         if (uidActual.isBlank()) {
             _uiState.update {
-                it.copy(errorGuardado = "No hay sesión activa para guardar en la nube.")
+                it.copy(errorGuardado = "No hay sesión activa para guardar la crónica.")
             }
             return
         }
@@ -451,9 +547,9 @@ class GrimorioViewModel(
                         GrimorioDocumentoHelper.eliminarArchivoLocal(rutaAnterior)
                     }
                     val mensaje = if (idExistente.isNullOrBlank()) {
-                        "Crónica guardada en la nube."
+                        "Crónica guardada."
                     } else {
-                        "Crónica actualizada en la nube."
+                        "Crónica actualizada."
                     }
                     _uiState.update {
                         it.copy(
@@ -470,7 +566,7 @@ class GrimorioViewModel(
                             guardando = false,
                             guardadoExitoso = false,
                             errorGuardado = error.message
-                                ?: "No se pudo guardar en la nube."
+                                ?: "No se pudo guardar la crónica."
                         )
                     }
                 }
@@ -515,7 +611,7 @@ class GrimorioViewModel(
                         GrimorioDocumentoHelper.eliminarArchivoLocal(rutaLocal)
                     }
                     _uiState.update {
-                        it.copy(mensajeFeedback = "Crónica eliminada de la nube.")
+                        it.copy(mensajeFeedback = "Crónica eliminada.")
                     }
                 },
                 onFailure = { error ->

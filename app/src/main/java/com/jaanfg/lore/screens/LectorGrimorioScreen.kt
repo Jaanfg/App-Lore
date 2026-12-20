@@ -2,6 +2,7 @@ package com.jaanfg.lore.screens
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,12 +10,12 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Remove
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -41,11 +43,35 @@ import androidx.compose.ui.unit.sp
 import com.jaanfg.lore.model.CronicaGrimorio
 import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.ui.theme.*
+import com.jaanfg.lore.util.CapituloEpub
 import com.jaanfg.lore.util.GrimorioDocumentoHelper
 import com.jaanfg.lore.util.LibroEpubCargado
 import com.jaanfg.lore.util.SesionPdfGrimorio
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
+
+private sealed class HojaEpub {
+    data class Portada(
+        val titulo: String,
+        val autor: String,
+        val bitmap: Bitmap
+    ) : HojaEpub()
+
+    data class Texto(
+        val indiceCapitulo: Int,
+        val tituloCapitulo: String,
+        val esInicioCapitulo: Boolean,
+        val texto: String
+    ) : HojaEpub()
+}
+
+private data class ResultadoPaginacionEpub(
+    val hojas: List<HojaEpub>,
+    val primeraHojaPorCapitulo: Map<Int, Int>
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,11 +102,7 @@ fun LectorGrimorioScreen(
                         ),
                         navigationIcon = {
                             IconButton(onClick = onVolver) {
-                                Icon(
-                                    imageVector = LoreIcons.Volver,
-                                    contentDescription = loreTexto("Volver", "Back"),
-                                    tint = colores.primario
-                                )
+                                Icon(LoreIcons.Volver, loreTexto("Volver", "Back"), tint = colores.primario)
                             }
                         },
                         title = {
@@ -96,13 +118,11 @@ fun LectorGrimorioScreen(
                 EstadoMensajeLector(
                     titulo = loreTexto("Sin documento adjunto", "No attached document"),
                     detalle = loreTexto(
-                        "Edita esta crónica para adjuntar un archivo PDF o EPUB desde tu dispositivo.",
-                        "Edit this chronicle to attach a PDF or EPUB file from your device."
+                        "Edita esta crónica o sube un archivo PDF/EPUB desde el Grimorio para leerlo aquí.",
+                        "Edit this chronicle or upload a PDF/EPUB from the Grimoire to read it here."
                     ),
                     onVolver = onVolver,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues)
+                    modifier = Modifier.fillMaxSize().padding(paddingValues)
                 )
             }
         }
@@ -125,11 +145,7 @@ fun LectorGrimorioScreen(
                         ),
                         navigationIcon = {
                             IconButton(onClick = onVolver) {
-                                Icon(
-                                    imageVector = LoreIcons.Volver,
-                                    contentDescription = loreTexto("Volver", "Back"),
-                                    tint = colores.primario
-                                )
+                                Icon(LoreIcons.Volver, loreTexto("Volver", "Back"), tint = colores.primario)
                             }
                         },
                         title = {
@@ -147,13 +163,11 @@ fun LectorGrimorioScreen(
                 EstadoMensajeLector(
                     titulo = loreTexto("Archivo no encontrado en este dispositivo", "File not found on this device"),
                     detalle = loreTexto(
-                        "Los archivos PDF y EPUB se guardan en el celular donde los adjuntaste. Si cambiaste de dispositivo o reinstalaste la app, edita la crónica para volver a adjuntar \"${cronica.documentoNombre}\".",
-                        "PDF and EPUB files are stored on the phone where you attached them. If you switched devices or reinstalled the app, edit this chronicle to re-attach \"${cronica.documentoNombre}\"."
+                        "Los archivos PDF y EPUB se guardan en el celular donde los adjuntaste. Si cambiaste de dispositivo, vuelve a adjuntar \"${cronica.documentoNombre}\".",
+                        "PDF and EPUB files are stored on the device where you attached them. Please re-attach \"${cronica.documentoNombre}\"."
                     ),
                     onVolver = onVolver,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues)
+                    modifier = Modifier.fillMaxSize().padding(paddingValues)
                 )
             }
         }
@@ -181,10 +195,7 @@ fun LectorGrimorioScreen(
             FondoPergaminoLore {
                 EstadoMensajeLector(
                     titulo = loreTexto("Formato no compatible", "Unsupported format"),
-                    detalle = loreTexto(
-                        "Solo se pueden abrir archivos PDF o EPUB.",
-                        "Only PDF or EPUB files can be opened."
-                    ),
+                    detalle = loreTexto("Solo se pueden abrir archivos PDF o EPUB.", "Only PDF or EPUB files can be opened."),
                     onVolver = onVolver,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -207,6 +218,7 @@ private fun LectorPdfContenido(
 
     var sesionPdf by remember { mutableStateOf<SesionPdfGrimorio?>(null) }
     var cargandoDocumento by remember { mutableStateOf(true) }
+    var porcentajeCarga by remember { mutableIntStateOf(0) }
     var errorCarga by remember { mutableStateOf<String?>(null) }
 
     var paginaActual by remember(cronica.id) { mutableIntStateOf(cronica.progresoLecturaActual.coerceAtLeast(0)) }
@@ -222,8 +234,11 @@ private fun LectorPdfContenido(
 
     LaunchedEffect(cronica.documentoRutaLocal) {
         cargandoDocumento = true
+        porcentajeCarga = 0
         errorCarga = null
-        val resultado = GrimorioDocumentoHelper.abrirSesionPdf(cronica.documentoRutaLocal)
+        val resultado = GrimorioDocumentoHelper.abrirSesionPdf(cronica.documentoRutaLocal) { p ->
+            porcentajeCarga = p
+        }
         resultado.fold(
             onSuccess = { sesion ->
                 sesionPdf = sesion
@@ -291,11 +306,7 @@ private fun LectorPdfContenido(
                         ),
                         navigationIcon = {
                             IconButton(onClick = onVolver) {
-                                Icon(
-                                    imageVector = LoreIcons.Volver,
-                                    contentDescription = loreTexto("Volver", "Back"),
-                                    tint = colores.primario
-                                )
+                                Icon(LoreIcons.Volver, loreTexto("Volver", "Back"), tint = colores.primario)
                             }
                         },
                         title = {
@@ -310,7 +321,7 @@ private fun LectorPdfContenido(
                                 if (totalPaginas > 0) {
                                     Text(
                                         text = loreTexto(
-                                            "PDF • Página $paginaMostradaHumana de $totalPaginas",
+                                            "PDF • Hoja $paginaMostradaHumana de $totalPaginas",
                                             "PDF • Page $paginaMostradaHumana of $totalPaginas"
                                         ),
                                         style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
@@ -327,11 +338,7 @@ private fun LectorPdfContenido(
                                 },
                                 enabled = escalaZoom > 1f
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Remove,
-                                    contentDescription = loreTexto("Alejar", "Zoom out"),
-                                    tint = colores.primario
-                                )
+                                Icon(Icons.Rounded.Remove, loreTexto("Alejar", "Zoom out"), tint = colores.primario)
                             }
                             TextButton(
                                 onClick = {
@@ -350,11 +357,7 @@ private fun LectorPdfContenido(
                                 onClick = { escalaZoom = (escalaZoom + 0.25f).coerceIn(1f, 3.5f) },
                                 enabled = escalaZoom < 3.5f
                             ) {
-                                Icon(
-                                    imageVector = LoreIcons.Agregar,
-                                    contentDescription = loreTexto("Acercar", "Zoom in"),
-                                    tint = colores.primario
-                                )
+                                Icon(LoreIcons.Agregar, loreTexto("Acercar", "Zoom in"), tint = colores.primario)
                             }
                         }
                     )
@@ -458,8 +461,8 @@ private fun LectorPdfContenido(
                         ) {
                             CircularProgressIndicator(color = colores.primario)
                             Text(
-                                text = loreTexto("Abriendo PDF...", "Opening PDF..."),
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = loreTexto("Preparando lectura... $porcentajeCarga%", "Preparing reading... $porcentajeCarga%"),
+                                style = MaterialTheme.typography.bodyMedium.conNumerosTabulares(),
                                 color = colores.textoPrincipal
                             )
                         }
@@ -512,10 +515,7 @@ private fun LectorPdfContenido(
                                 ) {
                                     Image(
                                         bitmap = bmp.asImageBitmap(),
-                                        contentDescription = loreTexto(
-                                            "Página ${paginaActual + 1}",
-                                            "Page ${paginaActual + 1}"
-                                        ),
+                                        contentDescription = loreTexto("Hoja ${paginaActual + 1}", "Page ${paginaActual + 1}"),
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize()
                                     )
@@ -533,7 +533,7 @@ private fun LectorPdfContenido(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun LectorEpubContenido(
     cronica: CronicaGrimorio,
@@ -544,27 +544,37 @@ private fun LectorEpubContenido(
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val onActualizarProgresoActual by rememberUpdatedState(onActualizarProgreso)
+    val scope = rememberCoroutineScope()
 
     var libroCargado by remember { mutableStateOf<LibroEpubCargado?>(null) }
     var cargandoLibro by remember { mutableStateOf(true) }
+    var porcentajeCarga by remember { mutableIntStateOf(0) }
     var errorCarga by remember { mutableStateOf<String?>(null) }
 
-    var capituloActual by remember(cronica.id) { mutableIntStateOf(cronica.progresoLecturaActual.coerceAtLeast(0)) }
     var multiplicadorFuente by remember { mutableFloatStateOf(1f) }
     var mostrarIndice by remember { mutableStateOf(false) }
+    var mostrarIrAHoja by remember { mutableStateOf(false) }
 
-    val scrollState = rememberScrollState()
+    // Paginación por hojas dependiente del tamaño real de pantalla y fuente
+    var paginacion by remember { mutableStateOf<ResultadoPaginacionEpub?>(null) }
+    var paginando by remember { mutableStateOf(false) }
+    var posicionInicialAplicada by remember(cronica.id) { mutableStateOf(false) }
+    var fraccionProgresoAlCambiarFuente by remember { mutableFloatStateOf(-1f) }
 
+    // Carga del EPUB con porcentaje 0% -> 80% (80% -> 100% durante paginación de hojas)
     LaunchedEffect(cronica.documentoRutaLocal) {
         cargandoLibro = true
+        porcentajeCarga = 0
         errorCarga = null
-        val resultado = GrimorioDocumentoHelper.leerEpub(File(cronica.documentoRutaLocal))
+        val resultado = GrimorioDocumentoHelper.leerEpub(File(cronica.documentoRutaLocal)) { p ->
+            porcentajeCarga = (p * 0.80f).roundToInt().coerceIn(0, 80)
+        }
         resultado.fold(
             onSuccess = { epub ->
                 libroCargado = epub
-                val limite = (epub.capitulos.size - 1).coerceAtLeast(0)
-                capituloActual = capituloActual.coerceIn(0, limite)
+                porcentajeCarga = 82
                 cargandoLibro = false
             },
             onFailure = { err ->
@@ -574,20 +584,68 @@ private fun LectorEpubContenido(
         )
     }
 
-    LaunchedEffect(libroCargado, capituloActual) {
-        val epub = libroCargado ?: return@LaunchedEffect
-        scrollState.scrollTo(0)
-        onActualizarProgresoActual(cronica.id, capituloActual, epub.capitulos.size)
+    val hojas = paginacion?.hojas.orEmpty()
+    val totalHojas = hojas.size
+    val pagerState = rememberPagerState(
+        initialPage = 0,
+        pageCount = { totalHojas.coerceAtLeast(1) }
+    )
+
+    // Restaura hoja inicial o mantiene posición al cambiar A-/A+
+    LaunchedEffect(hojas.size) {
+        if (hojas.isEmpty()) return@LaunchedEffect
+        val destino = when {
+            fraccionProgresoAlCambiarFuente >= 0f -> {
+                val objetivo = (fraccionProgresoAlCambiarFuente * (hojas.size - 1)).roundToInt()
+                fraccionProgresoAlCambiarFuente = -1f
+                objetivo.coerceIn(0, hojas.lastIndex)
+            }
+            !posicionInicialAplicada -> {
+                posicionInicialAplicada = true
+                cronica.progresoLecturaActual.coerceIn(0, hojas.lastIndex)
+            }
+            else -> pagerState.currentPage.coerceIn(0, hojas.lastIndex)
+        }
+        if (pagerState.currentPage != destino) {
+            pagerState.scrollToPage(destino)
+        }
     }
 
-    val totalCapitulos = libroCargado?.capitulos?.size ?: cronica.progresoLecturaTotal
-    val capituloEnPantalla = libroCargado?.capitulos?.getOrNull(capituloActual)
-    val progresoCapitulos = if (totalCapitulos > 0) {
-        ((capituloActual + 1).toFloat() / totalCapitulos.toFloat()).coerceIn(0f, 1f)
+    // Guarda el avance exacto de hoja
+    LaunchedEffect(pagerState.currentPage, totalHojas) {
+        if (totalHojas > 0 && posicionInicialAplicada) {
+            onActualizarProgresoActual(cronica.id, pagerState.currentPage, totalHojas)
+        }
+    }
+
+    val hojaActualIndice = pagerState.currentPage.coerceIn(0, (totalHojas - 1).coerceAtLeast(0))
+    val progresoHojas = if (totalHojas > 0) {
+        ((hojaActualIndice + 1).toFloat() / totalHojas.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
-    if (mostrarIndice && libroCargado != null) {
+    val tamanoBaseSp = 16.5f * multiplicadorFuente
+    val interlineadoBaseSp = tamanoBaseSp * 1.50f
+
+    if (mostrarIrAHoja && totalHojas > 0) {
+        DialogoIrAPagina(
+            paginaActualHumana = hojaActualIndice + 1,
+            totalPaginas = totalHojas,
+            onConfirmar = { hojaElegida ->
+                mostrarIrAHoja = false
+                scope.launch {
+                    pagerState.animateScrollToPage((hojaElegida - 1).coerceIn(0, totalHojas - 1))
+                }
+            },
+            onCerrar = { mostrarIrAHoja = false }
+        )
+    }
+
+    if (mostrarIndice && libroCargado != null && paginacion != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val mapaCapAHoja = paginacion!!.primeraHojaPorCapitulo
+        val hojaActual = hojas.getOrNull(hojaActualIndice)
+        val capActivo = (hojaActual as? HojaEpub.Texto)?.indiceCapitulo ?: -1
+
         ModalBottomSheet(
             onDismissRequest = { mostrarIndice = false },
             sheetState = sheetState,
@@ -603,10 +661,10 @@ private fun LectorEpubContenido(
             ) {
                 Text(
                     text = loreTexto(
-                        "Capítulos (${libroCargado!!.capitulos.size})",
-                        "Chapters (${libroCargado!!.capitulos.size})"
+                        "Índice (${libroCargado!!.capitulos.size} capítulos · $totalHojas hojas)",
+                        "Contents (${libroCargado!!.capitulos.size} chapters · $totalHojas pages)"
                     ),
-                    style = MaterialTheme.typography.titleLarge.conNumerosTabulares(),
+                    style = MaterialTheme.typography.titleMedium.conNumerosTabulares(),
                     color = colores.textoPrincipal
                 )
                 HorizontalDivider(color = colores.borde)
@@ -614,15 +672,57 @@ private fun LectorEpubContenido(
                     modifier = Modifier.heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (libroCargado!!.portadaBitmap != null) {
+                        item(key = "portada_indice") {
+                            val enPortada = hojaActualIndice == 0
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        mostrarIndice = false
+                                        scope.launch { pagerState.animateScrollToPage(0) }
+                                    },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (enPortada) colores.acentoOroSuave else colores.superficieSutil,
+                                border = BorderStroke(
+                                    width = if (enPortada) bordeDestacado else bordeSutil,
+                                    color = if (enPortada) colores.acentoOro else colores.borde
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = loreTexto("Portada", "Cover"),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colores.textoPrincipal
+                                    )
+                                    Text(
+                                        text = loreTexto("Hoja 1", "Page 1"),
+                                        style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                        color = colores.primario
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     items(libroCargado!!.capitulos, key = { it.indice }) { cap ->
-                        val activo = cap.indice == capituloActual
+                        val hojaInicioCap = mapaCapAHoja[cap.indice] ?: 0
+                        val activo = cap.indice == capActivo
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
-                                    capituloActual = cap.indice
                                     mostrarIndice = false
+                                    scope.launch {
+                                        pagerState.animateScrollToPage(hojaInicioCap.coerceIn(0, (totalHojas - 1).coerceAtLeast(0)))
+                                    }
                                 },
                             shape = RoundedCornerShape(10.dp),
                             color = if (activo) colores.primarioSuave else colores.superficieSutil,
@@ -652,6 +752,11 @@ private fun LectorEpubContenido(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
+                                Text(
+                                    text = loreTexto("Hoja ${hojaInicioCap + 1}", "P. ${hojaInicioCap + 1}"),
+                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                    color = colores.textoSecundario
+                                )
                             }
                         }
                     }
@@ -672,11 +777,7 @@ private fun LectorEpubContenido(
                         ),
                         navigationIcon = {
                             IconButton(onClick = onVolver) {
-                                Icon(
-                                    imageVector = LoreIcons.Volver,
-                                    contentDescription = loreTexto("Volver", "Back"),
-                                    tint = colores.primario
-                                )
+                                Icon(LoreIcons.Volver, loreTexto("Volver", "Back"), tint = colores.primario)
                             }
                         },
                         title = {
@@ -689,11 +790,11 @@ private fun LectorEpubContenido(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (totalCapitulos > 0) {
+                                if (totalHojas > 0) {
                                     Text(
                                         text = loreTexto(
-                                            "EPUB • Capítulo ${capituloActual + 1} de $totalCapitulos",
-                                            "EPUB • Chapter ${capituloActual + 1} of $totalCapitulos"
+                                            "EPUB • Hoja ${hojaActualIndice + 1} de $totalHojas",
+                                            "EPUB • Page ${hojaActualIndice + 1} of $totalHojas"
                                         ),
                                         style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                                         color = colores.textoSecundario
@@ -703,26 +804,32 @@ private fun LectorEpubContenido(
                         },
                         actions = {
                             TextButton(
-                                onClick = { multiplicadorFuente = (multiplicadorFuente - 0.1f).coerceIn(0.85f, 1.55f) },
-                                enabled = multiplicadorFuente > 0.85f,
+                                onClick = {
+                                    if (totalHojas > 1) {
+                                        fraccionProgresoAlCambiarFuente = hojaActualIndice.toFloat() / (totalHojas - 1).toFloat()
+                                    }
+                                    multiplicadorFuente = (multiplicadorFuente - 0.1f).coerceIn(0.85f, 1.45f)
+                                },
+                                enabled = multiplicadorFuente > 0.85f && !cargandoLibro && !paginando,
                                 contentPadding = PaddingValues(horizontal = 6.dp)
                             ) {
                                 Text("A-", style = MaterialTheme.typography.labelLarge, color = colores.primario)
                             }
                             TextButton(
-                                onClick = { multiplicadorFuente = (multiplicadorFuente + 0.1f).coerceIn(0.85f, 1.55f) },
-                                enabled = multiplicadorFuente < 1.55f,
+                                onClick = {
+                                    if (totalHojas > 1) {
+                                        fraccionProgresoAlCambiarFuente = hojaActualIndice.toFloat() / (totalHojas - 1).toFloat()
+                                    }
+                                    multiplicadorFuente = (multiplicadorFuente + 0.1f).coerceIn(0.85f, 1.45f)
+                                },
+                                enabled = multiplicadorFuente < 1.45f && !cargandoLibro && !paginando,
                                 contentPadding = PaddingValues(horizontal = 6.dp)
                             ) {
                                 Text("A+", style = MaterialTheme.typography.labelLarge, color = colores.primario)
                             }
-                            if (libroCargado != null) {
+                            if (libroCargado != null && paginacion != null) {
                                 IconButton(onClick = { mostrarIndice = true }) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.List,
-                                        contentDescription = loreTexto("Índice de capítulos", "Chapter index"),
-                                        tint = colores.primario
-                                    )
+                                    Icon(Icons.AutoMirrored.Rounded.List, loreTexto("Índice", "Contents"), tint = colores.primario)
                                 }
                             }
                         }
@@ -731,7 +838,7 @@ private fun LectorEpubContenido(
                 }
             },
             bottomBar = {
-                if (!cargandoLibro && errorCarga == null && totalCapitulos > 0) {
+                if (!cargandoLibro && !paginando && errorCarga == null && totalHojas > 0) {
                     Surface(color = colores.superficie, shadowElevation = 6.dp) {
                         Column(
                             modifier = Modifier
@@ -739,7 +846,7 @@ private fun LectorEpubContenido(
                                 .navigationBarsPadding()
                         ) {
                             BarraProgresoLore(
-                                progreso = progresoCapitulos,
+                                progreso = progresoHojas,
                                 alto = 4.dp,
                                 colorIndicador = colores.acentoOro,
                                 colorRiel = colores.borde.copy(alpha = 0.5f)
@@ -752,8 +859,12 @@ private fun LectorEpubContenido(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 OutlinedButton(
-                                    onClick = { if (capituloActual > 0) capituloActual-- },
-                                    enabled = capituloActual > 0,
+                                    onClick = {
+                                        if (hojaActualIndice > 0) {
+                                            scope.launch { pagerState.animateScrollToPage(hojaActualIndice - 1) }
+                                        }
+                                    },
+                                    enabled = hojaActualIndice > 0,
                                     shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(bordeSutil, colores.borde)
                                 ) {
@@ -764,15 +875,15 @@ private fun LectorEpubContenido(
                                 Surface(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
-                                        .clickable { mostrarIndice = true },
+                                        .clickable { mostrarIrAHoja = true },
                                     shape = RoundedCornerShape(10.dp),
                                     color = colores.primarioSuave,
                                     border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.45f))
                                 ) {
                                     Text(
                                         text = loreTexto(
-                                            "Cap. ${capituloActual + 1} / $totalCapitulos",
-                                            "Ch. ${capituloActual + 1} / $totalCapitulos"
+                                            "Hoja ${hojaActualIndice + 1} / $totalHojas",
+                                            "Page ${hojaActualIndice + 1} / $totalHojas"
                                         ),
                                         style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
                                         color = colores.primario,
@@ -781,8 +892,12 @@ private fun LectorEpubContenido(
                                 }
 
                                 OutlinedButton(
-                                    onClick = { if (capituloActual < totalCapitulos - 1) capituloActual++ },
-                                    enabled = capituloActual < totalCapitulos - 1,
+                                    onClick = {
+                                        if (hojaActualIndice < totalHojas - 1) {
+                                            scope.launch { pagerState.animateScrollToPage(hojaActualIndice + 1) }
+                                        }
+                                    },
+                                    enabled = hojaActualIndice < totalHojas - 1,
                                     shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(bordeSutil, colores.borde)
                                 ) {
@@ -795,82 +910,317 @@ private fun LectorEpubContenido(
                 }
             }
         ) { paddingValues ->
-            when {
-                cargandoLibro -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(paddingValues),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CircularProgressIndicator(color = colores.primario)
-                            Text(
-                                text = loreTexto("Preparando lectura EPUB...", "Preparing EPUB reader..."),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colores.textoPrincipal
-                            )
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+            ) {
+                val anchoDisponibleDp = (maxWidth.value - 64f).coerceAtLeast(180f)
+                val altoDisponibleDp = (maxHeight.value - 128f).coerceAtLeast(220f)
+
+                LaunchedEffect(libroCargado, anchoDisponibleDp.roundToInt(), altoDisponibleDp.roundToInt(), multiplicadorFuente, fontScale) {
+                    val epub = libroCargado ?: return@LaunchedEffect
+                    paginando = true
+                    paginacion = paginarLibroEnHojas(
+                        libro = epub,
+                        anchoTextoDp = anchoDisponibleDp,
+                        altoTextoDp = altoDisponibleDp,
+                        tamanoFuenteSp = tamanoBaseSp * fontScale,
+                        interlineadoSp = interlineadoBaseSp * fontScale,
+                        onProgreso = { p ->
+                            porcentajeCarga = 82 + ((p / 100f) * 18f).roundToInt()
                         }
-                    }
-                }
-
-                errorCarga != null -> {
-                    EstadoMensajeLector(
-                        titulo = loreTexto("No se pudo abrir el EPUB", "Could not open EPUB"),
-                        detalle = errorCarga.orEmpty(),
-                        onVolver = onVolver,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(paddingValues)
                     )
+                    porcentajeCarga = 100
+                    paginando = false
                 }
 
-                capituloEnPantalla != null -> {
-                    val tamanoBase = MaterialTheme.typography.bodyLarge.fontSize.value.takeIf { it > 0f } ?: 16f
-                    val tamanoTexto = (tamanoBase * multiplicadorFuente).sp
-                    val interlineado = (tamanoBase * multiplicadorFuente * 1.55f).sp
-
-                    SelectionContainer {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(paddingValues)
-                                .verticalScroll(scrollState)
-                                .padding(horizontal = 20.dp, vertical = 18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = colores.superficie,
-                                border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.65f)),
-                                modifier = Modifier.fillMaxWidth()
+                when {
+                    cargandoLibro || paginando -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                CircularProgressIndicator(color = colores.primario)
+                                // Porcentaje numérico sin barra en "Preparando lectura"
                                 Text(
-                                    text = capituloEnPantalla.titulo,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colores.primario,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    text = loreTexto(
+                                        "Preparando lectura... $porcentajeCarga%",
+                                        "Preparing reading... $porcentajeCarga%"
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium.conNumerosTabulares(),
+                                    color = colores.textoPrincipal
                                 )
                             }
+                        }
+                    }
 
-                            Text(
-                                text = capituloEnPantalla.contenido,
-                                fontSize = tamanoTexto,
-                                lineHeight = interlineado,
-                                color = colores.textoPrincipal
-                            )
+                    errorCarga != null -> {
+                        EstadoMensajeLector(
+                            titulo = loreTexto("No se pudo abrir el EPUB", "Could not open EPUB"),
+                            detalle = errorCarga.orEmpty(),
+                            onVolver = onVolver,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
 
-                            Spacer(modifier = Modifier.height(24.dp))
+                    hojas.isNotEmpty() -> {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            pageSpacing = 12.dp
+                        ) { indiceHoja ->
+                            val hoja = hojas[indiceHoja]
+                            Card(
+                                modifier = Modifier.fillMaxSize(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                                border = BorderStroke(bordeSutil, colores.borde),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                            ) {
+                                when (hoja) {
+                                    is HojaEpub.Portada -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(20.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                shadowElevation = 8.dp,
+                                                border = BorderStroke(1.5.dp, colores.acentoOro),
+                                                modifier = Modifier
+                                                    .weight(1f, fill = false)
+                                                    .fillMaxWidth(0.76f)
+                                                    .heightIn(max = 380.dp)
+                                            ) {
+                                                Image(
+                                                    bitmap = hoja.bitmap.asImageBitmap(),
+                                                    contentDescription = hoja.titulo,
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(16.dp))
+                                            Text(
+                                                text = hoja.titulo,
+                                                style = MaterialTheme.typography.titleLarge,
+                                                color = colores.textoPrincipal,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (hoja.autor.isNotBlank()) {
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text(
+                                                    text = hoja.autor,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = colores.textoSecundario,
+                                                    textAlign = TextAlign.Center
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(14.dp))
+                                            Text(
+                                                text = loreTexto("Desliza hacia la izquierda para leer →", "Swipe left to start reading →"),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colores.primario
+                                            )
+                                        }
+                                    }
+
+                                    is HojaEpub.Texto -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 18.dp, vertical = 16.dp),
+                                            verticalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                // Encabezado discreto del capítulo actual
+                                                if (hoja.esInicioCapitulo) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = colores.primarioSuave,
+                                                        border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.6f)),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Text(
+                                                            text = hoja.tituloCapitulo,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = colores.primario,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                                        )
+                                                    }
+                                                } else {
+                                                    Text(
+                                                        text = hoja.tituloCapitulo,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = colores.textoSecundario,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+
+                                                SelectionContainer {
+                                                    Text(
+                                                        text = hoja.texto,
+                                                        fontSize = tamanoBaseSp.sp,
+                                                        lineHeight = interlineadoBaseSp.sp,
+                                                        color = colores.textoPrincipal,
+                                                        overflow = TextOverflow.Clip
+                                                    )
+                                                }
+                                            }
+
+                                            // Pie de hoja
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "${((indiceHoja + 1).toFloat() / totalHojas.toFloat() * 100f).roundToInt()}%",
+                                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                                    color = colores.textoSecundario
+                                                )
+                                                Text(
+                                                    text = "${indiceHoja + 1} / $totalHojas",
+                                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                                    color = colores.textoSecundario
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+private suspend fun paginarLibroEnHojas(
+    libro: LibroEpubCargado,
+    anchoTextoDp: Float,
+    altoTextoDp: Float,
+    tamanoFuenteSp: Float,
+    interlineadoSp: Float,
+    onProgreso: (Int) -> Unit
+): ResultadoPaginacionEpub = withContext(Dispatchers.Default) {
+    val hojas = mutableListOf<HojaEpub>()
+    val primeraHojaPorCapitulo = mutableMapOf<Int, Int>()
+
+    // Hoja 0: Portada real del EPUB si existe
+    libro.portadaBitmap?.let { portada ->
+        hojas.add(
+            HojaEpub.Portada(
+                titulo = libro.tituloLibro,
+                autor = libro.autorLibro,
+                bitmap = portada
+            )
+        )
+    }
+
+    val charsPorLinea = (anchoTextoDp / (tamanoFuenteSp * 0.57f)).toInt().coerceIn(22, 66)
+    val lineasPorHojaBase = ((altoTextoDp / interlineadoSp).toInt() - 1).coerceIn(8, 36)
+    val totalCapitulos = libro.capitulos.size.coerceAtLeast(1)
+
+    libro.capitulos.forEachIndexed { idxCap, capitulo ->
+        primeraHojaPorCapitulo[capitulo.indice] = hojas.size
+        val lineasCapitulo = envolverTextoEnLineas(capitulo.contenido, charsPorLinea)
+        if (lineasCapitulo.isEmpty()) return@forEachIndexed
+
+        var cursor = 0
+        var primeraDelCapitulo = true
+        while (cursor < lineasCapitulo.size) {
+            val capacidad = if (primeraDelCapitulo) {
+                (lineasPorHojaBase - 2).coerceAtLeast(6)
+            } else {
+                lineasPorHojaBase
+            }
+            val fin = (cursor + capacidad).coerceAtMost(lineasCapitulo.size)
+            val textoHoja = lineasCapitulo.subList(cursor, fin).joinToString("\n").trim()
+            if (textoHoja.isNotBlank()) {
+                hojas.add(
+                    HojaEpub.Texto(
+                        indiceCapitulo = capitulo.indice,
+                        tituloCapitulo = capitulo.titulo,
+                        esInicioCapitulo = primeraDelCapitulo,
+                        texto = textoHoja
+                    )
+                )
+            }
+            cursor = fin
+            primeraDelCapitulo = false
+        }
+
+        val avance = (((idxCap + 1).toFloat() / totalCapitulos.toFloat()) * 100f).roundToInt()
+        withContext(Dispatchers.Main) { onProgreso(avance) }
+    }
+
+    ResultadoPaginacionEpub(hojas = hojas, primeraHojaPorCapitulo = primeraHojaPorCapitulo)
+}
+
+private fun envolverTextoEnLineas(texto: String, maxCharsPorLinea: Int): List<String> {
+    val resultado = mutableListOf<String>()
+    val parrafos = texto.split('\n')
+
+    for (parrafo in parrafos) {
+        val limpio = parrafo.trim()
+        if (limpio.isEmpty()) {
+            if (resultado.isNotEmpty() && resultado.last().isNotEmpty()) {
+                resultado.add("")
+            }
+            continue
+        }
+
+        val palabras = limpio.split(Regex("\\s+"))
+        val lineaActual = StringBuilder()
+
+        for (palabra in palabras) {
+            if (lineaActual.isEmpty()) {
+                if (palabra.length <= maxCharsPorLinea) {
+                    lineaActual.append(palabra)
+                } else {
+                    var i = 0
+                    while (i < palabra.length) {
+                        val trozo = palabra.substring(i, (i + maxCharsPorLinea).coerceAtMost(palabra.length))
+                        if (i + maxCharsPorLinea < palabra.length) {
+                            resultado.add(trozo)
+                        } else {
+                            lineaActual.append(trozo)
+                        }
+                        i += maxCharsPorLinea
+                    }
+                }
+            } else if (lineaActual.length + 1 + palabra.length <= maxCharsPorLinea) {
+                lineaActual.append(' ').append(palabra)
+            } else {
+                resultado.add(lineaActual.toString())
+                lineaActual.clear()
+                lineaActual.append(palabra.take(maxCharsPorLinea))
+            }
+        }
+        if (lineaActual.isNotEmpty()) {
+            resultado.add(lineaActual.toString())
+        }
+    }
+
+    return resultado
 }
 
 @Composable
@@ -890,7 +1240,7 @@ private fun DialogoIrAPagina(
         containerColor = colores.superficieElevada,
         title = {
             Text(
-                text = loreTexto("Ir a la página", "Go to page"),
+                text = loreTexto("Ir a la hoja", "Go to page"),
                 style = MaterialTheme.typography.titleLarge,
                 color = colores.textoPrincipal
             )
@@ -968,24 +1318,9 @@ private fun EstadoMensajeLector(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = LoreIcons.Advertencia,
-                    contentDescription = null,
-                    tint = colores.acentoOro,
-                    modifier = Modifier.size(40.dp)
-                )
-                Text(
-                    text = titulo,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colores.textoPrincipal,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = detalle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colores.textoSecundario,
-                    textAlign = TextAlign.Center
-                )
+                Icon(LoreIcons.Advertencia, null, tint = colores.acentoOro, modifier = Modifier.size(40.dp))
+                Text(titulo, style = MaterialTheme.typography.titleMedium, color = colores.textoPrincipal, textAlign = TextAlign.Center)
+                Text(detalle, style = MaterialTheme.typography.bodySmall, color = colores.textoSecundario, textAlign = TextAlign.Center)
                 Button(
                     onClick = onVolver,
                     shape = RoundedCornerShape(10.dp),
@@ -995,10 +1330,7 @@ private fun EstadoMensajeLector(
                     ),
                     border = BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro)
                 ) {
-                    Text(
-                        text = loreTexto("Volver al Grimorio", "Back to Grimoire"),
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    Text(loreTexto("Volver al Grimorio", "Back to Grimoire"), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

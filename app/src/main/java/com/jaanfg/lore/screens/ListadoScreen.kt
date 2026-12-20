@@ -1,7 +1,9 @@
 package com.jaanfg.lore.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -13,31 +15,31 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.jaanfg.lore.components.ItemCard
 import com.jaanfg.lore.notifications.FechasMisionesHelper
 import com.jaanfg.lore.ui.theme.*
 import com.jaanfg.lore.viewmodel.AppUiState
 
-private data class OpcionFiltroMision(
-    val clave: String,
-    val es: String,
-    val en: String
-)
+private enum class EstadoFiltroMision(val clave: String, val es: String, val en: String) {
+    TODAS("Todas", "Todas", "All"),
+    PENDIENTES("Pendientes", "Pendientes", "Pending"),
+    COMPLETADAS("Completadas", "Completadas", "Completed")
+}
 
-private val FiltrosMisiones = listOf(
-    OpcionFiltroMision("Todas", "Todas", "All"),
-    OpcionFiltroMision("Pendientes", "Pendientes", "Pending"),
-    OpcionFiltroMision("Completadas", "Completadas", "Completed"),
-    OpcionFiltroMision("Oro", "Oro", "Gold"),
-    OpcionFiltroMision("Plata", "Plata", "Silver"),
-    OpcionFiltroMision("Bronce", "Bronce", "Bronze")
-)
+private enum class RangoFiltroMision(val clave: String, val es: String, val en: String) {
+    TODOS("Todos", "Todos los rangos", "All ranks"),
+    ORO("Oro", "Oro", "Gold"),
+    PLATA("Plata", "Plata", "Silver"),
+    BRONCE("Bronce", "Bronce", "Bronze")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,6 +55,52 @@ fun ListadoScreen(
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val focusManager = LocalFocusManager.current
+
+    var estadoActivo by remember {
+        mutableStateOf(
+            when (uiState.filtroSeleccionado) {
+                "Pendientes" -> EstadoFiltroMision.PENDIENTES
+                "Completadas" -> EstadoFiltroMision.COMPLETADAS
+                else -> EstadoFiltroMision.TODAS
+            }
+        )
+    }
+    var rangoActivo by remember {
+        mutableStateOf(
+            when (uiState.filtroSeleccionado) {
+                "Oro" -> RangoFiltroMision.ORO
+                "Plata" -> RangoFiltroMision.PLATA
+                "Bronce" -> RangoFiltroMision.BRONCE
+                else -> RangoFiltroMision.TODOS
+            }
+        )
+    }
+
+    val misionesMostradas = remember(uiState.misiones, uiState.textoBusqueda, estadoActivo, rangoActivo) {
+        val consulta = uiState.textoBusqueda.trim()
+        uiState.misiones.filter { mision ->
+            val cumpleEstado = when (estadoActivo) {
+                EstadoFiltroMision.TODAS -> true
+                EstadoFiltroMision.PENDIENTES -> !mision.completada
+                EstadoFiltroMision.COMPLETADAS -> mision.completada
+            }
+            val cumpleRango = when (rangoActivo) {
+                RangoFiltroMision.TODOS -> true
+                RangoFiltroMision.ORO -> mision.dificultad.contains("Oro", ignoreCase = true)
+                RangoFiltroMision.PLATA -> mision.dificultad.contains("Plata", ignoreCase = true)
+                RangoFiltroMision.BRONCE -> mision.dificultad.contains("Bronce", ignoreCase = true)
+            }
+            val cumpleBusqueda = consulta.isBlank() ||
+                    mision.titulo.contains(consulta, ignoreCase = true) ||
+                    mision.asignatura.contains(consulta, ignoreCase = true) ||
+                    mision.descripcion.contains(consulta, ignoreCase = true)
+            cumpleEstado && cumpleRango && cumpleBusqueda
+        }
+    }
+
+    val totalTodas = uiState.misiones.size
+    val totalPendientes = remember(uiState.misiones) { uiState.misiones.count { !it.completada } }
+    val totalCompletadas = totalTodas - totalPendientes
 
     val misionesAtrasadas = remember(uiState.misiones) {
         uiState.misiones.filter { !it.completada && FechasMisionesHelper.estaAtrasada(it.fechaEntrega) }
@@ -218,7 +266,9 @@ fun ListadoScreen(
                             text = loreTexto(
                                 "Buscar por título o asignatura...",
                                 "Search by title or subject..."
-                            )
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     leadingIcon = {
@@ -249,22 +299,96 @@ fun ListadoScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                // 1. Pestañas de Estado (Todas · Pendientes · Completadas)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(13.dp),
+                    color = colores.superficieSutil,
+                    border = BorderStroke(bordeSutil, colores.borde)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        EstadoFiltroMision.entries.forEach { estado ->
+                            val seleccionado = estadoActivo == estado
+                            val contador = when (estado) {
+                                EstadoFiltroMision.TODAS -> totalTodas
+                                EstadoFiltroMision.PENDIENTES -> totalPendientes
+                                EstadoFiltroMision.COMPLETADAS -> totalCompletadas
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (seleccionado) colores.primarioHero else Color.Transparent)
+                                    .then(
+                                        if (seleccionado) {
+                                            Modifier.border(1.dp, colores.acentoOro, RoundedCornerShape(10.dp))
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .clickable {
+                                        estadoActivo = estado
+                                        onFiltroSeleccionado(estado.clave)
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${loreTexto(estado.es, estado.en)} ($contador)",
+                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                    fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (seleccionado) colores.sobrePrimarioHero else colores.textoSecundario,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // 2. Filtro independiente de Rango (combinable con Estado)
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(end = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(FiltrosMisiones, key = { it.clave }) { filtro ->
-                        val seleccionado = uiState.filtroSeleccionado == filtro.clave
+                    items(RangoFiltroMision.entries, key = { it.clave }) { rango ->
+                        val seleccionado = rangoActivo == rango
+                        val colorRango = when (rango) {
+                            RangoFiltroMision.ORO -> colores.rangoOro
+                            RangoFiltroMision.PLATA -> colores.rangoPlata
+                            RangoFiltroMision.BRONCE -> colores.rangoBronce
+                            RangoFiltroMision.TODOS -> colores.primario
+                        }
                         FilterChip(
                             selected = seleccionado,
-                            onClick = { onFiltroSeleccionado(filtro.clave) },
+                            onClick = { rangoActivo = rango },
                             label = {
                                 Text(
-                                    text = loreTexto(filtro.es, filtro.en),
-                                    style = MaterialTheme.typography.labelMedium
+                                    text = loreTexto(rango.es, rango.en),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             },
+                            leadingIcon = if (rango != RangoFiltroMision.TODOS) {
+                                {
+                                    Icon(
+                                        imageVector = LoreIcons.Trofeo,
+                                        contentDescription = null,
+                                        tint = if (seleccionado) colores.sobrePrimarioHero else colorRango,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            } else null,
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = colores.superficie,
                                 labelColor = colores.textoPrincipal,
@@ -285,7 +409,7 @@ fun ListadoScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                if (uiState.misionesFiltradas.isEmpty()) {
+                if (misionesMostradas.isEmpty()) {
                     val sinMisionesRegistradas = uiState.misiones.isEmpty()
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -323,8 +447,8 @@ fun ListadoScreen(
                             Text(
                                 text = if (sinMisionesRegistradas) {
                                     loreTexto(
-                                        "Crea tu primera misión académica para desafiar a un jefe y ganar XP, llaves y monedas.",
-                                        "Create your first academic quest to challenge a boss and earn XP, keys, and coins."
+                                        "Crea tu primera misión para desafiar a un jefe y ganar XP, llaves y monedas.",
+                                        "Create your first quest to challenge a boss and earn XP, keys, and coins."
                                     )
                                 } else {
                                     loreTexto(
@@ -361,6 +485,8 @@ fun ListadoScreen(
                                     onClick = {
                                         focusManager.clearFocus()
                                         onBuscarCambio("")
+                                        estadoActivo = EstadoFiltroMision.TODAS
+                                        rangoActivo = RangoFiltroMision.TODOS
                                         onFiltroSeleccionado("Todas")
                                     },
                                     shape = RoundedCornerShape(12.dp),
@@ -382,7 +508,7 @@ fun ListadoScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 84.dp)
                     ) {
-                        items(uiState.misionesFiltradas, key = { it.id }) { mision ->
+                        items(misionesMostradas, key = { it.id }) { mision ->
                             ItemCard(
                                 mision = mision,
                                 onVerDetalleClick = { idSeleccionado ->

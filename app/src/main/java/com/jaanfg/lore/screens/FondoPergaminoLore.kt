@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -39,6 +40,31 @@ fun FondoPergaminoLore(
         modifier = Modifier
             .fillMaxSize()
             .background(colores.fondo)
+            .drawWithCache {
+                val mostrarDegradado = !colores.esAltoContraste
+                val pincelAtmosfera = if (mostrarDegradado) {
+                    Brush.verticalGradient(
+                        colors = if (colores.esModoNocturno) {
+                            listOf(
+                                colores.fondo,
+                                colores.superficie.copy(alpha = 0.42f),
+                                colores.fondo
+                            )
+                        } else {
+                            listOf(
+                                colores.fondo,
+                                colores.acentoOroSuave.copy(alpha = 0.24f),
+                                colores.fondo
+                            )
+                        }
+                    )
+                } else {
+                    null
+                }
+                onDrawBehind {
+                    pincelAtmosfera?.let { drawRect(brush = it) }
+                }
+            }
     ) {
         if (dibujarMarco) {
             Box(

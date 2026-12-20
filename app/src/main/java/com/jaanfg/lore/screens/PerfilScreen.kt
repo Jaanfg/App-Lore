@@ -72,6 +72,9 @@ import com.jaanfg.lore.viewmodel.AppUiState
 import com.jaanfg.lore.viewmodel.AuthUiState
 import com.jaanfg.lore.viewmodel.AuthViewModel
 import kotlinx.coroutines.launch
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToInt
 
 private data class AtributoAcademico(
@@ -391,9 +394,10 @@ fun PerfilScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
-                    .padding(bottom = 28.dp),
+                    .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
@@ -410,7 +414,7 @@ fun PerfilScreen(
                     }
                 }
 
-                // Bloque 1: Privacidad (sin recuadro doble anidado)
+                // Bloque 1: Privacidad
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -729,14 +733,29 @@ fun PerfilScreen(
                                 colorIndicador = colores.acentoOro,
                                 colorRiel = colores.sobrePrimarioHero.copy(alpha = 0.22f)
                             )
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 val textoRacha = loreTexto("Racha: ", "Streak: ") +
                                         lorePlural(uiState.rachaDias, "día", "días", "day", "days")
-                                Text(
-                                    text = textoRacha,
-                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                                    color = colores.sobrePrimarioHero.copy(alpha = 0.90f)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = LoreIcons.Racha,
+                                        contentDescription = null,
+                                        tint = if (uiState.rachaDias > 0) colores.acentoOro else colores.sobrePrimarioHero.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = textoRacha,
+                                        style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                        color = colores.sobrePrimarioHero.copy(alpha = 0.90f)
+                                    )
+                                }
                                 Text(
                                     text = loreTexto("Misiones: ${uiState.totalCompletadas}/${uiState.misiones.size}", "Quests: ${uiState.totalCompletadas}/${uiState.misiones.size}"),
                                     style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
@@ -951,18 +970,49 @@ fun PerfilScreen(
                                     }
                                 }
 
-                                OutlinedButton(
-                                    onClick = {
-                                        mostrarPanelPrivacidad = true
-                                        mostrarSheetAjustes = true
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(bordeDestacado, colores.primario),
-                                    modifier = Modifier.fillMaxWidth()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(LoreIcons.Seguridad, null, tint = colores.primario, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(loreTexto("Visibilidad", "Visibility"), color = colores.primario, style = MaterialTheme.typography.labelLarge)
+                                    OutlinedButton(
+                                        onClick = {
+                                            mostrarPanelPrivacidad = true
+                                            mostrarSheetAjustes = true
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(bordeDestacado, colores.primario),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(LoreIcons.Seguridad, null, tint = colores.primario, modifier = Modifier.size(17.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = loreTexto("Visibilidad", "Visibility"),
+                                            color = colores.primario,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    Button(
+                                        onClick = onIrAGremio,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = colores.primarioHero,
+                                            contentColor = colores.sobrePrimarioHero
+                                        ),
+                                        border = BorderStroke(1.dp, colores.acentoOro),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(LoreIcons.Social, null, modifier = Modifier.size(17.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = loreTexto("El Gremio", "The Guild"),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1470,6 +1520,7 @@ private fun BotonPestanaSantuario(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DialogoEditarPerfil(
     datosActuales: DatosPrivadosUsuario,
@@ -1493,6 +1544,7 @@ private fun DialogoEditarPerfil(
     var nuevaFoto by remember { mutableStateOf<Uri?>(null) }
     var eliminarFoto by remember { mutableStateOf(false) }
     var errorValidacion by remember { mutableStateOf<String?>(null) }
+    var mostrarCalendarioNacimiento by remember { mutableStateOf(false) }
 
     val selectorFoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -1502,6 +1554,34 @@ private fun DialogoEditarPerfil(
     }
 
     val previewAvatar = if (eliminarFoto) null else (nuevaFoto ?: avatarActual)
+
+    if (mostrarCalendarioNacimiento) {
+        val estadoPicker = rememberDatePickerState()
+        DatePickerDialog(
+            onDismissRequest = { mostrarCalendarioNacimiento = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        estadoPicker.selectedDateMillis?.let { millis ->
+                            val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = millis }
+                            val texto = String.format(Locale.US, "%02d-%02d-%04d", cal.get(Calendar.DAY_OF_MONTH), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.YEAR))
+                            fechaNacimiento = texto
+                            CatalogoTiendaGremio.calcularEdadDesdeFecha(texto)?.let { edadTexto = "$it" }
+                            errorValidacion = null
+                        }
+                        mostrarCalendarioNacimiento = false
+                    }
+                ) {
+                    Text(loreTexto("Aceptar", "Accept"), style = MaterialTheme.typography.labelLarge)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { mostrarCalendarioNacimiento = false }) { Text(loreTexto("Cancelar", "Cancel")) }
+            }
+        ) {
+            DatePicker(state = estadoPicker)
+        }
+    }
 
     Dialog(onDismissRequest = onCerrar) {
         Card(
@@ -1589,12 +1669,17 @@ private fun DialogoEditarPerfil(
                         },
                         label = { Text(loreTexto("Nacimiento *", "Birth date *")) },
                         placeholder = { Text("dd-mm-aaaa") },
+                        trailingIcon = {
+                            IconButton(onClick = { mostrarCalendarioNacimiento = true }) {
+                                Icon(LoreIcons.Cumpleanos, loreTexto("Elegir fecha", "Pick date"), tint = colores.primario)
+                            }
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                         shape = RoundedCornerShape(12.dp),
                         colors = loreTextFieldColors(),
-                        modifier = Modifier.weight(1.4f)
+                        modifier = Modifier.weight(1.45f)
                     )
                     OutlinedTextField(
                         value = edadTexto,
@@ -1605,7 +1690,7 @@ private fun DialogoEditarPerfil(
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         colors = loreTextFieldColors(),
-                        modifier = Modifier.weight(0.8f)
+                        modifier = Modifier.weight(0.75f)
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

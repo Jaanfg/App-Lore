@@ -83,6 +83,13 @@ fun CalendarioScreen(
         uiState.misiones.filter { normalizarFechaChile(it.fechaEntrega) == null }
     }
 
+    val totalMisionesMes = remember(misionesPorFecha, anioMostrado, mesMostrado) {
+        val sufijoMes = "-${mesMostrado + 1}-${String.format(LocaleChileCalendario, "%04d", anioMostrado)}"
+        misionesPorFecha.entries
+            .filter { it.key.endsWith(sufijoMes) }
+            .sumOf { it.value.size }
+    }
+
     val misionesDelDia = misionesPorFecha[fechaSeleccionada].orEmpty()
 
     val nombresMeses = if (esIngles) MesesCalendarioEn else MesesCalendarioEs
@@ -181,12 +188,12 @@ fun CalendarioScreen(
                     icon = {
                         Icon(
                             imageVector = LoreIcons.Agregar,
-                            contentDescription = loreTexto("Agregar misión", "Add quest")
+                            contentDescription = loreTexto("Nueva misión", "New quest")
                         )
                     },
                     text = {
                         Text(
-                            text = loreTexto("Agendar aquí", "Schedule here"),
+                            text = loreTexto("Nueva misión", "New quest"),
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -235,11 +242,28 @@ fun CalendarioScreen(
                                     )
                                 }
 
-                                Text(
-                                    text = "${nombresMeses[mesMostrado]} $anioMostrado",
-                                    style = MaterialTheme.typography.titleLarge.conNumerosTabulares(),
-                                    color = colores.textoPrincipal
-                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "${nombresMeses[mesMostrado]} $anioMostrado",
+                                        style = MaterialTheme.typography.titleLarge.conNumerosTabulares(),
+                                        color = colores.textoPrincipal
+                                    )
+                                    Text(
+                                        text = if (totalMisionesMes == 0) {
+                                            loreTexto("Sin misiones este mes", "No quests this month")
+                                        } else {
+                                            lorePlural(
+                                                cantidad = totalMisionesMes,
+                                                singularEs = "misión este mes",
+                                                pluralEs = "misiones este mes",
+                                                singularEn = "quest this month",
+                                                pluralEn = "quests this month"
+                                            )
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                        color = colores.textoSecundario
+                                    )
+                                }
 
                                 IconButton(
                                     onClick = {
@@ -340,16 +364,16 @@ fun CalendarioScreen(
                         )
                         val resumenDia = if (misionesDelDia.isEmpty()) {
                             loreTexto(
-                                "Sin actividades agendadas para este día",
-                                "No activities scheduled for this day"
+                                "Sin misiones agendadas para este día",
+                                "No quests scheduled for this day"
                             )
                         } else {
                             lorePlural(
                                 cantidad = misionesDelDia.size,
-                                singularEs = "actividad agendada",
-                                pluralEs = "actividades agendadas",
-                                singularEn = "activity scheduled",
-                                pluralEn = "activities scheduled"
+                                singularEs = "misión agendada",
+                                pluralEs = "misiones agendadas",
+                                singularEn = "quest scheduled",
+                                pluralEn = "quests scheduled"
                             )
                         }
                         Text(
@@ -391,8 +415,8 @@ fun CalendarioScreen(
                                 )
                                 Text(
                                     text = loreTexto(
-                                        "Toca aquí o en \"Agendar aquí\" para crear una misión en esta fecha",
-                                        "Tap here or \"Schedule here\" to create a quest on this date"
+                                        "Toca aquí o en \"Nueva misión\" para agendar una entrega en esta fecha.",
+                                        "Tap here or \"New quest\" to schedule a mission on this date."
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colores.textoSecundario,
@@ -416,8 +440,8 @@ fun CalendarioScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = loreTexto(
-                                "Otras misiones sin fecha de calendario",
-                                "Other quests without a calendar date"
+                                "Misiones sin fecha asignada",
+                                "Quests without a date"
                             ),
                             style = MaterialTheme.typography.titleSmall,
                             color = colores.textoSecundario
@@ -499,7 +523,7 @@ private fun CeldaDiaCalendario(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(if (esSeleccionado) colores.acentoOro else colores.acentoOro)
+                        .background(colores.acentoOro)
                 )
             }
             if (tieneCompletadas) {

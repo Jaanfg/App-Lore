@@ -1,5 +1,6 @@
 package com.jaanfg.lore.screens
 
+import android.content.pm.ApplicationInfo
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -33,6 +34,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,6 +51,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -89,6 +94,15 @@ private data class EventoGolpeVisual(
     val id: Int,
     val dano: Int,
     val esCritico: Boolean
+)
+
+private data class DatosVictoriaJefe(
+    val mision: Item,
+    val nombreJefe: String,
+    val xpBase: Int,
+    val bonoApuestaXp: Int,
+    val monedas: Int,
+    val dados: Int
 )
 
 private val JefesBronce = listOf(
@@ -257,6 +271,7 @@ fun DetalleScreen(
     onReabrirMision: (Item) -> Unit,
     onEditarMision: (Int) -> Unit,
     onEliminarMision: (Item) -> Unit,
+    onPresumirEnGremio: (Item) -> Unit = {},
     onVolver: () -> Unit
 ) {
     val colores = LocalLoreColors.current
@@ -267,9 +282,16 @@ fun DetalleScreen(
     val reducirAnimaciones = LocalLorePreferencias.current.reducirAnimaciones
     val feedback = LocalLoreFeedback.current
     val feedbackActual by rememberUpdatedState(feedback)
+    val context = LocalContext.current
+    val esCompilacionDebug = remember(context) {
+        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
     val view = LocalView.current
 
+    var menuOpcionesAbierto by remember { mutableStateOf(false) }
     var mostrarDialogoEliminar by remember { mutableStateOf(false) }
+    var datosVictoriaSheet by remember { mutableStateOf<DatosVictoriaJefe?>(null) }
+    var presumidoEnGremio by remember(mision?.id) { mutableStateOf(false) }
 
     val jefe = remember(mision?.id, mision?.dificultad) { obtenerJefeParaMision(mision) }
     val colorRangoJefe = when {
@@ -294,16 +316,26 @@ fun DetalleScreen(
         }
     }
 
-    val opcionesDuracion = remember(esIngles) {
-        listOf(
-            Triple(if (esIngles) "10 sec" else "10 seg", "Demo", 10),
-            Triple("15 min", if (esIngles) "Sprint" else "Rápida", 15 * 60),
-            Triple("25 min", if (esIngles) "Deep" else "Épica", 25 * 60)
-        )
+    val dadosBotin = remember(mision?.dificultad) {
+        if (mision?.dificultad?.contains("Oro", ignoreCase = true) == true) 2 else 1
     }
 
-    var duracionSeleccionadaSeg by remember { mutableIntStateOf(10) }
-    var segundosRestantes by remember { mutableIntStateOf(10) }
+    val opcionesDuracion = remember(esIngles, esCompilacionDebug) {
+        buildList {
+            if (esCompilacionDebug) {
+                add(Triple(if (esIngles) "10 sec" else "10 seg", "Debug", 10))
+            }
+            add(Triple("15 min", if (esIngles) "Sprint" else "Rápida", 15 * 60))
+            add(Triple("25 min", if (esIngles) "Deep" else "Épica", 25 * 60))
+            if (!esCompilacionDebug) {
+                add(Triple("45 min", if (esIngles) "Legend" else "Leyenda", 45 * 60))
+            }
+        }
+    }
+
+    val duracionInicial = remember(esCompilacionDebug) { if (esCompilacionDebug) 10 else 15 * 60 }
+    var duracionSeleccionadaSeg by remember { mutableIntStateOf(duracionInicial) }
+    var segundosRestantes by remember { mutableIntStateOf(duracionInicial) }
     var hpActual by remember(hpMaximo) { mutableIntStateOf(hpMaximo) }
     var apuestaSeleccionada by remember { mutableIntStateOf(0) }
     var batallaActiva by remember { mutableStateOf(false) }
@@ -316,6 +348,9 @@ fun DetalleScreen(
     val hpMaximoActual by rememberUpdatedState(hpMaximo)
     val duracionActual by rememberUpdatedState(duracionSeleccionadaSeg)
     val apuestaActual by rememberUpdatedState(apuestaSeleccionada)
+    val monedasBotinActual by rememberUpdatedState(monedasBotin)
+    val dadosBotinActual by rememberUpdatedState(dadosBotin)
+    val jefeActual by rememberUpdatedState(jefe)
     val onVictoriaActual by rememberUpdatedState(onVictoriaJefe)
     val onApuestaPerdidaActual by rememberUpdatedState(onApuestaPerdida)
 
@@ -357,7 +392,7 @@ fun DetalleScreen(
         label = "escalaBtnBatalla"
     )
 
-    // Mantiene la pantalla encendida solo durante la batalla activa para evitar castigos por bloqueo automático
+    // Mantiene la pantalla encendida solo durante la batalla activa
     DisposableEffect(view, batallaActiva) {
         view.keepScreenOn = batallaActiva
         onDispose {
@@ -448,7 +483,7 @@ fun DetalleScreen(
         }
     }
 
-    // Motor de combate: inflige daño continuo, dispara golpes visuales y vibra al llegar a 00:00
+    // Motor de combate: inflige daño continuo, dispara golpes visuales y abre la hoja única de Victoria
     LaunchedEffect(batallaActiva) {
         var ticks = 0
         var contadorGolpes = 0
@@ -485,8 +520,17 @@ fun DetalleScreen(
         if (batallaActiva && segundosRestantes == 0 && misionEnCurso != null && !misionEnCurso.completada) {
             batallaActiva = false
             hpActual = 0
-            feedbackActual.reproducirSonido(EfectoSonidoLore.GOLPE_JEFE)
+            feedbackActual.reproducirSonido(EfectoSonidoLore.VICTORIA)
             feedbackActual.vibrarFinTemporizador()
+            val nombreJefeActual = if (esInglesActual) jefeActual.nombreEn else jefeActual.nombreEs
+            datosVictoriaSheet = DatosVictoriaJefe(
+                mision = misionEnCurso,
+                nombreJefe = nombreJefeActual,
+                xpBase = misionEnCurso.recompensaXp,
+                bonoApuestaXp = apuestaActual * 2,
+                monedas = monedasBotinActual,
+                dados = dadosBotinActual
+            )
             onVictoriaActual(misionEnCurso, apuestaActual)
         }
     }
@@ -538,6 +582,172 @@ fun DetalleScreen(
         )
     }
 
+    // Hoja única de Victoria (reemplaza el diálogo redundante de llave y permite presumir en El Gremio)
+    datosVictoriaSheet?.let { victoria ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { datosVictoriaSheet = null },
+            sheetState = sheetState,
+            containerColor = colores.superficieElevada,
+            contentColor = colores.textoPrincipal
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 22.dp)
+                    .padding(bottom = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(76.dp)
+                        .clip(CircleShape)
+                        .background(colores.acentoOroSuave),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = LoreIcons.Trofeo,
+                        contentDescription = loreTexto("Victoria", "Victory"),
+                        tint = colores.acentoOro,
+                        modifier = Modifier.size(44.dp)
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = loreTexto("¡VICTORIA!", "VICTORY!"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = colores.acentoOro
+                    )
+                    Text(
+                        text = loreTexto("${victoria.nombreJefe} derrotado", "${victoria.nombreJefe} defeated"),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colores.textoPrincipal,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = victoria.mision.titulo,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colores.textoSecundario,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Resumen unificado del botín obtenido
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ChipBotinVictoria(
+                        icono = LoreIcons.Xp,
+                        valor = "+${victoria.xpBase + victoria.bonoApuestaXp}",
+                        etiqueta = "XP",
+                        color = colores.primario,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ChipBotinVictoria(
+                        icono = LoreIcons.Llave,
+                        valor = "+1",
+                        etiqueta = loreTexto("Llave", "Key"),
+                        color = colores.acentoOro,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ChipBotinVictoria(
+                        icono = LoreIcons.Moneda,
+                        valor = "+${victoria.monedas}",
+                        etiqueta = loreTexto("Monedas", "Coins"),
+                        color = colores.acentoOro,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ChipBotinVictoria(
+                        icono = LoreIcons.Dados,
+                        valor = "+${victoria.dados}",
+                        etiqueta = lorePlural(victoria.dados, "Dado", "Dados", "Die", "Dice"),
+                        color = colores.exito,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (victoria.bonoApuestaXp > 0) {
+                    Text(
+                        text = loreTexto(
+                            "Incluye +${victoria.bonoApuestaXp} XP por ganar tu Apuesta de Honor.",
+                            "Includes +${victoria.bonoApuestaXp} XP for winning your Honor Wager."
+                        ),
+                        style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                        color = colores.exito,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        if (!presumidoEnGremio) {
+                            presumidoEnGremio = true
+                            feedback.feedbackEvento(EfectoSonidoLore.TROFEO, PatronHapticoLore.EXITO, 0.8f)
+                            onPresumirEnGremio(victoria.mision)
+                        }
+                    },
+                    enabled = !presumidoEnGremio,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        bordeDestacado,
+                        if (presumidoEnGremio) colores.exito else colores.primario
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(
+                        imageVector = if (presumidoEnGremio) LoreIcons.Completado else LoreIcons.Tablon,
+                        contentDescription = null,
+                        tint = if (presumidoEnGremio) colores.exito else colores.primario,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (presumidoEnGremio) {
+                            loreTexto("Publicado en El Gremio", "Shared in The Guild")
+                        } else {
+                            loreTexto("Presumir en El Gremio", "Brag in The Guild")
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (presumidoEnGremio) colores.exito else colores.primario
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
+                        datosVictoriaSheet = null
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colores.primarioHero,
+                        contentColor = colores.sobrePrimarioHero
+                    ),
+                    border = BorderStroke(bordeDestacado, colores.acentoOro),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
+                    Text(
+                        text = loreTexto("Guardar botín", "Store loot"),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+    }
+
     FondoPergaminoLore {
         Scaffold(
             containerColor = Color.Transparent,
@@ -559,6 +769,98 @@ fun DetalleScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 color = colores.textoPrincipal
                             )
+                        },
+                        actions = {
+                            if (mision != null) {
+                                Box {
+                                    IconButton(
+                                        onClick = { menuOpcionesAbierto = true },
+                                        enabled = !batallaActiva
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = loreTexto("Más opciones", "More options"),
+                                            tint = if (batallaActiva) colores.textoSecundario.copy(alpha = 0.4f) else colores.textoPrincipal
+                                        )
+                                    }
+
+                                    DropdownMenu(
+                                        expanded = menuOpcionesAbierto,
+                                        onDismissRequest = { menuOpcionesAbierto = false },
+                                        containerColor = colores.superficieElevada
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = loreTexto("Editar misión", "Edit quest"),
+                                                    color = colores.textoPrincipal
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(LoreIcons.Editar, null, tint = colores.primario)
+                                            },
+                                            onClick = {
+                                                menuOpcionesAbierto = false
+                                                onEditarMision(mision.id)
+                                            }
+                                        )
+
+                                        if (!mision.completada) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = loreTexto("Completar sin batalla", "Complete without battle"),
+                                                        color = colores.textoPrincipal
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(LoreIcons.Completado, null, tint = colores.exito)
+                                                },
+                                                onClick = {
+                                                    menuOpcionesAbierto = false
+                                                    feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.EXITO, 0.7f)
+                                                    onCompletarSinBatalla(mision)
+                                                }
+                                            )
+                                        } else {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = loreTexto("Reabrir misión", "Reopen quest"),
+                                                        color = colores.textoPrincipal
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(LoreIcons.Reintentar, null, tint = colores.primario)
+                                                },
+                                                onClick = {
+                                                    menuOpcionesAbierto = false
+                                                    presumidoEnGremio = false
+                                                    onReabrirMision(mision)
+                                                }
+                                            )
+                                        }
+
+                                        HorizontalDivider(color = colores.borde)
+
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = loreTexto("Eliminar misión", "Delete quest"),
+                                                    color = colores.error
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(LoreIcons.Eliminar, null, tint = colores.error)
+                                            },
+                                            onClick = {
+                                                menuOpcionesAbierto = false
+                                                mostrarDialogoEliminar = true
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     )
                     HorizontalDivider(thickness = bordeSutil, color = colores.borde)
@@ -662,10 +964,12 @@ fun DetalleScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (mision.completada) colores.exito else colores.primario
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(loreTexto("Descripción del encargo:", "Quest description:"), style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(mision.descripcion, style = MaterialTheme.typography.bodyMedium, color = colores.textoSecundario)
+                            if (mision.descripcion.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(loreTexto("Descripción del encargo:", "Quest description:"), style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(mision.descripcion, style = MaterialTheme.typography.bodyMedium, color = colores.textoSecundario)
+                            }
                         }
                     }
 
@@ -692,7 +996,6 @@ fun DetalleScreen(
                                     modifier = Modifier.padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    // Escenario visual del Jefe del Bestiario
                                     EscenarioJefeBestiario(
                                         jefe = jefe,
                                         colorRango = colorRangoJefe,
@@ -713,39 +1016,15 @@ fun DetalleScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = loreTexto("HP del Jefe", "Boss HP"),
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = colores.error
-                                                )
-                                                Surface(
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = when (faseJefe) {
-                                                        3 -> colores.errorSuave
-                                                        2 -> colores.acentoOroSuave
-                                                        else -> colores.primarioSuave
-                                                    }
-                                                ) {
-                                                    Text(
-                                                        text = when (faseJefe) {
-                                                            3 -> loreTexto("AL BORDE", "CRITICAL")
-                                                            2 -> loreTexto("FURIOSO", "ENRAGED")
-                                                            else -> loreTexto("EN GUARDIA", "GUARDING")
-                                                        },
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = when (faseJefe) {
-                                                            3 -> colores.error
-                                                            2 -> colores.textoPrincipal
-                                                            else -> colores.primario
-                                                        },
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                    )
-                                                }
-                                            }
+                                            Text(
+                                                text = when (faseJefe) {
+                                                    3 -> loreTexto("HP del Jefe · Al borde", "Boss HP · Critical")
+                                                    2 -> loreTexto("HP del Jefe · Furioso", "Boss HP · Enraged")
+                                                    else -> loreTexto("HP del Jefe", "Boss HP")
+                                                },
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = colores.error
+                                            )
                                             Text(
                                                 text = "$hpActual / $hpMaximo HP",
                                                 style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
@@ -832,7 +1111,7 @@ fun DetalleScreen(
                                         }
                                     }
 
-                                    // Modo Arena Enfocada: los selectores se colapsan suavemente al iniciar la batalla
+                                    // Selectores de duración y apuesta (se colapsan al iniciar la batalla)
                                     AnimatedVisibility(
                                         visible = !batallaActiva,
                                         enter = if (reducirAnimaciones) EnterTransition.None else fadeIn(tween(200)) + expandVertically(tween(220)),
@@ -1002,16 +1281,18 @@ fun DetalleScreen(
                                 }
                             }
                         } else {
-                            // Vista de misión completada (Jefe derrotado)
-                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Card(
-                                    colors = CardDefaults.cardColors(containerColor = colores.exitoSuave),
-                                    border = BorderStroke(bordeDestacado, colores.exito),
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                            // Vista compacta de misión completada (reabrir queda en el menú ⋮)
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = colores.exitoSuave),
+                                border = BorderStroke(bordeDestacado, colores.exito),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(16.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
@@ -1027,10 +1308,17 @@ fun DetalleScreen(
                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             val nombreJefe = loreTexto(jefe.nombreEs, jefe.nombreEn)
                                             Text(
-                                                text = loreTexto(
-                                                    "$nombreJefe derrotado · +${mision.xpOtorgada} XP",
-                                                    "$nombreJefe defeated · +${mision.xpOtorgada} XP"
-                                                ),
+                                                text = if (mision.jefeDerrotado) {
+                                                    loreTexto(
+                                                        "$nombreJefe derrotado · +${mision.xpOtorgada} XP",
+                                                        "$nombreJefe defeated · +${mision.xpOtorgada} XP"
+                                                    )
+                                                } else {
+                                                    loreTexto(
+                                                        "Misión completada · +${mision.xpOtorgada} XP",
+                                                        "Quest completed · +${mision.xpOtorgada} XP"
+                                                    )
+                                                },
                                                 color = colores.exito,
                                                 style = MaterialTheme.typography.titleSmall.conNumerosTabulares()
                                             )
@@ -1038,13 +1326,13 @@ fun DetalleScreen(
                                                 text = textoConNegrita(
                                                     if (mision.jefeDerrotado) {
                                                         loreTexto(
-                                                            "Botín recibido: **1 Llave de Cofre** y **+$monedasBotin Monedas**. Abre tu cofre en el Santuario del Héroe.",
-                                                            "Loot received: **1 Chest Key** and **+$monedasBotin Coins**. Open your chest in the Hero's Sanctuary."
+                                                            "Botín recibido: **1 Llave**, **+$monedasBotin Monedas** y **+$dadosBotin** para el Tablero.",
+                                                            "Loot earned: **1 Key**, **+$monedasBotin Coins**, and **+$dadosBotin** for the Board."
                                                         )
                                                     } else {
                                                         loreTexto(
-                                                            "Misión completada con **+${mision.xpOtorgada} XP** acreditados.",
-                                                            "Quest completed with **+${mision.xpOtorgada} XP** awarded."
+                                                            "Se acreditaron **+${mision.xpOtorgada} XP** y dados para el Tablero.",
+                                                            "**+${mision.xpOtorgada} XP** and Board dice credited."
                                                         )
                                                     },
                                                     colores.textoPrincipal
@@ -1054,55 +1342,41 @@ fun DetalleScreen(
                                             )
                                         }
                                     }
-                                }
 
-                                OutlinedButton(
-                                    onClick = { onReabrirMision(mision) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(bordeSutil, colores.borde),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = colores.superficie,
-                                        contentColor = colores.textoPrincipal
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                ) {
-                                    Icon(LoreIcons.Reintentar, null, tint = colores.primario, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(loreTexto("Reabrir y volver a combatir", "Reopen and battle again"), style = MaterialTheme.typography.labelLarge)
+                                    if (mision.jefeDerrotado) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (!presumidoEnGremio) {
+                                                    presumidoEnGremio = true
+                                                    feedback.feedbackEvento(EfectoSonidoLore.TROFEO, PatronHapticoLore.EXITO, 0.8f)
+                                                    onPresumirEnGremio(mision)
+                                                }
+                                            },
+                                            enabled = !presumidoEnGremio,
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, if (presumidoEnGremio) colores.exito else colores.primario),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(
+                                                imageVector = if (presumidoEnGremio) LoreIcons.Completado else LoreIcons.Tablon,
+                                                contentDescription = null,
+                                                tint = if (presumidoEnGremio) colores.exito else colores.primario,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = if (presumidoEnGremio) {
+                                                    loreTexto("Publicado en El Gremio", "Shared in The Guild")
+                                                } else {
+                                                    loreTexto("Presumir en El Gremio", "Brag in The Guild")
+                                                },
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = if (presumidoEnGremio) colores.exito else colores.primario
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    }
-
-                    // Acciones de edición y eliminación
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { onEditarMision(mision.id) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(containerColor = colores.superficie),
-                            border = BorderStroke(bordeDestacado, colores.primario),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(LoreIcons.Editar, null, tint = colores.primario)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(loreTexto("Editar", "Edit"), style = MaterialTheme.typography.labelLarge, color = colores.primario)
-                        }
-
-                        OutlinedButton(
-                            onClick = { mostrarDialogoEliminar = true },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(containerColor = colores.superficie),
-                            border = BorderStroke(bordeDestacado, colores.error),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(LoreIcons.Eliminar, null, tint = colores.error)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(loreTexto("Eliminar", "Delete"), style = MaterialTheme.typography.labelLarge, color = colores.error)
                         }
                     }
                 } else {
@@ -1113,6 +1387,45 @@ fun DetalleScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ChipBotinVictoria(
+    icono: ImageVector,
+    valor: String,
+    etiqueta: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val colores = LocalLoreColors.current
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = colores.superficieSutil,
+        border = BorderStroke(colores.bordeSutilDp.dp, colores.borde)
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(icono, null, tint = color, modifier = Modifier.size(18.dp))
+            Text(
+                text = valor,
+                style = MaterialTheme.typography.titleSmall.conNumerosTabulares(),
+                fontWeight = FontWeight.ExtraBold,
+                color = colores.textoPrincipal,
+                maxLines = 1
+            )
+            Text(
+                text = etiqueta,
+                style = MaterialTheme.typography.labelSmall,
+                color = colores.textoSecundario,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1181,6 +1494,7 @@ private fun EscenarioJefeBestiario(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Cabecera limpia: solo arquetipo (y combo cuando está activo), sin badge duplicado
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1218,12 +1532,6 @@ private fun EscenarioJefeBestiario(
                             )
                         }
                     }
-                } else {
-                    Text(
-                        text = loreTexto("JEFE DEL BESTIARIO", "BESTIARY BOSS"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFD0C8E8)
-                    )
                 }
             }
 
@@ -1289,9 +1597,6 @@ private fun EscenarioJefeBestiario(
     }
 }
 
-/**
- * Ilustración vectorial RPG para cada arquetipo del Bestiario (Caballero, Mago Oscuro y Bestia).
- */
 @Composable
 private fun RetratoJefeCanvas(
     arquetipo: ArquetipoJefe,
@@ -1307,7 +1612,6 @@ private fun RetratoJefeCanvas(
         val cx = w / 2f
         val cy = h / 2f
 
-        // 1. Aura radial mística detrás del jefe
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
@@ -1322,7 +1626,6 @@ private fun RetratoJefeCanvas(
             center = Offset(cx, cy)
         )
 
-        // 2. Anillo arcano / escudo de fondo
         val radioAnillo = w * 0.40f
         drawCircle(
             color = colorAura.copy(alpha = 0.42f),
@@ -1341,10 +1644,8 @@ private fun RetratoJefeCanvas(
         val trazoMetal = colorMetal
         val brilloOjos = if (intensidadDestello > 0.2f) Color.White else colorAura
 
-        // 3. Dibujo específico del arquetipo
         when (arquetipo) {
             ArquetipoJefe.CABALLERO -> {
-                // Hojas cruzadas detrás de los hombros
                 drawLine(
                     color = trazoMetal.copy(alpha = 0.85f),
                     start = Offset(cx - w * 0.30f, cy - h * 0.30f),
@@ -1360,7 +1661,6 @@ private fun RetratoJefeCanvas(
                     cap = StrokeCap.Round
                 )
 
-                // Hombreras y coraza
                 val coraza = Path().apply {
                     moveTo(cx - w * 0.34f, cy + h * 0.34f)
                     lineTo(cx - w * 0.30f, cy + h * 0.12f)
@@ -1373,7 +1673,6 @@ private fun RetratoJefeCanvas(
                 drawPath(coraza, color = armaduraMedia)
                 drawPath(coraza, color = trazoMetal, style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round))
 
-                // Cuernos laterales del yelmo
                 val cuernoIzq = Path().apply {
                     moveTo(cx - w * 0.16f, cy - h * 0.16f)
                     quadraticTo(cx - w * 0.33f, cy - h * 0.22f, cx - w * 0.28f, cy - h * 0.38f)
@@ -1389,7 +1688,6 @@ private fun RetratoJefeCanvas(
                 drawPath(cuernoIzq, color = trazoMetal)
                 drawPath(cuernoDer, color = trazoMetal)
 
-                // Yelmo medieval
                 val yelmo = Path().apply {
                     moveTo(cx, cy - h * 0.32f)
                     lineTo(cx + w * 0.18f, cy - h * 0.16f)
@@ -1402,7 +1700,6 @@ private fun RetratoJefeCanvas(
                 drawPath(yelmo, color = siluetaOscura)
                 drawPath(yelmo, color = trazoMetal, style = Stroke(width = 2.2.dp.toPx(), join = StrokeJoin.Round))
 
-                // Visor en T + ojos encendidos
                 drawRect(
                     color = Color(0xFF070510),
                     topLeft = Offset(cx - w * 0.12f, cy - h * 0.08f),
@@ -1418,7 +1715,6 @@ private fun RetratoJefeCanvas(
             }
 
             ArquetipoJefe.MAGO -> {
-                // Halo rúnico flotante detrás de la capucha
                 val romboArcano = Path().apply {
                     moveTo(cx, cy - h * 0.42f)
                     lineTo(cx + w * 0.14f, cy - h * 0.24f)
@@ -1429,7 +1725,6 @@ private fun RetratoJefeCanvas(
                 drawPath(romboArcano, color = colorAura.copy(alpha = 0.22f))
                 drawPath(romboArcano, color = trazoMetal, style = Stroke(width = 1.6.dp.toPx()))
 
-                // Túnica y hombros
                 val tunica = Path().apply {
                     moveTo(cx - w * 0.34f, cy + h * 0.35f)
                     quadraticTo(cx - w * 0.26f, cy + h * 0.06f, cx, cy + h * 0.05f)
@@ -1439,7 +1734,6 @@ private fun RetratoJefeCanvas(
                 drawPath(tunica, color = armaduraMedia)
                 drawPath(tunica, color = trazoMetal, style = Stroke(width = 2.dp.toPx()))
 
-                // Capucha puntiaguda de mago oscuro
                 val capucha = Path().apply {
                     moveTo(cx, cy - h * 0.38f)
                     quadraticTo(cx + w * 0.24f, cy - h * 0.18f, cx + w * 0.22f, cy + h * 0.11f)
@@ -1451,7 +1745,6 @@ private fun RetratoJefeCanvas(
                 drawPath(capucha, color = siluetaOscura)
                 drawPath(capucha, color = trazoMetal, style = Stroke(width = 2.2.dp.toPx(), join = StrokeJoin.Round))
 
-                // Rostro sombreado interior
                 val sombraRostro = Path().apply {
                     moveTo(cx, cy - h * 0.20f)
                     lineTo(cx + w * 0.13f, cy - h * 0.02f)
@@ -1461,7 +1754,6 @@ private fun RetratoJefeCanvas(
                 }
                 drawPath(sombraRostro, color = Color(0xFF070510))
 
-                // Ojos arcanos luminosos + orbe flotante
                 drawCircle(color = brilloOjos, radius = 3.5.dp.toPx(), center = Offset(cx - w * 0.055f, cy - h * 0.03f))
                 drawCircle(color = brilloOjos, radius = 3.5.dp.toPx(), center = Offset(cx + w * 0.055f, cy - h * 0.03f))
                 drawCircle(color = trazoMetal, radius = 5.5.dp.toPx(), center = Offset(cx + w * 0.27f, cy - h * 0.14f))
@@ -1469,7 +1761,6 @@ private fun RetratoJefeCanvas(
             }
 
             ArquetipoJefe.BESTIA -> {
-                // Alas dracónicas desplegadas
                 val alaIzq = Path().apply {
                     moveTo(cx - w * 0.10f, cy + h * 0.06f)
                     lineTo(cx - w * 0.42f, cy - h * 0.20f)
@@ -1489,7 +1780,6 @@ private fun RetratoJefeCanvas(
                 drawPath(alaIzq, color = trazoMetal, style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Round))
                 drawPath(alaDer, color = trazoMetal, style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Round))
 
-                // Cuernos largos de dragón / bestia
                 val cuernoIzq = Path().apply {
                     moveTo(cx - w * 0.12f, cy - h * 0.14f)
                     lineTo(cx - w * 0.26f, cy - h * 0.40f)
@@ -1505,7 +1795,6 @@ private fun RetratoJefeCanvas(
                 drawPath(cuernoIzq, color = trazoMetal)
                 drawPath(cuernoDer, color = trazoMetal)
 
-                // Cabeza y mandíbula de bestia
                 val cabeza = Path().apply {
                     moveTo(cx, cy - h * 0.24f)
                     lineTo(cx + w * 0.20f, cy - h * 0.08f)
@@ -1518,7 +1807,6 @@ private fun RetratoJefeCanvas(
                 drawPath(cabeza, color = siluetaOscura)
                 drawPath(cabeza, color = trazoMetal, style = Stroke(width = 2.2.dp.toPx(), join = StrokeJoin.Round))
 
-                // Ojos rasgados de depredador + colmillos
                 val ojoIzq = Path().apply {
                     moveTo(cx - w * 0.12f, cy - h * 0.05f)
                     lineTo(cx - w * 0.03f, cy - h * 0.01f)
@@ -1534,13 +1822,11 @@ private fun RetratoJefeCanvas(
                 drawPath(ojoIzq, color = brilloOjos)
                 drawPath(ojoDer, color = brilloOjos)
 
-                // Colmillos
                 drawLine(Color(0xFFF8F4EC), Offset(cx - w * 0.06f, cy + h * 0.15f), Offset(cx - w * 0.04f, cy + h * 0.22f), 2.dp.toPx(), StrokeCap.Round)
                 drawLine(Color(0xFFF8F4EC), Offset(cx + w * 0.06f, cy + h * 0.15f), Offset(cx + w * 0.04f, cy + h * 0.22f), 2.dp.toPx(), StrokeCap.Round)
             }
         }
 
-        // 4. Tajo luminoso de impacto al recibir daño
         if (intensidadDestello > 0.02f) {
             drawLine(
                 color = Color.White.copy(alpha = intensidadDestello),

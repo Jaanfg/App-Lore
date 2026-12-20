@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,9 +43,11 @@ import com.jaanfg.lore.data.location.ProveedorUbicacionGps
 import com.jaanfg.lore.model.CronicaGrimorio
 import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.ui.theme.*
+import com.jaanfg.lore.util.DocumentoImportadoGrimorio
 import com.jaanfg.lore.util.GrimorioDocumentoHelper
 import com.jaanfg.lore.viewmodel.GrimorioUiState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -56,9 +59,9 @@ import kotlin.math.roundToInt
 
 private enum class FiltroGrimorio(val es: String, val en: String) {
     TODAS("Todas", "All"),
-    CON_LIBRO("Con libro", "With book"),
+    LECTURAS("Lecturas", "Books & PDFs"),
     CON_GPS("Con GPS", "With GPS"),
-    EN_ESTE_LUGAR("En este lugar", "At this place")
+    EN_ESTE_LUGAR("En este lugar", "Near here")
 }
 
 private const val RADIO_SANTUARIO_ACTUAL_METROS = 500f
@@ -71,6 +74,7 @@ private val CachePortadasOpenLibrary = object : LruCache<String, Bitmap>(24) {}
 @Composable
 fun GrimorioScreen(
     uiState: GrimorioUiState,
+    uidUsuario: String = "",
     onNuevaCronica: () -> Unit,
     onEditarCronica: (String) -> Unit,
     onAbrirLector: (String) -> Unit,
@@ -80,15 +84,59 @@ fun GrimorioScreen(
     onVolver: () -> Unit,
     onActualizarUbicacionActual: () -> Unit = {},
     onPermisoUbicacionActualDenegado: () -> Unit = {},
-    onLimpiarErrorUbicacionActual: () -> Unit = {}
+    onLimpiarErrorUbicacionActual: () -> Unit = {},
+    onGuardarLecturaLibre: (DocumentoImportadoGrimorio) -> Unit = {},
+    onVincularDocumentoACronica: (String, DocumentoImportadoGrimorio) -> Unit = { _, _ -> }
 ) {
     val colores = LocalLoreColors.current
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var cronicaAEliminar by remember { mutableStateOf<CronicaGrimorio?>(null) }
     var filtroActivo by remember { mutableStateOf(FiltroGrimorio.TODAS) }
+
+    // Importación rápida de PDF/EPUB desde la portada del Grimorio
+    var importandoRapido by remember { mutableStateOf(false) }
+    var progresoImportacionRapida by remember { mutableIntStateOf(0) }
+    var errorImportacionRapida by remember { mutableStateOf<String?>(null) }
+    var documentoPendienteDestino by remember { mutableStateOf<DocumentoImportadoGrimorio?>(null) }
+    var eligiendoCronicaParaVincular by remember { mutableStateOf(false) }
+
+    val lanzadorImportarRapido = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            importandoRapido = true
+            progresoImportacionRapida = 0
+            errorImportacionRapida = null
+            val resultado = GrimorioDocumentoHelper.importarDocumentoDesdeUri(
+                context = context,
+                uid = uidUsuario,
+                uri = uri,
+                onProgreso = { p -> progresoImportacionRapida = p }
+            )
+            resultado.fold(
+                onSuccess = { doc ->
+                    importandoRapido = false
+                    documentoPendienteDestino = doc
+                    eligiendoCronicaParaVincular = false
+                },
+                onFailure = { err ->
+                    importandoRapido = false
+                    progresoImportacionRapida = 0
+                    errorImportacionRapida = err.message ?: if (esIngles) {
+                        "Only valid PDF or EPUB files are supported."
+                    } else {
+                        "Solo se admiten archivos PDF o EPUB válidos."
+                    }
+                }
+            )
+        }
+    }
 
     val lanzadorPermisoUbicacion = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -129,7 +177,7 @@ fun GrimorioScreen(
     val cronicasVisibles = remember(uiState.cronicas, filtroActivo, distanciasPorCronica) {
         when (filtroActivo) {
             FiltroGrimorio.TODAS -> uiState.cronicas
-            FiltroGrimorio.CON_LIBRO -> uiState.cronicas.filter { it.libroTitulo.isNotBlank() || it.tieneDocumentoAdjunto }
+            FiltroGrimorio.LECTURAS -> uiState.cronicas.filter { it.tieneDocumentoAdjunto || it.libroTitulo.isNotBlank() }
             FiltroGrimorio.CON_GPS -> uiState.cronicas.filter { it.tieneUbicacionGps }
             FiltroGrimorio.EN_ESTE_LUGAR -> {
                 if (distanciasPorCronica.isEmpty()) {
@@ -146,12 +194,216 @@ fun GrimorioScreen(
     val totalCronicas = uiState.cronicas.size
     val textoContador = lorePlural(
         cantidad = totalCronicas,
-        singularEs = "crónica sincronizada",
-        pluralEs = "crónicas sincronizadas",
-        singularEn = "chronicle synced",
-        pluralEn = "chronicles synced"
+        singularEs = "crónica guardada",
+        pluralEs = "crónicas guardadas",
+        singularEn = "saved chronicle",
+        pluralEn = "saved chronicles"
     )
     val mostrarFab = uiState.cronicas.isNotEmpty() || uiState.cargandoCronicas
+
+    // Diálogo de barra de progreso 0%–100% mientras se importa desde Grimorio
+    if (importandoRapido) {
+        AlertDialog(
+            onDismissRequest = {},
+            containerColor = colores.superficieElevada,
+            icon = { Icon(Icons.Rounded.UploadFile, null, tint = colores.acentoOro) },
+            title = {
+                Text(
+                    text = loreTexto("Importando documento", "Importing document"),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colores.textoPrincipal
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = loreTexto("Copiando archivo y portada...", "Copying file and cover..."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colores.textoSecundario
+                        )
+                        Text(
+                            text = "$progresoImportacionRapida%",
+                            style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
+                            color = colores.primario
+                        )
+                    }
+                    BarraProgresoLore(
+                        progreso = (progresoImportacionRapida / 100f).coerceIn(0f, 1f),
+                        alto = 9.dp,
+                        colorIndicador = colores.acentoOro,
+                        colorRiel = colores.primarioSuave
+                    )
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
+    // Diálogo: ¿Lectura libre o vincular a una crónica?
+    documentoPendienteDestino?.let { doc ->
+        AlertDialog(
+            onDismissRequest = {
+                GrimorioDocumentoHelper.eliminarArchivoLocal(doc.rutaLocal)
+                documentoPendienteDestino = null
+                eligiendoCronicaParaVincular = false
+            },
+            containerColor = colores.superficieElevada,
+            icon = {
+                Icon(
+                    imageVector = if (doc.tipo == GrimorioDocumentoHelper.TIPO_PDF) LoreIcons.Pdf else LoreIcons.Libro,
+                    contentDescription = null,
+                    tint = colores.acentoOro,
+                    modifier = Modifier.size(30.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = if (eligiendoCronicaParaVincular) {
+                        loreTexto("Elige una crónica", "Choose a chronicle")
+                    } else {
+                        loreTexto("¿Cómo deseas guardarlo?", "How do you want to save it?")
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colores.textoPrincipal
+                )
+            },
+            text = {
+                if (!eligiendoCronicaParaVincular) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            PortadaDocumentoLocal(
+                                rutaLocal = doc.rutaLocal,
+                                tipo = doc.tipo,
+                                ancho = 42.dp,
+                                alto = 58.dp
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = doc.tituloSugerido.ifBlank { doc.nombreVisible },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colores.textoPrincipal,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${doc.tipo} · ${lorePlural(doc.totalUnidades, "hoja", "hojas", "page", "pages")}",
+                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                    color = colores.textoSecundario
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = loreTexto(
+                                "Puedes abrirlo como lectura libre sin asignatura, o vincularlo a una crónica de estudio.",
+                                "Save it as free reading without a subject, or link it to a study chronicle."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colores.textoSecundario
+                        )
+
+                        Button(
+                            onClick = {
+                                val listo = doc
+                                documentoPendienteDestino = null
+                                onGuardarLecturaLibre(listo)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colores.primarioHero,
+                                contentColor = colores.sobrePrimarioHero
+                            ),
+                            border = BorderStroke(1.dp, colores.acentoOro),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.MenuBook, null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(loreTexto("Lectura libre (sin asignatura)", "Free reading (no subject)"), style = MaterialTheme.typography.labelLarge)
+                        }
+
+                        if (uiState.cronicas.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { eligiendoCronicaParaVincular = true },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(bordeDestacado, colores.primario),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(LoreIcons.Grimorio, null, tint = colores.primario, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = loreTexto("Vincular a una crónica", "Link to a chronicle"),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colores.primario
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 280.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(uiState.cronicas, key = { it.id }) { cronica ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        val listo = doc
+                                        documentoPendienteDestino = null
+                                        eligiendoCronicaParaVincular = false
+                                        onVincularDocumentoACronica(cronica.id, listo)
+                                    },
+                                shape = RoundedCornerShape(10.dp),
+                                color = colores.superficieSutil,
+                                border = BorderStroke(bordeSutil, colores.borde)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = cronica.titulo,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colores.textoPrincipal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = cronica.asignatura.ifBlank { loreTexto("Lectura libre", "Free reading") },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colores.textoSecundario
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        if (eligiendoCronicaParaVincular) {
+                            eligiendoCronicaParaVincular = false
+                        } else {
+                            GrimorioDocumentoHelper.eliminarArchivoLocal(doc.rutaLocal)
+                            documentoPendienteDestino = null
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (eligiendoCronicaParaVincular) loreTexto("Atrás", "Back") else loreTexto("Cancelar", "Cancel"),
+                        color = colores.textoSecundario
+                    )
+                }
+            }
+        )
+    }
 
     FondoPergaminoLore {
         Scaffold(
@@ -174,7 +426,7 @@ fun GrimorioScreen(
                         },
                         title = {
                             Text(
-                                text = loreTexto("Grimorio de Estudio", "Study Grimoire"),
+                                text = loreTexto("Grimorio", "Grimoire"),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = colores.textoPrincipal,
                                 maxLines = 1,
@@ -182,6 +434,24 @@ fun GrimorioScreen(
                             )
                         },
                         actions = {
+                            IconButton(
+                                onClick = {
+                                    lanzadorImportarRapido.launch(
+                                        arrayOf(
+                                            "application/pdf",
+                                            "application/epub+zip",
+                                            "application/octet-stream"
+                                        )
+                                    )
+                                },
+                                enabled = !importandoRapido && !uiState.guardando
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.UploadFile,
+                                    contentDescription = loreTexto("Importar PDF o EPUB", "Import PDF or EPUB"),
+                                    tint = colores.acentoOro
+                                )
+                            }
                             IconButton(
                                 onClick = onReintentarCarga,
                                 enabled = !uiState.sincronizandoCronicas && !uiState.cargandoCronicas
@@ -235,49 +505,43 @@ fun GrimorioScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Barra de estado en la nube + santuario actual
+                // Barra resumen + acceso visible al Lector PDF/EPUB
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = colores.superficie,
                     border = BorderStroke(bordeSutil, colores.borde)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = LoreIcons.NubeOk,
-                                contentDescription = null,
-                                tint = colores.primario,
-                                modifier = Modifier.size(18.dp)
+                        Icon(
+                            imageVector = LoreIcons.Grimorio,
+                            contentDescription = null,
+                            tint = colores.primario,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = textoContador,
+                                style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
+                                color = colores.textoPrincipal
                             )
-                            Column {
+                            if (uiState.lugarActualDetectado.isNotBlank()) {
                                 Text(
-                                    text = textoContador,
-                                    style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
-                                    color = colores.textoPrincipal
+                                    text = loreTexto(
+                                        "Lugar actual: ${uiState.lugarActualDetectado}",
+                                        "Current place: ${uiState.lugarActualDetectado}"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colores.exito,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                if (uiState.lugarActualDetectado.isNotBlank()) {
-                                    Text(
-                                        text = loreTexto(
-                                            "Santuario actual: ${uiState.lugarActualDetectado}",
-                                            "Current sanctuary: ${uiState.lugarActualDetectado}"
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colores.exito,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                             }
                         }
 
@@ -287,11 +551,41 @@ fun GrimorioScreen(
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(16.dp)
                             )
+                        } else {
+                            FilledTonalButton(
+                                onClick = {
+                                    lanzadorImportarRapido.launch(
+                                        arrayOf(
+                                            "application/pdf",
+                                            "application/epub+zip",
+                                            "application/octet-stream"
+                                        )
+                                    )
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = colores.acentoOroSuave,
+                                    contentColor = colores.textoPrincipal
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Rounded.UploadFile, null, tint = colores.acentoOro, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = loreTexto("Subir PDF/EPUB", "Add PDF/EPUB"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
 
-                // Filtros rápidos (incluye detección GPS "En este lugar")
+                if (errorImportacionRapida != null) {
+                    AvisoEstadoLore(mensaje = errorImportacionRapida.orEmpty(), esError = true)
+                }
+
+                // Filtros rápidos
                 if (uiState.cronicas.isNotEmpty()) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -314,15 +608,19 @@ fun GrimorioScreen(
                                         filtroActivo = filtro
                                     }
                                 },
-                                leadingIcon = if (filtro == FiltroGrimorio.EN_ESTE_LUGAR) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Rounded.MyLocation,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                leadingIcon = when (filtro) {
+                                    FiltroGrimorio.EN_ESTE_LUGAR -> {
+                                        {
+                                            Icon(Icons.Rounded.MyLocation, null, modifier = Modifier.size(15.dp))
+                                        }
                                     }
-                                } else null,
+                                    FiltroGrimorio.LECTURAS -> {
+                                        {
+                                            Icon(Icons.AutoMirrored.Rounded.MenuBook, null, modifier = Modifier.size(15.dp))
+                                        }
+                                    }
+                                    else -> null
+                                },
                                 label = {
                                     Text(
                                         text = loreTexto(filtro.es, filtro.en),
@@ -351,10 +649,7 @@ fun GrimorioScreen(
                 }
 
                 if (uiState.errorUbicacionActual != null) {
-                    AvisoEstadoLore(
-                        mensaje = uiState.errorUbicacionActual,
-                        esError = true
-                    )
+                    AvisoEstadoLore(mensaje = uiState.errorUbicacionActual, esError = true)
                 }
 
                 if (uiState.mensajeFeedback != null) {
@@ -371,28 +666,15 @@ fun GrimorioScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = LoreIcons.Completado,
-                                contentDescription = null,
-                                tint = colores.acentoOro,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Icon(LoreIcons.Completado, null, tint = colores.acentoOro, modifier = Modifier.size(18.dp))
                             Text(
                                 text = uiState.mensajeFeedback,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colores.textoPrincipal,
                                 modifier = Modifier.weight(1f)
                             )
-                            IconButton(
-                                onClick = onLimpiarFeedback,
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    imageVector = LoreIcons.Cerrar,
-                                    contentDescription = loreTexto("Cerrar aviso", "Close notice"),
-                                    tint = colores.textoPrincipal,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            IconButton(onClick = onLimpiarFeedback, modifier = Modifier.size(28.dp)) {
+                                Icon(LoreIcons.Cerrar, loreTexto("Cerrar aviso", "Close notice"), tint = colores.textoPrincipal, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -409,37 +691,19 @@ fun GrimorioScreen(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = LoreIcons.SinConexion,
-                                    contentDescription = null,
-                                    tint = colores.error
-                                )
-                                Text(
-                                    text = loreTexto("Error de conexión con la nube", "Cloud connection error"),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colores.error
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(LoreIcons.SinConexion, null, tint = colores.error)
+                                Text(loreTexto("Error de conexión", "Connection error"), style = MaterialTheme.typography.titleSmall, color = colores.error)
                             }
-                            Text(
-                                text = uiState.errorFirestore,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colores.textoPrincipal
-                            )
+                            Text(uiState.errorFirestore, style = MaterialTheme.typography.bodySmall, color = colores.textoPrincipal)
                             OutlinedButton(
                                 onClick = onReintentarCarga,
                                 border = BorderStroke(bordeDestacado, colores.error),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = colores.error)
                             ) {
-                                Icon(LoreIcons.Reintentar, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(LoreIcons.Reintentar, null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = loreTexto("Reintentar conexión", "Retry connection"),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
+                                Text(loreTexto("Reintentar", "Retry"), style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -459,10 +723,7 @@ fun GrimorioScreen(
                             ) {
                                 CircularProgressIndicator(color = colores.primario)
                                 Text(
-                                    text = loreTexto(
-                                        "Cargando tu Grimorio...",
-                                        "Loading your Grimoire..."
-                                    ),
+                                    text = loreTexto("Cargando tu Grimorio...", "Loading your Grimoire..."),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colores.textoPrincipal
                                 )
@@ -493,9 +754,7 @@ fun GrimorioScreen(
                                         imageVector = LoreIcons.Grimorio,
                                         contentDescription = null,
                                         tint = colores.acentoOro,
-                                        modifier = Modifier
-                                            .padding(14.dp)
-                                            .size(36.dp)
+                                        modifier = Modifier.padding(14.dp).size(36.dp)
                                     )
                                 }
                                 Text(
@@ -507,8 +766,8 @@ fun GrimorioScreen(
                                 Text(
                                     text = textoConNegrita(
                                         texto = loreTexto(
-                                            "Registra tus apuntes con libros de **Open Library**, archivos **PDF / EPUB** y tu **santuario GPS**.",
-                                            "Log your notes with **Open Library** books, **PDF / EPUB** files, and your **GPS sanctuary**."
+                                            "Sube tus libros **PDF / EPUB** para leerlos por hojas o crea crónicas de estudio con **Open Library** y **GPS**.",
+                                            "Upload **PDF / EPUB** books to read page-by-page or create study chronicles with **Open Library** and **GPS**."
                                         ),
                                         colorDestacado = colores.textoPrincipal
                                     ),
@@ -517,21 +776,38 @@ fun GrimorioScreen(
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Button(
-                                    onClick = onNuevaCronica,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colores.primarioHero,
-                                        contentColor = colores.sobrePrimarioHero
-                                    ),
-                                    border = BorderStroke(bordeDestacado, colores.acentoOro)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(LoreIcons.Agregar, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = loreTexto("Crear primera crónica", "Create first chronicle"),
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            lanzadorImportarRapido.launch(
+                                                arrayOf("application/pdf", "application/epub+zip", "application/octet-stream")
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(bordeDestacado, colores.primario),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.UploadFile, null, tint = colores.primario, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(loreTexto("PDF / EPUB", "PDF / EPUB"), style = MaterialTheme.typography.labelLarge, color = colores.primario)
+                                    }
+                                    Button(
+                                        onClick = onNuevaCronica,
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = colores.primarioHero,
+                                            contentColor = colores.sobrePrimarioHero
+                                        ),
+                                        border = BorderStroke(bordeDestacado, colores.acentoOro),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(LoreIcons.Agregar, null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(loreTexto("Crónica", "Chronicle"), style = MaterialTheme.typography.labelLarge)
+                                    }
                                 }
                             }
                         }
@@ -562,22 +838,14 @@ fun GrimorioScreen(
                                         },
                                         contentDescription = null,
                                         tint = colores.primario,
-                                        modifier = Modifier
-                                            .padding(14.dp)
-                                            .size(28.dp)
+                                        modifier = Modifier.padding(14.dp).size(28.dp)
                                     )
                                 }
                                 Text(
                                     text = if (filtroActivo == FiltroGrimorio.EN_ESTE_LUGAR) {
-                                        loreTexto(
-                                            "Sin crónicas registradas cerca de aquí",
-                                            "No chronicles logged near here"
-                                        )
+                                        loreTexto("Sin crónicas registradas cerca de aquí", "No chronicles logged near here")
                                     } else {
-                                        loreTexto(
-                                            "No hay crónicas en este filtro",
-                                            "No chronicles match this filter"
-                                        )
+                                        loreTexto("No hay crónicas en este filtro", "No chronicles match this filter")
                                     },
                                     style = MaterialTheme.typography.titleSmall,
                                     color = colores.textoPrincipal,
@@ -588,11 +856,7 @@ fun GrimorioScreen(
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(bordeDestacado, colores.primario)
                                 ) {
-                                    Text(
-                                        text = loreTexto("Ver todas las crónicas", "Show all chronicles"),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = colores.primario
-                                    )
+                                    Text(loreTexto("Ver todas las crónicas", "Show all chronicles"), style = MaterialTheme.typography.labelLarge, color = colores.primario)
                                 }
                             }
                         }
@@ -630,20 +894,8 @@ fun GrimorioScreen(
             containerColor = colores.superficieElevada,
             titleContentColor = colores.textoPrincipal,
             textContentColor = colores.textoSecundario,
-            icon = {
-                Icon(
-                    imageVector = LoreIcons.Eliminar,
-                    contentDescription = null,
-                    tint = colores.error
-                )
-            },
-            title = {
-                Text(
-                    text = loreTexto("Eliminar crónica", "Delete chronicle"),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colores.textoPrincipal
-                )
-            },
+            icon = { Icon(LoreIcons.Eliminar, null, tint = colores.error) },
+            title = { Text(loreTexto("Eliminar crónica", "Delete chronicle"), style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal) },
             text = {
                 Text(
                     text = textoConNegrita(
@@ -663,15 +915,9 @@ fun GrimorioScreen(
                         onEliminarCronica(seleccionada.id)
                         cronicaAEliminar = null
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.error,
-                        contentColor = Color.White
-                    )
+                    colors = ButtonDefaults.buttonColors(containerColor = colores.error, contentColor = Color.White)
                 ) {
-                    Text(
-                        text = loreTexto("Eliminar", "Delete"),
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    Text(loreTexto("Eliminar", "Delete"), style = MaterialTheme.typography.labelLarge)
                 }
             },
             dismissButton = {
@@ -679,11 +925,7 @@ fun GrimorioScreen(
                     onClick = { cronicaAEliminar = null },
                     border = BorderStroke(bordeSutil, colores.borde)
                 ) {
-                    Text(
-                        text = loreTexto("Cancelar", "Cancel"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colores.textoPrincipal
-                    )
+                    Text(loreTexto("Cancelar", "Cancel"), style = MaterialTheme.typography.labelLarge, color = colores.textoPrincipal)
                 }
             }
         )
@@ -714,9 +956,14 @@ private fun TarjetaCronicaGrimorio(
             textoReciente
         }
     }
-    val etiquetaGeneral = loreTexto("General", "General")
+    val esLecturaLibre = cronica.asignatura.isBlank()
+    val etiquetaCategoria = if (esLecturaLibre) {
+        loreTexto("Lectura libre", "Free reading")
+    } else {
+        cronica.asignatura
+    }
     val autorDesconocido = loreTexto("Autor desconocido", "Unknown author")
-    val santuarioPorDefecto = loreTexto("Santuario de estudio", "Study sanctuary")
+    val santuarioPorDefecto = loreTexto("Lugar de estudio", "Study spot")
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -738,7 +985,7 @@ private fun TarjetaCronicaGrimorio(
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = colores.primarioSuave,
+                    color = if (esLecturaLibre) colores.acentoOroSuave else colores.primarioSuave,
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Row(
@@ -747,15 +994,15 @@ private fun TarjetaCronicaGrimorio(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
-                            imageVector = LoreIcons.Asignatura,
+                            imageVector = if (esLecturaLibre) LoreIcons.Libro else LoreIcons.Asignatura,
                             contentDescription = null,
-                            tint = colores.primario,
+                            tint = if (esLecturaLibre) colores.acentoOro else colores.primario,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = cronica.asignatura.ifBlank { etiquetaGeneral },
+                            text = etiquetaCategoria,
                             style = MaterialTheme.typography.labelMedium,
-                            color = colores.primario,
+                            color = if (esLecturaLibre) colores.textoPrincipal else colores.primario,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -775,15 +1022,113 @@ private fun TarjetaCronicaGrimorio(
                 color = colores.textoPrincipal
             )
 
-            Text(
-                text = cronica.notas,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colores.textoSecundario,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (cronica.notas.isNotBlank()) {
+                Text(
+                    text = cronica.notas,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colores.textoSecundario,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
-            // Libro desde Open Library (portada real + lectura online o ficha)
+            // Documento local PDF / EPUB con miniatura de portada y progreso por hojas
+            if (cronica.tieneDocumentoAdjunto) {
+                val disponibleLocal = remember(cronica.documentoRutaLocal) {
+                    GrimorioDocumentoHelper.existeArchivoLocal(cronica.documentoRutaLocal)
+                }
+                val porcentaje = (cronica.porcentajeLectura * 100f).roundToInt()
+                val etiquetaProgreso = if (cronica.progresoLecturaTotal > 0) {
+                    loreTexto(
+                        "Hoja ${cronica.progresoLecturaActual + 1} de ${cronica.progresoLecturaTotal} ($porcentaje%)",
+                        "Page ${cronica.progresoLecturaActual + 1} of ${cronica.progresoLecturaTotal} ($porcentaje%)"
+                    )
+                } else {
+                    loreTexto("Listo para leer", "Ready to read")
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onAbrirLector),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colores.primarioSuave,
+                    border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.45f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            PortadaDocumentoLocal(
+                                rutaLocal = cronica.documentoRutaLocal,
+                                tipo = cronica.documentoTipo,
+                                urlRespaldo = cronica.urlPortadaLibro,
+                                ancho = 44.dp,
+                                alto = 62.dp
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = colores.primarioHero
+                                ) {
+                                    Text(
+                                        text = cronica.documentoTipo.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = colores.sobrePrimarioHero,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Text(
+                                    text = cronica.documentoNombre.ifBlank { cronica.titulo },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colores.textoPrincipal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (disponibleLocal) {
+                                        etiquetaProgreso
+                                    } else {
+                                        loreTexto("Adjunto en otro dispositivo", "Attached on another device")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                    color = colores.textoSecundario
+                                )
+                            }
+                            Button(
+                                onClick = onAbrirLector,
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colores.primarioHero,
+                                    contentColor = colores.sobrePrimarioHero
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.MenuBook, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(loreTexto("Leer", "Read"), style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+
+                        if (cronica.progresoLecturaTotal > 0) {
+                            BarraProgresoLore(
+                                progreso = cronica.porcentajeLectura,
+                                alto = 5.dp,
+                                colorIndicador = colores.primario,
+                                colorRiel = colores.superficie
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Libro desde Open Library (mantiene siempre la portada en miniatura)
             if (cronica.libroTitulo.isNotBlank()) {
                 val urlDestino = if (cronica.tieneLecturaOnline) {
                     cronica.urlLecturaOnline
@@ -836,24 +1181,6 @@ private fun TarjetaCronicaGrimorio(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-
-                            if (cronica.tieneLecturaOnline) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = if (cronica.esLecturaLibre) colores.exitoSuave else colores.superficie
-                                ) {
-                                    Text(
-                                        text = if (cronica.esLecturaLibre) {
-                                            loreTexto("Lectura libre", "Free to read")
-                                        } else {
-                                            loreTexto("Préstamo web", "Web borrow")
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (cronica.esLecturaLibre) colores.exito else colores.primario,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
                         }
 
                         if (urlDestino.isNotBlank()) {
@@ -867,16 +1194,9 @@ private fun TarjetaCronicaGrimorio(
                                     ),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(15.dp)
-                                    )
+                                    Icon(Icons.AutoMirrored.Rounded.MenuBook, null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = loreTexto("Leer", "Read"),
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
+                                    Text(loreTexto("Leer", "Read"), style = MaterialTheme.typography.labelMedium)
                                 }
                             } else {
                                 Icon(
@@ -891,119 +1211,10 @@ private fun TarjetaCronicaGrimorio(
                 }
             }
 
-            // Documento local PDF / EPUB con barra continua de progreso
-            if (cronica.tieneDocumentoAdjunto) {
-                val disponibleLocal = remember(cronica.documentoRutaLocal) {
-                    GrimorioDocumentoHelper.existeArchivoLocal(cronica.documentoRutaLocal)
-                }
-                val porcentaje = (cronica.porcentajeLectura * 100f).roundToInt()
-                val esPdf = cronica.documentoTipo.equals(GrimorioDocumentoHelper.TIPO_PDF, ignoreCase = true)
-                val etiquetaProgreso = if (cronica.progresoLecturaTotal > 0) {
-                    if (esPdf) {
-                        loreTexto(
-                            "Página ${cronica.progresoLecturaActual + 1} de ${cronica.progresoLecturaTotal} ($porcentaje%)",
-                            "Page ${cronica.progresoLecturaActual + 1} of ${cronica.progresoLecturaTotal} ($porcentaje%)"
-                        )
-                    } else {
-                        loreTexto(
-                            "Capítulo ${cronica.progresoLecturaActual + 1} de ${cronica.progresoLecturaTotal} ($porcentaje%)",
-                            "Chapter ${cronica.progresoLecturaActual + 1} of ${cronica.progresoLecturaTotal} ($porcentaje%)"
-                        )
-                    }
-                } else {
-                    loreTexto("Listo para leer", "Ready to read")
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onAbrirLector),
-                    shape = RoundedCornerShape(12.dp),
-                    color = colores.primarioSuave,
-                    border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.45f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = colores.primarioHero
-                            ) {
-                                Text(
-                                    text = cronica.documentoTipo.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = colores.sobrePrimarioHero,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = cronica.documentoNombre.ifBlank { cronica.titulo },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colores.textoPrincipal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (disponibleLocal) {
-                                        etiquetaProgreso
-                                    } else {
-                                        loreTexto("Adjunto en otro dispositivo", "Attached on another device")
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                                    color = colores.textoSecundario
-                                )
-                            }
-                            Button(
-                                onClick = onAbrirLector,
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colores.primarioHero,
-                                    contentColor = colores.sobrePrimarioHero
-                                ),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = loreTexto("Leer", "Read"),
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
-                        }
-
-                        if (cronica.progresoLecturaTotal > 0) {
-                            BarraProgresoLore(
-                                progreso = cronica.porcentajeLectura,
-                                alto = 5.dp,
-                                colorIndicador = colores.primario,
-                                colorRiel = colores.superficie
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Santuario GPS: nombre, distancia en vivo y acceso directo a Google Maps
+            // Santuario GPS
             if (cronica.latitud != null && cronica.longitud != null) {
                 val nombreLugar = cronica.nombreSantuario.ifBlank { santuarioPorDefecto }
-                val coordenadasTexto = String.format(
-                    Locale.US,
-                    "%.5f, %.5f",
-                    cronica.latitud,
-                    cronica.longitud
-                )
+                val coordenadasTexto = String.format(Locale.US, "%.5f, %.5f", cronica.latitud, cronica.longitud)
                 val estaAqui = distanciaMetros != null && distanciaMetros <= RADIO_ESTAS_AQUI_METROS
 
                 Surface(
@@ -1015,38 +1226,17 @@ private fun TarjetaCronicaGrimorio(
                         },
                     shape = RoundedCornerShape(12.dp),
                     color = if (estaAqui) colores.exitoSuave else colores.superficieSutil,
-                    border = BorderStroke(
-                        1.dp,
-                        if (estaAqui) colores.exito else colores.borde
-                    )
+                    border = BorderStroke(1.dp, if (estaAqui) colores.exito else colores.borde)
                 ) {
                     Row(
                         modifier = Modifier.padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = LoreIcons.Ubicacion,
-                            contentDescription = null,
-                            tint = colores.exito,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = nombreLugar,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colores.textoPrincipal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = coordenadasTexto,
-                                style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                                color = colores.textoSecundario
-                            )
+                        Icon(LoreIcons.Ubicacion, null, tint = colores.exito, modifier = Modifier.size(20.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(nombreLugar, style = MaterialTheme.typography.labelLarge, color = colores.textoPrincipal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(coordenadasTexto, style = MaterialTheme.typography.labelSmall.conNumerosTabulares(), color = colores.textoSecundario)
                             if (distanciaMetros != null) {
                                 Text(
                                     text = formatearDistanciaSantuario(distanciaMetros, esIngles),
@@ -1058,25 +1248,14 @@ private fun TarjetaCronicaGrimorio(
                         }
 
                         OutlinedButton(
-                            onClick = {
-                                abrirUbicacionEnMapa(context, cronica.latitud, cronica.longitud, nombreLugar)
-                            },
+                            onClick = { abrirUbicacionEnMapa(context, cronica.latitud, cronica.longitud, nombreLugar) },
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.6f)),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Map,
-                                contentDescription = null,
-                                tint = colores.primario,
-                                modifier = Modifier.size(15.dp)
-                            )
+                            Icon(Icons.Rounded.Map, null, tint = colores.primario, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = loreTexto("Mapa", "Map"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colores.primario
-                            )
+                            Text(loreTexto("Mapa", "Map"), style = MaterialTheme.typography.labelSmall, color = colores.primario)
                         }
                     }
                 }
@@ -1093,16 +1272,9 @@ private fun TarjetaCronicaGrimorio(
                     onClick = onSolicitarEliminar,
                     colors = ButtonDefaults.textButtonColors(contentColor = colores.error)
                 ) {
-                    Icon(
-                        imageVector = LoreIcons.Eliminar,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Icon(LoreIcons.Eliminar, null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = loreTexto("Eliminar", "Delete"),
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    Text(loreTexto("Eliminar", "Delete"), style = MaterialTheme.typography.labelLarge)
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1113,18 +1285,65 @@ private fun TarjetaCronicaGrimorio(
                     border = BorderStroke(bordeDestacado, colores.primario),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = colores.primario)
                 ) {
-                    Icon(
-                        imageVector = LoreIcons.Editar,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Icon(LoreIcons.Editar, null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = loreTexto("Editar", "Edit"),
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    Text(loreTexto("Editar", "Edit"), style = MaterialTheme.typography.labelLarge)
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun PortadaDocumentoLocal(
+    rutaLocal: String,
+    tipo: String,
+    urlRespaldo: String = "",
+    ancho: Dp,
+    alto: Dp
+) {
+    val colores = LocalLoreColors.current
+    var bitmapLocal by remember(rutaLocal) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(rutaLocal, tipo) {
+        if (rutaLocal.isNotBlank()) {
+            bitmapLocal = GrimorioDocumentoHelper.obtenerPortadaDocumento(rutaLocal, tipo)
+        }
+    }
+
+    val bmp = bitmapLocal
+    if (bmp != null) {
+        Box(
+            modifier = Modifier
+                .size(width = ancho, height = alto)
+                .clip(RoundedCornerShape(8.dp))
+                .background(colores.superficie)
+                .border(1.dp, colores.borde, RoundedCornerShape(8.dp))
+        ) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    } else if (urlRespaldo.isNotBlank()) {
+        PortadaLibroOpenLibrary(urlPortada = urlRespaldo, ancho = ancho, alto = alto)
+    } else {
+        Box(
+            modifier = Modifier
+                .size(width = ancho, height = alto)
+                .clip(RoundedCornerShape(8.dp))
+                .background(colores.superficie)
+                .border(1.dp, colores.borde, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (tipo.equals(GrimorioDocumentoHelper.TIPO_PDF, ignoreCase = true)) LoreIcons.Pdf else LoreIcons.Libro,
+                contentDescription = null,
+                tint = colores.primario,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
@@ -1206,11 +1425,10 @@ internal fun abrirUbicacionEnMapa(
     longitud: Double,
     etiqueta: String
 ) {
-    val etiquetaCodificada = Uri.encode(etiqueta.ifBlank { "Santuario Lore" })
+    val etiquetaCodificada = Uri.encode(etiqueta.ifBlank { "Lugar Lore" })
     val uriGeo = Uri.parse("geo:$latitud,$longitud?q=$latitud,$longitud($etiquetaCodificada)")
-    val intentoGeo = Intent(Intent.ACTION_VIEW, uriGeo)
     val abierto = runCatching {
-        context.startActivity(intentoGeo)
+        context.startActivity(Intent(Intent.ACTION_VIEW, uriGeo))
         true
     }.getOrDefault(false)
 

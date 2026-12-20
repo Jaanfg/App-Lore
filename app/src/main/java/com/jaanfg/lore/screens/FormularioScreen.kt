@@ -65,6 +65,19 @@ private val MesesFormularioEn = listOf(
 private val DiasSemanaFormularioEs = listOf("L", "M", "M", "J", "V", "S", "D")
 private val DiasSemanaFormularioEn = listOf("M", "T", "W", "T", "F", "S", "S")
 
+private fun calcularFechaRelativaChile(diasExtra: Int): String {
+    val cal = Calendar.getInstance(ZonaChileFormulario, LocaleChileFormulario).apply {
+        add(Calendar.DAY_OF_YEAR, diasExtra)
+    }
+    return String.format(
+        LocaleChileFormulario,
+        "%02d-%d-%04d",
+        cal.get(Calendar.DAY_OF_MONTH),
+        cal.get(Calendar.MONTH) + 1,
+        cal.get(Calendar.YEAR)
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FormularioScreen(
@@ -79,6 +92,10 @@ fun FormularioScreen(
     val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
     val focusManager = LocalFocusManager.current
     val esEdicion = misionAEditar != null
+
+    val fechaHoy = remember { calcularFechaRelativaChile(0) }
+    val fechaManana = remember { calcularFechaRelativaChile(1) }
+    val fechaProximaSemana = remember { calcularFechaRelativaChile(7) }
 
     var titulo by remember(misionAEditar) { mutableStateOf(misionAEditar?.titulo ?: "") }
     var asignatura by remember(misionAEditar) { mutableStateOf(misionAEditar?.asignatura ?: "") }
@@ -169,8 +186,8 @@ fun FormularioScreen(
                             placeholder = {
                                 Text(
                                     loreTexto(
-                                        "Ej: Evaluación 2 de Apps Móviles",
-                                        "E.g.: Mobile Apps Exam 2"
+                                        "Ej: Certamen 2, Ensayo o Exposición",
+                                        "E.g.: Midterm Exam, Essay, or Presentation"
                                     )
                                 )
                             },
@@ -197,8 +214,8 @@ fun FormularioScreen(
                             placeholder = {
                                 Text(
                                     loreTexto(
-                                        "Ej: Programación de Aplicaciones Móviles",
-                                        "E.g.: Mobile App Development"
+                                        "Ej: Anatomía, Derecho, Cálculo, Historia...",
+                                        "E.g.: Anatomy, Law, Calculus, History..."
                                     )
                                 )
                             },
@@ -218,37 +235,86 @@ fun FormularioScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            OutlinedTextField(
-                                value = fechaEntrega,
-                                onValueChange = {},
-                                readOnly = true,
-                                label = {
-                                    Text(loreTexto("Fecha límite *", "Due date *"))
-                                },
-                                placeholder = { Text(loreTexto("Seleccionar fecha", "Select date")) },
-                                trailingIcon = {
-                                    Icon(
-                                        imageVector = LoreIcons.Calendario,
-                                        contentDescription = loreTexto("Seleccionar fecha", "Select date"),
-                                        tint = colores.primario
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = fechaEntrega,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = {
+                                        Text(loreTexto("Fecha límite *", "Due date *"))
+                                    },
+                                    placeholder = { Text(loreTexto("Seleccionar fecha", "Select date")) },
+                                    trailingIcon = {
+                                        Icon(
+                                            imageVector = LoreIcons.Calendario,
+                                            contentDescription = loreTexto("Seleccionar fecha", "Select date"),
+                                            tint = colores.primario
+                                        )
+                                    },
+                                    textStyle = MaterialTheme.typography.bodyLarge.conNumerosTabulares(),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = loreTextFieldColors(),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            focusManager.clearFocus()
+                                            mostrarSelectorFecha = true
+                                        }
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    Triple(loreTexto("Hoy", "Today"), fechaHoy, 0),
+                                    Triple(loreTexto("Mañana", "Tomorrow"), fechaManana, 1),
+                                    Triple(loreTexto("+7 días", "+7 days"), fechaProximaSemana, 7)
+                                ).forEach { (etiqueta, fechaValor, _) ->
+                                    val seleccionada = fechaEntrega == fechaValor
+                                    FilterChip(
+                                        selected = seleccionada,
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            fechaEntrega = fechaValor
+                                            mensajeError = null
+                                        },
+                                        label = {
+                                            Text(
+                                                text = etiqueta,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = colores.superficieSutil,
+                                            labelColor = colores.textoPrincipal,
+                                            selectedContainerColor = colores.primarioHero,
+                                            selectedLabelColor = colores.sobrePrimarioHero
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = seleccionada,
+                                            borderColor = colores.borde,
+                                            selectedBorderColor = colores.acentoOro,
+                                            borderWidth = bordeSutil,
+                                            selectedBorderWidth = bordeDestacado
+                                        ),
+                                        modifier = Modifier.weight(1f)
                                     )
-                                },
-                                textStyle = MaterialTheme.typography.bodyLarge.conNumerosTabulares(),
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = loreTextFieldColors(),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        focusManager.clearFocus()
-                                        mostrarSelectorFecha = true
-                                    }
-                            )
+                                }
+                            }
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -325,8 +391,8 @@ fun FormularioScreen(
                             placeholder = {
                                 Text(
                                     loreTexto(
-                                        "Detalla qué debes estudiar, desarrollar o entregar...",
-                                        "Describe what you need to study, build, or submit..."
+                                        "Detalla los temas a estudiar, leer o entregar...",
+                                        "Describe the topics to study, read, or submit..."
                                     )
                                 )
                             },
