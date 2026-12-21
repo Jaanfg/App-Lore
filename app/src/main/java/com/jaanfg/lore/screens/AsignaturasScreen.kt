@@ -918,7 +918,7 @@ private fun TarjetaAsignaturaSemestre(
                         Icon(Icons.Rounded.UploadFile, null, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = loreTexto("Syllabus PDF", "Syllabus PDF"),
+                            text = loreTexto("Syllabus", "Syllabus"),
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

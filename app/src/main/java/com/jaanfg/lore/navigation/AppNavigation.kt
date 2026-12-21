@@ -50,22 +50,30 @@ import com.jaanfg.lore.audio.LocalLoreFeedback
 import com.jaanfg.lore.audio.PatronHapticoLore
 import com.jaanfg.lore.components.TutorialInteractivoDialog
 import com.jaanfg.lore.model.ContextoOraculoUsuario
+import com.jaanfg.lore.model.DatosLoreWrapped
+import com.jaanfg.lore.model.DivisionLiga
 import com.jaanfg.lore.model.TipoHazana
 import com.jaanfg.lore.model.TrofeoPublico
+import com.jaanfg.lore.notifications.AlertaRachaScheduler
 import com.jaanfg.lore.notifications.FcmTokenManager
 import com.jaanfg.lore.notifications.NotificacionesLoreScheduler
 import com.jaanfg.lore.screens.*
 import com.jaanfg.lore.ui.theme.*
+import com.jaanfg.lore.util.CofreDomingoHelper
 import com.jaanfg.lore.viewmodel.AppViewModel
 import com.jaanfg.lore.viewmodel.AsignaturasViewModel
 import com.jaanfg.lore.viewmodel.AuthViewModel
+import com.jaanfg.lore.viewmodel.EnfoqueAvanzadoViewModel
 import com.jaanfg.lore.viewmodel.GremioViewModel
 import com.jaanfg.lore.viewmodel.GrimorioViewModel
 import com.jaanfg.lore.viewmodel.LogroTrofeo
 import com.jaanfg.lore.viewmodel.OraculoViewModel
 import com.jaanfg.lore.viewmodel.PreferenciasViewModel
 import com.jaanfg.lore.viewmodel.RangoTrofeo
+import com.jaanfg.lore.viewmodel.ReinoSaberViewModel
 import com.jaanfg.lore.viewmodel.TableroViewModel
+import com.jaanfg.lore.widget.EstadoWidgetLore
+import com.jaanfg.lore.widget.LoreWidgetStateStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -92,7 +100,9 @@ fun AppNavigation(
     preferenciasViewModel: PreferenciasViewModel,
     gremioViewModel: GremioViewModel = viewModel(),
     asignaturasViewModel: AsignaturasViewModel = viewModel(),
-    oraculoViewModel: OraculoViewModel = viewModel()
+    oraculoViewModel: OraculoViewModel = viewModel(),
+    reinoSaberViewModel: ReinoSaberViewModel = viewModel(),
+    enfoqueAvanzadoViewModel: EnfoqueAvanzadoViewModel = viewModel()
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -106,9 +116,24 @@ fun AppNavigation(
     val gremioState by gremioViewModel.uiState.collectAsState()
     val asignaturasState by asignaturasViewModel.uiState.collectAsState()
     val oraculoState by oraculoViewModel.uiState.collectAsState()
+    val reinoState by reinoSaberViewModel.uiState.collectAsState()
+    val enfoqueAvanzadoState by enfoqueAvanzadoViewModel.uiState.collectAsState()
     val preferencias by preferenciasViewModel.preferencias.collectAsState()
     val reducirAnimaciones = preferencias.reducirAnimaciones
     val feedback = LocalLoreFeedback.current
+
+    var versionCofreDomingo by remember { mutableIntStateOf(0) }
+    val estadoCofreDomingo = remember(
+        authState.uid,
+        uiState.misiones,
+        versionCofreDomingo
+    ) {
+        CofreDomingoHelper.calcularEstadoSemana(
+            context = context,
+            uid = authState.uid,
+            misiones = uiState.misiones
+        )
+    }
 
     val pestanasBottomBar = remember {
         listOf(
@@ -147,6 +172,12 @@ fun AppNavigation(
         val uidActual = authState.uid
         coroutineScope.launch {
             FcmTokenManager.chatAbiertoConUid = ""
+            AlertaRachaScheduler.cancelar(context)
+            enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
+            LoreWidgetStateStore.guardarYActualizarWidget(
+                context,
+                EstadoWidgetLore(autenticado = false)
+            )
             if (uidActual.isNotBlank()) {
                 FcmTokenManager.desvincularTokenDispositivo(uidActual)
             }
@@ -166,13 +197,37 @@ fun AppNavigation(
         grimorioViewModel.establecerUsuario(authState.uid)
         tableroViewModel.establecerUsuario(authState.uid)
         asignaturasViewModel.establecerUsuario(authState.uid)
+        reinoSaberViewModel.establecerUsuario(context, authState.uid)
         authViewModel.cargarFotoLocalGuardada(context, authState.uid)
+    }
+
+    LaunchedEffect(
+        authState.uid,
+        authState.perfilPublico.etiquetaPrincipal,
+        authState.datosPrivados.iniciales
+    ) {
+        enfoqueAvanzadoViewModel.establecerContextoUsuario(
+            context = context,
+            uid = authState.uid,
+            nombreVisible = authState.perfilPublico.etiquetaPrincipal,
+            iniciales = authState.datosPrivados.iniciales
+        )
+    }
+
+    LaunchedEffect(enfoqueAvanzadoState.servicio.completadoId) {
+        if (enfoqueAvanzadoState.servicio.completadoId > 0L) {
+            enfoqueAvanzadoViewModel.consumirRecompensaSiCompletado { minutos, fuePartyRaid ->
+                feedback.feedbackEvento(EfectoSonidoLore.VICTORIA, PatronHapticoLore.EXITO)
+                appViewModel.registrarRecompensaEnfoqueVivo(minutos, fuePartyRaid)
+            }
+        }
     }
 
     LaunchedEffect(authState.estaAutenticado, authState.requiereVerificarCorreo, authState.uid) {
         FcmTokenManager.asegurarCanalesNotificacion(context)
         if (authState.estaAutenticado && !authState.requiereVerificarCorreo && authState.uid.isNotBlank()) {
             FcmTokenManager.registrarTokenDispositivo(authState.uid)
+            AlertaRachaScheduler.programarSiguienteAlerta(context)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val tienePermiso = ContextCompat.checkSelfPermission(
                     context,
@@ -182,7 +237,71 @@ fun AppNavigation(
                     lanzadorPermisoNotificaciones.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
+        } else {
+            AlertaRachaScheduler.cancelar(context)
         }
+    }
+
+    LaunchedEffect(
+        authState.uid,
+        authState.perfilPublico.etiquetaPrincipal,
+        authState.perfilPublico.nombreUsuario,
+        authState.perfilPublico.fotoUrl,
+        authState.datosPrivados.iniciales,
+        uiState.nivelActual,
+        uiState.xpTotal,
+        uiState.rachaDias,
+        authState.amigos
+    ) {
+        if (authState.estaAutenticado && authState.uid.isNotBlank()) {
+            reinoSaberViewModel.actualizarLigaSemanal(
+                context = context,
+                uidPropio = authState.uid,
+                nombrePropio = authState.perfilPublico.etiquetaPrincipal,
+                usuarioPropio = authState.perfilPublico.nombreUsuario,
+                fotoPropia = authState.perfilPublico.fotoUrl,
+                inicialesPropias = authState.datosPrivados.iniciales,
+                nivelPropio = uiState.nivelActual,
+                xpPropia = uiState.xpTotal,
+                rachaPropia = uiState.rachaDias,
+                amigos = authState.amigos
+            )
+        }
+    }
+
+    LaunchedEffect(
+        authState.estaAutenticado,
+        authState.requiereCompletarPerfil,
+        authState.requiereVerificarCorreo,
+        uiState.rachaDias,
+        uiState.rachaAseguradaHoy,
+        uiState.nivelActual,
+        uiState.xpTotal,
+        uiState.totalPendientes,
+        uiState.misiones,
+        estadoCofreDomingo
+    ) {
+        val sesionActiva = authState.estaAutenticado &&
+                !authState.requiereCompletarPerfil &&
+                !authState.requiereVerificarCorreo
+        val proximaMision = uiState.misiones.firstOrNull { !it.completada }
+        val snapshot = if (sesionActiva) {
+            EstadoWidgetLore(
+                autenticado = true,
+                rachaDias = uiState.rachaDias,
+                rachaAseguradaHoy = uiState.rachaAseguradaHoy,
+                nivelActual = uiState.nivelActual,
+                xpTotal = uiState.xpTotal,
+                pendientes = uiState.totalPendientes,
+                proximaMisionTitulo = proximaMision?.titulo.orEmpty(),
+                proximaMisionFecha = proximaMision?.fechaEntrega.orEmpty(),
+                diasSemanaCumplidos = estadoCofreDomingo.diasCumplidos.coerceAtMost(estadoCofreDomingo.metaDias),
+                cofreDomingoListo = estadoCofreDomingo.puedeReclamar
+            )
+        } else {
+            EstadoWidgetLore(autenticado = false)
+        }
+        LoreWidgetStateStore.guardarYActualizarWidget(context, snapshot)
     }
 
     LaunchedEffect(authState.estaAutenticado, authState.requiereVerificarCorreo, authState.uid, uiState.misiones) {
@@ -405,6 +524,13 @@ fun AppNavigation(
                             dadosDisponiblesTablero = tableroState.estado.dadosDisponibles,
                             ultimaLectura = ultimaLectura,
                             totalAsignaturasCursando = asignaturasState.cursando.size,
+                            estadoCofreDomingo = estadoCofreDomingo,
+                            onReclamarCofreDomingo = {
+                                if (CofreDomingoHelper.marcarReclamadoEstaSemana(context, authState.uid)) {
+                                    versionCofreDomingo++
+                                    appViewModel.reclamarCofreDomingo()
+                                }
+                            },
                             onIrATablero = { navegarPestanaPrincipal(Rutas.TABLERO) },
                             onIrAGrimorio = { navegarPestanaPrincipal(Rutas.GRIMORIO) },
                             onIrAListado = { navegarPestanaPrincipal(Rutas.LISTADO) },
@@ -413,9 +539,127 @@ fun AppNavigation(
                             onIrARecompensas = { navController.navigate(Rutas.RECOMPENSAS) },
                             onIrAAsignaturas = { navController.navigate(Rutas.ASIGNATURAS) },
                             onIrAOraculo = { navController.navigate(Rutas.ORACULO) },
+                            onIrAReinoSaber = { navController.navigate(Rutas.REINO_SABER) },
                             onAbrirMision = { navController.navigate(Rutas.crearRutaDetalle(it)) },
                             onAbrirLectura = { navController.navigate(crearRutaLectorGrimorio(it)) },
                             onCrearMision = { navController.navigate(Rutas.FORMULARIO_NUEVO) }
+                        )
+                    }
+
+                    composable(Rutas.REINO_SABER) {
+                        val ramoDestacado = remember(uiState.misiones) {
+                            uiState.misiones
+                                .filter { it.completada && it.asignatura.isNotBlank() }
+                                .groupingBy { it.asignatura.trim() }
+                                .eachCount()
+                                .maxByOrNull { it.value }
+                                ?.key
+                                ?: asignaturasState.nombresCursando.firstOrNull()
+                                ?: authState.datosPrivados.carrera
+                        }
+                        val datosWrapped = remember(
+                            authState.nombreSaludo,
+                            authState.datosPrivados.nombreUsuario,
+                            uiState.tituloHeroe,
+                            uiState.nivelActual,
+                            uiState.xpTotal,
+                            uiState.rachaDias,
+                            uiState.totalCompletadas,
+                            uiState.misiones,
+                            uiState.logros,
+                            ramoDestacado,
+                            estadoCofreDomingo.claveSemana
+                        ) {
+                            DatosLoreWrapped(
+                                nombreHeroe = authState.nombreSaludo.ifBlank { "Aventurero" },
+                                nombreUsuario = authState.datosPrivados.nombreUsuario,
+                                tituloHeroe = uiState.tituloHeroe,
+                                division = DivisionLiga.desdeXp(uiState.xpTotal),
+                                nivelActual = uiState.nivelActual,
+                                xpTotal = uiState.xpTotal,
+                                rachaDias = uiState.rachaDias,
+                                misionesCompletadas = uiState.totalCompletadas,
+                                totalMisiones = uiState.misiones.size,
+                                jefesDerrotados = uiState.misiones.count { it.jefeDerrotado },
+                                logrosObtenidos = uiState.logros.count { it.obtenido },
+                                totalLogros = uiState.logros.size,
+                                ramoDestacado = ramoDestacado,
+                                periodoTexto = estadoCofreDomingo.claveSemana.ifBlank { "Temporada 2026" }
+                            )
+                        }
+
+                        ReinoSaberScreen(
+                            uiState = reinoState,
+                            enfoqueState = enfoqueAvanzadoState,
+                            asignaturasCursando = asignaturasState.nombresCursando,
+                            uidPropio = authState.uid,
+                            datosWrapped = datosWrapped,
+                            onEnviarToqueRacha = { amigo ->
+                                reinoSaberViewModel.enviarToqueRacha(
+                                    context = context,
+                                    amigo = amigo,
+                                    nombreEmisor = authState.perfilPublico.etiquetaPrincipal
+                                )
+                            },
+                            onAtacarJefeMundial = {
+                                reinoSaberViewModel.atacarJefeMundial(
+                                    context = context,
+                                    nombreVisible = authState.perfilPublico.etiquetaPrincipal,
+                                    nivelJugador = uiState.nivelActual,
+                                    rachaDias = uiState.rachaDias
+                                )
+                            },
+                            onReclamarBotinJefe = {
+                                reinoSaberViewModel.reclamarBotinJefeMundial {
+                                    appViewModel.reclamarBotinJefeMundial()
+                                }
+                            },
+                            onCompartirWrapped = {
+                                reinoSaberViewModel.compartirLoreWrapped(context, datosWrapped)
+                            },
+                            onRefrescarCapacidades = {
+                                enfoqueAvanzadoViewModel.refrescarCapacidadesDispositivo(context)
+                            },
+                            onCambiarCompartirPresencia = {
+                                enfoqueAvanzadoViewModel.cambiarCompartirPresencia(it)
+                            },
+                            onCambiarEscudoReal = {
+                                enfoqueAvanzadoViewModel.cambiarUsarEscudoReal(context, it)
+                            },
+                            onIniciarBloqueVivo = { titulo, asignatura, duracionSeg ->
+                                enfoqueAvanzadoViewModel.iniciarBloqueVivo(
+                                    context = context,
+                                    titulo = titulo,
+                                    asignatura = asignatura,
+                                    duracionSegundos = duracionSeg
+                                )
+                            },
+                            onDetenerBloqueVivo = {
+                                enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
+                            },
+                            onIniciarVincularLlaveNfc = {
+                                enfoqueAvanzadoViewModel.iniciarVinculacionLlaveMazmorra()
+                            },
+                            onActivarEscuchaNfc = {
+                                enfoqueAvanzadoViewModel.activarEscuchaNfcParaIniciar()
+                            },
+                            onAlternarAnfitrionPartyRaid = {
+                                enfoqueAvanzadoViewModel.alternarModoAnfitrionPartyRaid(it)
+                            },
+                            onDesvincularLlaveNfc = {
+                                enfoqueAvanzadoViewModel.desvincularLlaveMazmorra(context)
+                            },
+                            onCancelarEscuchaNfc = {
+                                enfoqueAvanzadoViewModel.cancelarEscuchaNfc()
+                            },
+                            onEventoNfcDetectado = { evento, asignatura ->
+                                enfoqueAvanzadoViewModel.procesarEventoNfc(context, evento, asignatura)
+                            },
+                            onLimpiarMensajes = {
+                                reinoSaberViewModel.limpiarMensajes()
+                                enfoqueAvanzadoViewModel.limpiarMensajes()
+                            },
+                            onVolver = { navController.popBackStack() }
                         )
                     }
 
@@ -898,12 +1142,18 @@ fun AppNavigation(
                             onAbrirTutorial = { appViewModel.abrirTutorialManual() },
                             onEliminarCuenta = { contrasena, googleIdToken ->
                                 FcmTokenManager.chatAbiertoConUid = ""
+                                AlertaRachaScheduler.cancelar(context)
+                                enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
                                 authViewModel.eliminarCuenta(
                                     context = context,
                                     contrasena = contrasena,
                                     googleIdToken = googleIdToken,
                                     onLimpiarDatosLocales = { uidEliminado ->
                                         NotificacionesLoreScheduler.cancelarRecordatorios(context)
+                                        LoreWidgetStateStore.guardarYActualizarWidget(
+                                            context,
+                                            EstadoWidgetLore(autenticado = false)
+                                        )
                                         appViewModel.eliminarDatosLocalesUsuario(uidEliminado)
                                     }
                                 )

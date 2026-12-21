@@ -766,8 +766,8 @@ fun GrimorioScreen(
                                 Text(
                                     text = textoConNegrita(
                                         texto = loreTexto(
-                                            "Sube tus libros **PDF / EPUB** para leerlos por hojas o crea crónicas de estudio con **Open Library** y **GPS**.",
-                                            "Upload **PDF / EPUB** books to read page-by-page or create study chronicles with **Open Library** and **GPS**."
+                                            "Sube tus libros **PDF / EPUB** o crea crónicas de estudio con **Open Library**.",
+                                            "Upload **PDF / EPUB** books or create study chronicles with **Open Library**."
                                         ),
                                         colorDestacado = colores.textoPrincipal
                                     ),

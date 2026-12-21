@@ -21,6 +21,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.roundToInt
 
 private data class CalculoNivel(
     val nivel: Int,
@@ -611,6 +612,81 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                         xpExtra = progreso.xpExtra + xpGanada,
                         monedas = progreso.monedas + monedasGanadas
                     )
+                )
+            }
+        }
+    }
+
+    fun registrarRecompensaEnfoqueVivo(minutos: Int, fuePartyRaid: Boolean) {
+        if (userIdActual.isBlank()) return
+        val xpBase = (minutos * 4).coerceIn(30, 220)
+        val monedasBase = (minutos * 2).coerceIn(15, 100)
+        val multiplicador = if (fuePartyRaid) 1.5f else 1f
+        val xpFinal = (xpBase * multiplicador).roundToInt()
+        val monedasFinal = (monedasBase * multiplicador).roundToInt()
+
+        val mensaje = if (fuePartyRaid) {
+            "Party Raid completada (+50% bono): +$xpFinal XP y +$monedasFinal monedas."
+        } else {
+            "Sesión de Enfoque en Vivo completada: +$xpFinal XP y +$monedasFinal monedas."
+        }
+
+        viewModelScope.launch {
+            progresoMutex.withLock {
+                val progreso = repository.obtenerProgresoActual(userIdActual)
+                repository.guardarProgreso(
+                    progreso.copy(
+                        xpExtra = progreso.xpExtra + xpFinal,
+                        monedas = progreso.monedas + monedasFinal
+                    )
+                )
+            }
+            _uiState.update { it.copy(mensajeRecompensa = mensaje) }
+        }
+    }
+
+    fun reclamarCofreDomingo() {
+        if (userIdActual.isBlank()) return
+        val mensaje = "Cofre del Domingo abierto: +200 XP, +100 monedas, +1 Llave y +1 Escudo de Racha."
+        viewModelScope.launch {
+            progresoMutex.withLock {
+                val progreso = repository.obtenerProgresoActual(userIdActual)
+                repository.guardarProgreso(
+                    progreso.copy(
+                        xpExtra = progreso.xpExtra + 200,
+                        monedas = progreso.monedas + 100,
+                        llaves = progreso.llaves + 1,
+                        escudosRacha = progreso.escudosRacha + 1,
+                        cofresAbiertos = progreso.cofresAbiertos + 1
+                    )
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    mensajeRecompensa = mensaje,
+                    resultadoCofreAnimado = mensaje
+                )
+            }
+        }
+    }
+
+    fun reclamarBotinJefeMundial() {
+        if (userIdActual.isBlank()) return
+        val mensaje = "Botín del Jefe Mundial: +250 XP y +150 monedas."
+        viewModelScope.launch {
+            progresoMutex.withLock {
+                val progreso = repository.obtenerProgresoActual(userIdActual)
+                repository.guardarProgreso(
+                    progreso.copy(
+                        xpExtra = progreso.xpExtra + 250,
+                        monedas = progreso.monedas + 150
+                    )
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    mensajeRecompensa = mensaje,
+                    resultadoCofreAnimado = mensaje
                 )
             }
         }

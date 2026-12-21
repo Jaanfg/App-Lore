@@ -207,7 +207,7 @@ object SyllabusParserHelper {
                 )
             )
         } catch (e: Exception) {
-            Result.failure(Exception(e.localizedMessage ?: "No se pudo analizar el syllabus PDF."))
+            Result.failure(Exception(e.localizedMessage ?: "No se pudo analizar el syllabus."))
         }
     }
 

@@ -16,11 +16,14 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -38,11 +41,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.jaanfg.lore.R
+import com.jaanfg.lore.audio.EfectoSonidoLore
+import com.jaanfg.lore.audio.LocalLoreFeedback
+import com.jaanfg.lore.audio.PatronHapticoLore
 import com.jaanfg.lore.data.Item
 import com.jaanfg.lore.model.CronicaGrimorio
+import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.ui.theme.*
+import com.jaanfg.lore.util.CofreDomingoHelper
+import com.jaanfg.lore.util.EstadoCofreDomingo
 import com.jaanfg.lore.viewmodel.AppUiState
 import kotlin.math.roundToInt
+
+private val InicialesSemanaEs = listOf("L", "M", "M", "J", "V", "S", "D")
+private val InicialesSemanaEn = listOf("M", "T", "W", "T", "F", "S", "S")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +67,8 @@ fun InicioScreen(
     dadosDisponiblesTablero: Int,
     ultimaLectura: CronicaGrimorio? = null,
     totalAsignaturasCursando: Int = 0,
+    estadoCofreDomingo: EstadoCofreDomingo = EstadoCofreDomingo(),
+    onReclamarCofreDomingo: () -> Unit = {},
     onIrATablero: () -> Unit,
     onIrAGrimorio: () -> Unit,
     onIrAListado: () -> Unit,
@@ -63,6 +77,7 @@ fun InicioScreen(
     onIrARecompensas: () -> Unit,
     onIrAAsignaturas: () -> Unit = {},
     onIrAOraculo: () -> Unit = {},
+    onIrAReinoSaber: () -> Unit = {},
     onAbrirMision: (Int) -> Unit,
     onAbrirLectura: (String) -> Unit = {},
     onCrearMision: () -> Unit
@@ -71,6 +86,8 @@ fun InicioScreen(
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val reducirAnimaciones = LocalLorePreferencias.current.reducirAnimaciones
+    val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
+    val feedback = LocalLoreFeedback.current
 
     var contenidoVisible by remember { mutableStateOf(reducirAnimaciones) }
     LaunchedEffect(Unit) { contenidoVisible = true }
@@ -98,6 +115,9 @@ fun InicioScreen(
         uiState.logros.count { it.obtenido }
     }
     val saludoVisible = nombreSaludo.trim().ifBlank { loreTexto("Aventurero", "Adventurer") }
+    val horasRestantesHoy = remember(uiState.rachaDias, uiState.rachaAseguradaHoy) {
+        CofreDomingoHelper.horasHastaMedianoche()
+    }
 
     FondoPergaminoLore {
         Scaffold(
@@ -325,6 +345,32 @@ fun InicioScreen(
                     }
                 }
 
+                // Alerta FOMO cuando la racha está activa pero aún no se asegura hoy
+                if (uiState.rachaDias > 0 && !uiState.rachaAseguradaHoy) {
+                    BannerAlertaRachaEnRiesgo(
+                        rachaDias = uiState.rachaDias,
+                        horasRestantes = horasRestantesHoy,
+                        onAccion = {
+                            if (proximaMision != null) {
+                                onAbrirMision(proximaMision.id)
+                            } else {
+                                onCrearMision()
+                            }
+                        }
+                    )
+                }
+
+                // Tarjeta semanal del Cofre del Domingo (5 de 7 días)
+                TarjetaCofreDomingo(
+                    estado = estadoCofreDomingo,
+                    esIngles = esIngles,
+                    reducirAnimaciones = reducirAnimaciones,
+                    onReclamar = {
+                        feedback.feedbackEvento(EfectoSonidoLore.COFRE_ABRIR, PatronHapticoLore.EXITO)
+                        onReclamarCofreDomingo()
+                    }
+                )
+
                 // Tarjeta contextual: Continuar donde quedaste
                 TarjetaContinuarInicio(
                     proximaMision = proximaMision,
@@ -443,6 +489,20 @@ fun InicioScreen(
                     )
                 }
 
+                // Acceso a Liga Semanal, Jefe Mundial y Lore Wrapped
+                TarjetaAccesoCompacto(
+                    icono = LoreIcons.Social,
+                    titulo = loreTexto("Liga Semanal y Jefe Mundial", "Weekly League & World Boss"),
+                    subtitulo = loreTexto(
+                        "Ranking de amigos · Toque de racha · Wrapped 9:16",
+                        "Friends ranking · Streak nudge · Wrapped 9:16"
+                    ),
+                    colorIcono = colores.acentoOro,
+                    fondoIcono = colores.acentoOroSuave,
+                    onClick = onIrAReinoSaber,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 // Aviso compacto de dados listos en el Tablero
                 if ((proximaMision != null || ultimaLectura != null) && dadosDisponiblesTablero > 0) {
                     Card(
@@ -496,6 +556,281 @@ fun InicioScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BannerAlertaRachaEnRiesgo(
+    rachaDias: Int,
+    horasRestantes: Int,
+    onAccion: () -> Unit
+) {
+    val colores = LocalLoreColors.current
+    val diasTexto = lorePlural(rachaDias, "día", "días", "day", "days")
+    val horasTexto = lorePlural(horasRestantes, "hora", "horas", "hour", "hours")
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onAccion),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = colores.errorSuave),
+        border = BorderStroke(colores.bordeDestacadoDp.dp, colores.error)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = colores.error.copy(alpha = 0.16f)
+            ) {
+                Icon(
+                    imageVector = LoreIcons.Racha,
+                    contentDescription = null,
+                    tint = colores.error,
+                    modifier = Modifier.padding(8.dp).size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = loreTexto(
+                        "Salva tu racha de $diasTexto",
+                        "Save your $diasTexto streak"
+                    ),
+                    style = MaterialTheme.typography.titleSmall.conNumerosTabulares(),
+                    fontWeight = FontWeight.Bold,
+                    color = colores.error
+                )
+                Text(
+                    text = loreTexto(
+                        "Quedan $horasTexto para medianoche. Completa 1 misión hoy.",
+                        "$horasTexto left until midnight. Complete 1 quest today."
+                    ),
+                    style = MaterialTheme.typography.bodySmall.conNumerosTabulares(),
+                    color = colores.textoPrincipal
+                )
+            }
+            Icon(
+                imageVector = LoreIcons.FlechaDerecha,
+                contentDescription = null,
+                tint = colores.error,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TarjetaCofreDomingo(
+    estado: EstadoCofreDomingo,
+    esIngles: Boolean,
+    reducirAnimaciones: Boolean,
+    onReclamar: () -> Unit
+) {
+    val colores = LocalLoreColors.current
+    val bordeSutil = colores.bordeSutilDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
+    val iniciales = if (esIngles) InicialesSemanaEn else InicialesSemanaEs
+
+    val progresoAnimado by animateFloatAsState(
+        targetValue = estado.progreso,
+        animationSpec = if (reducirAnimaciones) snap() else tween(500, easing = FastOutSlowInEasing),
+        label = "progresoCofreDomingo"
+    )
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = colores.superficie),
+        border = BorderStroke(
+            width = if (estado.puedeReclamar) bordeDestacado else bordeSutil,
+            color = when {
+                estado.puedeReclamar -> colores.acentoOro
+                estado.yaReclamadoEstaSemana -> colores.exito.copy(alpha = 0.7f)
+                else -> colores.borde
+            }
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (estado.puedeReclamar) 3.dp else 1.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (estado.puedeReclamar) colores.acentoOroSuave else colores.primarioSuave
+                    ) {
+                        Icon(
+                            imageVector = LoreIcons.Cofre,
+                            contentDescription = null,
+                            tint = if (estado.puedeReclamar) colores.acentoOro else colores.primario,
+                            modifier = Modifier.padding(7.dp).size(19.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = loreTexto("Cofre del Domingo", "Sunday Chest"),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colores.textoPrincipal
+                        )
+                        Text(
+                            text = when {
+                                estado.yaReclamadoEstaSemana -> loreTexto(
+                                    "Reclamado esta semana",
+                                    "Claimed this week"
+                                )
+                                estado.puedeReclamar -> loreTexto(
+                                    "¡Meta lograda! Botín semanal listo",
+                                    "Goal reached! Weekly loot ready"
+                                )
+                                else -> loreTexto(
+                                    "Completa ${lorePlural(estado.diasFaltantes, "día más", "días más", "more day", "more days")} esta semana",
+                                    "Complete ${lorePlural(estado.diasFaltantes, "día más", "días más", "more day", "more days")} this week"
+                                )
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (estado.yaReclamadoEstaSemana) colores.exito else colores.textoSecundario
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (estado.desbloqueado) colores.acentoOroSuave else colores.superficieSutil,
+                    border = BorderStroke(
+                        1.dp,
+                        if (estado.desbloqueado) colores.acentoOro else colores.borde
+                    )
+                ) {
+                    Text(
+                        text = "${estado.diasCumplidos.coerceAtMost(estado.metaDias)}/${estado.metaDias}",
+                        style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (estado.desbloqueado) colores.textoPrincipal else colores.primario,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                iniciales.forEachIndexed { indice, letra ->
+                    val cumplido = estado.diasActivosSemana.getOrElse(indice) { false }
+                    val esHoy = indice == estado.indiceDiaHoy
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        cumplido -> colores.acentoOro
+                                        esHoy -> colores.primarioSuave
+                                        else -> colores.superficieSutil
+                                    }
+                                )
+                                .border(
+                                    width = if (esHoy && !cumplido) 1.8.dp else 1.dp,
+                                    color = when {
+                                        cumplido -> colores.acentoOro
+                                        esHoy -> colores.primario
+                                        else -> colores.borde
+                                    },
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (cumplido) {
+                                Icon(
+                                    imageVector = LoreIcons.Completado,
+                                    contentDescription = null,
+                                    tint = colores.sobreAcentoOro,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = letra,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (esHoy) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = if (esHoy) colores.primario else colores.textoSecundario
+                                )
+                            }
+                        }
+                        Text(
+                            text = letra,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (esHoy) FontWeight.Bold else FontWeight.Normal,
+                            color = if (esHoy) colores.primario else colores.textoSecundario
+                        )
+                    }
+                }
+            }
+
+            BarraProgresoLore(
+                progreso = progresoAnimado,
+                alto = 6.dp,
+                colorIndicador = if (estado.yaReclamadoEstaSemana) colores.exito else colores.acentoOro,
+                colorRiel = colores.primarioSuave
+            )
+
+            if (estado.puedeReclamar) {
+                Button(
+                    onClick = onReclamar,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colores.acentoOro,
+                        contentColor = colores.sobreAcentoOro
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Icon(LoreIcons.Cofre, null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = loreTexto(
+                            "Reclamar Cofre (+200 XP · +1 Llave · +1 Escudo)",
+                            "Claim Chest (+200 XP · +1 Key · +1 Shield)"
+                        ),
+                        style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else if (!estado.yaReclamadoEstaSemana) {
+                Text(
+                    text = loreTexto(
+                        "Botín al cumplir 5 días: +200 XP · +100 monedas · +1 Llave · +1 Escudo.",
+                        "5-day reward: +200 XP · +100 coins · +1 Key · +1 Shield."
+                    ),
+                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                    color = colores.textoSecundario
+                )
             }
         }
     }

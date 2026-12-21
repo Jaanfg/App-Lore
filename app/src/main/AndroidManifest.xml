@@ -15,6 +15,20 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Enfoque en pantalla de bloqueo (Live Updates), Escudo Real (No Molestar) y NFC opcional -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.NFC" />
+
+    <!-- Hardware NFC estrictamente opcional (no filtra dispositivos sin NFC en Google Play) -->
+    <uses-feature
+        android:name="android.hardware.nfc"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.nfc.hce"
+        android:required="false" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -53,6 +67,53 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- Servicio en primer plano: Live Updates en pantalla de bloqueo + Escudo Real -->
+        <service
+            android:name=".service.EnfoqueForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Temporizador de enfoque en pantalla de bloqueo para sesiones de estudio" />
+        </service>
+
+        <!-- Servicio HCE opcional para Party Raid cooperativo por contacto NFC -->
+        <service
+            android:name=".nfc.PartyRaidHceService"
+            android:exported="true"
+            android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.nfc.cardemulation.host_apdu_service"
+                android:resource="@xml/apduservice_lore" />
+        </service>
+
+        <!-- Widget interactivo de racha y próxima entrega (Jetpack Glance) -->
+        <receiver
+            android:name=".widget.LoreRachaWidgetReceiver"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/lore_racha_widget_info" />
+        </receiver>
+
+        <!-- FileProvider para compartir la tarjeta Lore Wrapped (9:16) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/lore_file_paths" />
+        </provider>
     </application>
 
 </manifest>
