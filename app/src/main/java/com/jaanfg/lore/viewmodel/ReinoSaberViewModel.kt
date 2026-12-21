@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.jaanfg.lore.model.DatosLoreWrapped
 import com.jaanfg.lore.model.DivisionLiga
 import com.jaanfg.lore.model.JefeMundialEstado
+import com.jaanfg.lore.model.PaletaLoreWrapped
 import com.jaanfg.lore.model.ParticipanteLiga
 import com.jaanfg.lore.model.PerfilPublicoUsuario
 import com.jaanfg.lore.repository.ReinoSaberRepository
@@ -32,6 +33,7 @@ data class ReinoSaberUiState(
     val enviandoToqueUid: String? = null,
 
     val generandoWrapped: Boolean = false,
+    val paletaWrappedSeleccionada: PaletaLoreWrapped = PaletaLoreWrapped.PERGAMINO_CLASICO,
 
     val mensajeFeedback: String? = null,
     val mensajeError: String? = null
@@ -93,6 +95,10 @@ class ReinoSaberViewModel(
                 )
             }
         }
+    }
+
+    fun seleccionarPaletaWrapped(paleta: PaletaLoreWrapped) {
+        _uiState.update { it.copy(paletaWrappedSeleccionada = paleta) }
     }
 
     fun actualizarLigaSemanal(
@@ -267,16 +273,33 @@ class ReinoSaberViewModel(
         }
     }
 
-    fun compartirLoreWrapped(context: Context, datos: DatosLoreWrapped) {
+    fun compartirLoreWrapped(
+        context: Context,
+        datos: DatosLoreWrapped,
+        esPro: Boolean = false
+    ) {
         if (_uiState.value.generandoWrapped) return
+        val paletaElegida = _uiState.value.paletaWrappedSeleccionada
+        val paletaFinal = if (esPro || !paletaElegida.soloPro) {
+            paletaElegida
+        } else {
+            PaletaLoreWrapped.PERGAMINO_CLASICO
+        }
+
         viewModelScope.launch {
             _uiState.update { it.copy(generandoWrapped = true, mensajeError = null) }
-            LoreWrappedGenerator.generarYCompartirWrapped(context, datos).fold(
+            LoreWrappedGenerator.generarYCompartirWrapped(
+                context = context,
+                datos = datos,
+                paleta = paletaFinal,
+                esPro = esPro
+            ).fold(
                 onSuccess = {
+                    val detallePro = if (esPro) " sin marca de agua" else ""
                     _uiState.update {
                         it.copy(
                             generandoWrapped = false,
-                            mensajeFeedback = "Tarjeta Lore Wrapped 9:16 lista para compartir."
+                            mensajeFeedback = "Tarjeta Lore Wrapped 9:16$detallePro lista para compartir."
                         )
                     }
                 },

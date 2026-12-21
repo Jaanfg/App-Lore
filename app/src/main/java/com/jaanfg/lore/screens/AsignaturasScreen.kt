@@ -150,7 +150,7 @@ fun AsignaturasScreen(
                     }
                     .addOnFailureListener { err ->
                         asignaturaObjetivoSyllabus = null
-                        onErrorEscaner(err.localizedMessage ?: "No se pudo abrir el escáner de Google ML Kit.")
+                        onErrorEscaner(err.localizedMessage ?: "No se pudo abrir el escáner de Google.")
                     }
             }
         }

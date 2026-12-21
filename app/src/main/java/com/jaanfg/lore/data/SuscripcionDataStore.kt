@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
@@ -39,6 +40,10 @@ class SuscripcionDataStore(context: Context) {
             val ym = YearMonth.now(ZONA_CHILE)
             return String.format(Locale.US, "%04d-%02d", ym.year, ym.monthValue)
         }
+
+        fun obtenerClaveDiaActual(): String {
+            return LocalDate.now(ZONA_CHILE).toString()
+        }
     }
 
     private fun keyPro(uid: String) = booleanPreferencesKey("pro_activo_$uid")
@@ -50,6 +55,12 @@ class SuscripcionDataStore(context: Context) {
     private fun keyDebugSim(uid: String) = booleanPreferencesKey("debug_sim_$uid")
     private fun keyOcrMes(uid: String) = stringPreferencesKey("ocr_mes_$uid")
     private fun keyOcrUsos(uid: String) = intPreferencesKey("ocr_usos_$uid")
+
+    // Sprint 2: Bono mensual de 2 Escudos Pro, Rescate de Racha y Referidos
+    private fun keyEscudosProMes(uid: String) = stringPreferencesKey("escudos_pro_mes_$uid")
+    private fun keyRescateRachaDia(uid: String) = stringPreferencesKey("rescate_racha_dia_$uid")
+    private fun keyReferidoCanjeado(uid: String) = booleanPreferencesKey("referido_canjeado_$uid")
+    private fun keyDiasReferidoGanados(uid: String) = intPreferencesKey("dias_referido_ganados_$uid")
 
     suspend fun leerCacheSuscripcion(uid: String, permitirDebug: Boolean): CacheSuscripcionLocal {
         if (uid.isBlank()) return CacheSuscripcionLocal()
@@ -110,6 +121,58 @@ class SuscripcionDataStore(context: Context) {
             prefs[keyOcrUsos(uid)] = nuevoTotal
         }
         return nuevoTotal
+    }
+
+    /**
+     * Devuelve true solo la primera vez en el mes actual para entregar los +2 Escudos Pro.
+     */
+    suspend fun reclamarBonoMensualEscudosProSiCorresponde(
+        uid: String,
+        claveMes: String = obtenerClaveMesActual()
+    ): Boolean {
+        if (uid.isBlank()) return false
+        var correspondeEntregar = false
+        dataStore.edit { prefs ->
+            val mesEntregado = prefs[keyEscudosProMes(uid)].orEmpty()
+            if (mesEntregado != claveMes) {
+                prefs[keyEscudosProMes(uid)] = claveMes
+                correspondeEntregar = true
+            }
+        }
+        return correspondeEntregar
+    }
+
+    suspend fun yaRescatoRachaHoy(uid: String, claveDia: String = obtenerClaveDiaActual()): Boolean {
+        if (uid.isBlank()) return false
+        val prefs = dataStore.data.first()
+        return prefs[keyRescateRachaDia(uid)].orEmpty() == claveDia
+    }
+
+    suspend fun marcarRescateRachaHoy(uid: String, claveDia: String = obtenerClaveDiaActual()) {
+        if (uid.isBlank()) return
+        dataStore.edit { prefs ->
+            prefs[keyRescateRachaDia(uid)] = claveDia
+        }
+    }
+
+    suspend fun yaCanjeoReferido(uid: String): Boolean {
+        if (uid.isBlank()) return false
+        val prefs = dataStore.data.first()
+        return prefs[keyReferidoCanjeado(uid)] ?: false
+    }
+
+    suspend fun marcarReferidoCanjeado(uid: String, diasAcumulados: Int) {
+        if (uid.isBlank()) return
+        dataStore.edit { prefs ->
+            prefs[keyReferidoCanjeado(uid)] = true
+            prefs[keyDiasReferidoGanados(uid)] = diasAcumulados.coerceIn(0, 30)
+        }
+    }
+
+    suspend fun leerDiasReferidoGanados(uid: String): Int {
+        if (uid.isBlank()) return 0
+        val prefs = dataStore.data.first()
+        return (prefs[keyDiasReferidoGanados(uid)] ?: 0).coerceIn(0, 30)
     }
 
     suspend fun limpiarCacheUsuario(uid: String) {

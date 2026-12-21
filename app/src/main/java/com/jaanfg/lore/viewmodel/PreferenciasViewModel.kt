@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.jaanfg.lore.model.EscalaTextoLore
 import com.jaanfg.lore.model.IdiomaLore
+import com.jaanfg.lore.model.MarcoAvatarLore
 import com.jaanfg.lore.model.PreferenciasLore
+import com.jaanfg.lore.model.TemaVisualLore
 import com.jaanfg.lore.repository.PreferenciasRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +50,14 @@ class PreferenciasViewModel(
 
     fun cambiarIdioma(idioma: IdiomaLore) {
         viewModelScope.launch { repository.actualizarIdioma(idioma) }
+    }
+
+    fun cambiarTemaVisual(tema: TemaVisualLore) {
+        viewModelScope.launch { repository.actualizarTemaVisual(tema) }
+    }
+
+    fun cambiarMarcoAvatar(marco: MarcoAvatarLore) {
+        viewModelScope.launch { repository.actualizarMarcoAvatar(marco) }
     }
 
     fun restablecerTodo() {

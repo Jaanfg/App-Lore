@@ -20,8 +20,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,11 +42,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.google.firebase.firestore.FirebaseFirestore
 import com.jaanfg.lore.audio.EfectoSonidoLore
 import com.jaanfg.lore.audio.LocalLoreFeedback
 import com.jaanfg.lore.audio.PatronHapticoLore
+import com.jaanfg.lore.components.DialogoPreviaMarcoPro
+import com.jaanfg.lore.components.MarcoAvatarPro
+import com.jaanfg.lore.model.ContextoPaywallPro
 import com.jaanfg.lore.model.HazanaGremio
 import com.jaanfg.lore.model.IdiomaLore
+import com.jaanfg.lore.model.MarcoAvatarLore
 import com.jaanfg.lore.model.MensajeChatGremio
 import com.jaanfg.lore.model.PerfilPublicoUsuario
 import com.jaanfg.lore.model.ResumenChatGremio
@@ -54,6 +61,7 @@ import com.jaanfg.lore.ui.theme.*
 import com.jaanfg.lore.util.ProximidadGpsHelper
 import com.jaanfg.lore.viewmodel.AuthUiState
 import com.jaanfg.lore.viewmodel.GremioUiState
+import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -134,9 +142,14 @@ fun GremioScreen(
     onCerrarPerfilAmigo: () -> Unit,
     onAbrirChat: (String) -> Unit,
     onLimpiarMensajes: () -> Unit,
-    onVolver: () -> Unit
+    onVolver: () -> Unit,
+    marcoPropio: MarcoAvatarLore = MarcoAvatarLore.CLASICO,
+    onEquiparMarcoAvatar: (MarcoAvatarLore) -> Unit = {},
+    onAbrirPaywall: (ContextoPaywallPro) -> Unit = {}
 ) {
     val colores = LocalLoreColors.current
+    val esPro = LocalLorePlan.current.esPro
+    val marcoEfectivoPropio = if (esPro) marcoPropio else MarcoAvatarLore.CLASICO
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
@@ -147,9 +160,63 @@ fun GremioScreen(
     var consultaAmigo by remember { mutableStateOf("") }
     var hazanaAEliminar by remember { mutableStateOf<HazanaGremio?>(null) }
     var amigoAEliminar by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var previaMarcoAmigo by remember { mutableStateOf<Pair<MarcoAvatarLore, String>?>(null) }
+
+    // Caché ligera en memoria de marcos Pro públicos de amigos/autores visibles
+    val marcosPorUid = remember { mutableStateMapOf<String, MarcoAvatarLore>() }
+    val uidsParaConsultar = remember(
+        authState.amigos,
+        gremioState.hazanasVisibles,
+        authState.resultadosBusquedaAmigos,
+        gremioState.usuariosCercanos,
+        authState.perfilAmigoSeleccionado
+    ) {
+        buildSet {
+            authState.amigos.forEach { add(it.uid) }
+            gremioState.hazanasVisibles.forEach { add(it.autorUid) }
+            authState.resultadosBusquedaAmigos.forEach { add(it.uid) }
+            gremioState.usuariosCercanos.forEach { add(it.perfil.uid) }
+            authState.perfilAmigoSeleccionado?.let { add(it.uid) }
+        }.filter { it.isNotBlank() && it != authState.uid }
+    }
+
+    LaunchedEffect(uidsParaConsultar) {
+        val db = FirebaseFirestore.getInstance()
+        val faltantes = uidsParaConsultar.filter { !marcosPorUid.containsKey(it) }
+        faltantes.forEach { uid ->
+            val clave = runCatching {
+                db.collection("usuarios_publicos")
+                    .document(uid)
+                    .get()
+                    .await()
+                    .getString("marcoAvatarClave")
+            }.getOrNull()
+            marcosPorUid[uid] = MarcoAvatarLore.desdeClave(clave)
+        }
+    }
+
+    fun resolverMarcoUsuario(uid: String, marcoModelo: MarcoAvatarLore = MarcoAvatarLore.CLASICO): MarcoAvatarLore {
+        if (uid == authState.uid) return marcoEfectivoPropio
+        if (marcoModelo != MarcoAvatarLore.CLASICO) return marcoModelo
+        return marcosPorUid[uid] ?: MarcoAvatarLore.CLASICO
+    }
 
     val mensajeInfo = gremioState.mensajeFeedback ?: authState.mensajePerfil
     val mensajeError = gremioState.mensajeError ?: authState.mensajeError
+
+    // Vista previa de Contagio Social sobre tu propio avatar
+    previaMarcoAmigo?.let { (marcoAmigo, nombreAmigo) ->
+        DialogoPreviaMarcoPro(
+            marco = marcoAmigo,
+            miAvatarModel = authState.avatarParaMostrar,
+            misIniciales = authState.datosPrivados.iniciales,
+            esPro = esPro,
+            nombreAmigoPropietario = nombreAmigo,
+            onEquiparMarco = onEquiparMarcoAvatar,
+            onAbrirPaywall = onAbrirPaywall,
+            onCerrar = { previaMarcoAmigo = null }
+        )
+    }
 
     if (mostrarDialogoPublicar) {
         DialogoPublicarHazana(
@@ -166,12 +233,20 @@ fun GremioScreen(
         val yaEsAmigo = authState.perfilPublico.amigosUids.contains(amigo.uid)
         val solicitudRecibida = gremioState.obtenerSolicitudRecibidaDe(amigo.uid)
         val solicitudEnviada = gremioState.obtenerSolicitudEnviadaA(amigo.uid)
+        val marcoAmigo = resolverMarcoUsuario(amigo.uid, amigo.marcoAvatar)
 
         DialogoPerfilAmigoGremio(
             amigo = amigo,
+            marcoAmigo = marcoAmigo,
             esAmigo = yaEsAmigo,
             solicitudRecibida = solicitudRecibida,
             solicitudEnviada = solicitudEnviada,
+            onProbarMarcoAmigo = {
+                if (marcoAmigo.soloPro) {
+                    onCerrarPerfilAmigo()
+                    previaMarcoAmigo = marcoAmigo to amigo.etiquetaPrincipal
+                }
+            },
             onChatear = {
                 onCerrarPerfilAmigo()
                 onAbrirChat(amigo.uid)
@@ -412,6 +487,7 @@ fun GremioScreen(
                             uidActual = gremioState.uidActual,
                             cargando = gremioState.cargandoTablon,
                             esIngles = esIngles,
+                            resolverMarco = { uid -> resolverMarcoUsuario(uid) },
                             onPublicarClick = { mostrarDialogoPublicar = true },
                             onAlternarAplauso = { hazana ->
                                 feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.7f)
@@ -420,6 +496,11 @@ fun GremioScreen(
                             onSolicitarEliminarHazana = { hazanaAEliminar = it },
                             onVerPerfilAutor = { autorUid ->
                                 if (autorUid != gremioState.uidActual) onAbrirPerfilAmigo(autorUid)
+                            },
+                            onProbarMarcoAutor = { marco, nombreAutor ->
+                                if (marco.soloPro) {
+                                    previaMarcoAmigo = marco to nombreAutor
+                                }
                             },
                             modifier = Modifier.weight(1f)
                         )
@@ -432,6 +513,7 @@ fun GremioScreen(
                             amigos = authState.amigos,
                             cargando = gremioState.cargandoChats,
                             esIngles = esIngles,
+                            resolverMarco = { amigo -> resolverMarcoUsuario(amigo.uid, amigo.marcoAvatar) },
                             onAbrirChat = onAbrirChat,
                             onIrAAmigos = { pestanaActiva = PestanaGremio.AMIGOS },
                             modifier = Modifier.weight(1f)
@@ -444,6 +526,7 @@ fun GremioScreen(
                             gremioState = gremioState,
                             consultaAmigo = consultaAmigo,
                             esIngles = esIngles,
+                            resolverMarco = { perfil -> resolverMarcoUsuario(perfil.uid, perfil.marcoAvatar) },
                             onConsultaCambio = {
                                 consultaAmigo = it
                                 if (it.isBlank()) onLimpiarBusquedaAmigos()
@@ -454,6 +537,11 @@ fun GremioScreen(
                                 onLimpiarBusquedaAmigos()
                             },
                             onVerPerfil = onAbrirPerfilAmigo,
+                            onProbarMarcoAmigo = { marco, nombre ->
+                                if (marco.soloPro) {
+                                    previaMarcoAmigo = marco to nombre
+                                }
+                            },
                             onChatear = onAbrirChat,
                             onEnviarSolicitud = onEnviarSolicitudAmistad,
                             onAceptarSolicitud = onAceptarSolicitudAmistad,
@@ -576,10 +664,12 @@ private fun ContenidoTablonGremio(
     uidActual: String,
     cargando: Boolean,
     esIngles: Boolean,
+    resolverMarco: (String) -> MarcoAvatarLore,
     onPublicarClick: () -> Unit,
     onAlternarAplauso: (HazanaGremio) -> Unit,
     onSolicitarEliminarHazana: (HazanaGremio) -> Unit,
     onVerPerfilAutor: (String) -> Unit,
+    onProbarMarcoAutor: (MarcoAvatarLore, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
@@ -661,14 +751,17 @@ private fun ContenidoTablonGremio(
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
                 items(hazanas, key = { it.id }) { hazana ->
+                    val marcoAutor = resolverMarco(hazana.autorUid)
                     TarjetaHazanaGremio(
                         hazana = hazana,
+                        marcoAutor = marcoAutor,
                         esPropia = hazana.autorUid == uidActual,
                         yaAplaudio = hazana.aplausosUids.contains(uidActual),
                         esIngles = esIngles,
                         onAplaudir = { onAlternarAplauso(hazana) },
                         onSolicitarEliminar = { onSolicitarEliminarHazana(hazana) },
-                        onVerAutor = { onVerPerfilAutor(hazana.autorUid) }
+                        onVerAutor = { onVerPerfilAutor(hazana.autorUid) },
+                        onProbarMarco = { onProbarMarcoAutor(marcoAutor, hazana.autorNombre) }
                     )
                 }
             }
@@ -679,12 +772,14 @@ private fun ContenidoTablonGremio(
 @Composable
 private fun TarjetaHazanaGremio(
     hazana: HazanaGremio,
+    marcoAutor: MarcoAvatarLore,
     esPropia: Boolean,
     yaAplaudio: Boolean,
     esIngles: Boolean,
     onAplaudir: () -> Unit,
     onSolicitarEliminar: () -> Unit,
-    onVerAutor: () -> Unit
+    onVerAutor: () -> Unit,
+    onProbarMarco: () -> Unit
 ) {
     val colores = LocalLoreColors.current
     val bordeSutil = colores.bordeSutilDp.dp
@@ -711,29 +806,50 @@ private fun TarjetaHazanaGremio(
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .clickable(enabled = !esPropia, onClick = onVerAutor)
+                        .clickable(enabled = !esPropia) {
+                            if (marcoAutor.soloPro) onProbarMarco() else onVerAutor()
+                        }
                 ) {
-                    AvatarCircularLore(
+                    MarcoAvatarPro(
                         avatarModel = hazana.autorFotoUrl.takeIf { it.isNotBlank() },
                         iniciales = hazana.inicialesAutor,
                         tamano = 40.dp,
-                        colorBorde = colores.acentoOro,
+                        marco = marcoAutor,
+                        colorBordeClasico = colores.acentoOro,
                         fondoIniciales = colores.primarioSuave,
                         colorIniciales = colores.primario
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (esPropia) {
-                            loreTexto("${hazana.autorNombre} (Tú)", "${hazana.autorNombre} (You)")
-                        } else {
-                            hazana.autorNombre
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colores.textoPrincipal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(enabled = !esPropia, onClick = onVerAutor)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = if (esPropia) {
+                                loreTexto("${hazana.autorNombre} (Tú)", "${hazana.autorNombre} (You)")
+                            } else {
+                                hazana.autorNombre
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colores.textoPrincipal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (marcoAutor.soloPro) {
+                            Icon(
+                                imageVector = Icons.Rounded.WorkspacePremium,
+                                contentDescription = "Lore Pro",
+                                tint = Color(marcoAutor.colorPrimarioHex),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
                     Text(
                         text = formatearMarcaTiempo(hazana.creadoEn, esIngles),
                         style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
@@ -829,6 +945,7 @@ private fun ContenidoChatsGremio(
     amigos: List<PerfilPublicoUsuario>,
     cargando: Boolean,
     esIngles: Boolean,
+    resolverMarco: (PerfilPublicoUsuario) -> MarcoAvatarLore,
     onAbrirChat: (String) -> Unit,
     onIrAAmigos: () -> Unit,
     modifier: Modifier = Modifier
@@ -899,6 +1016,7 @@ private fun ContenidoChatsGremio(
         items(listaOrdenada, key = { it.uid }) { amigo ->
             val resumen = chatsPorAmigo[amigo.uid]
             val noLeidos = resumen?.obtenerNoLeidos(uidPropio) ?: 0
+            val marcoAmigo = resolverMarco(amigo)
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -922,11 +1040,12 @@ private fun ContenidoChatsGremio(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    AvatarCircularLore(
+                    MarcoAvatarPro(
                         avatarModel = amigo.fotoUrl.takeIf { it.isNotBlank() },
                         iniciales = amigo.iniciales,
                         tamano = 48.dp,
-                        colorBorde = colores.acentoOro,
+                        marco = marcoAmigo,
+                        colorBordeClasico = colores.acentoOro,
                         fondoIniciales = colores.primarioSuave,
                         colorIniciales = colores.primario
                     )
@@ -986,10 +1105,12 @@ private fun ContenidoAmigosGremio(
     gremioState: GremioUiState,
     consultaAmigo: String,
     esIngles: Boolean,
+    resolverMarco: (PerfilPublicoUsuario) -> MarcoAvatarLore,
     onConsultaCambio: (String) -> Unit,
     onBuscarAmigos: () -> Unit,
     onLimpiarBusqueda: () -> Unit,
     onVerPerfil: (String) -> Unit,
+    onProbarMarcoAmigo: (MarcoAvatarLore, String) -> Unit,
     onChatear: (String) -> Unit,
     onEnviarSolicitud: (PerfilPublicoUsuario) -> Unit,
     onAceptarSolicitud: (SolicitudAmistad) -> Unit,
@@ -1136,9 +1257,11 @@ private fun ContenidoAmigosGremio(
                             val yaEsAmigo = authState.perfilPublico.amigosUids.contains(candidato.uid)
                             val solicitudRecibida = gremioState.obtenerSolicitudRecibidaDe(candidato.uid)
                             val solicitudEnviada = gremioState.obtenerSolicitudEnviadaA(candidato.uid)
+                            val marcoCandidato = resolverMarco(candidato)
 
                             FilaResultadoBusquedaAmigo(
                                 usuario = candidato,
+                                marcoUsuario = marcoCandidato,
                                 esAmigo = yaEsAmigo,
                                 solicitudRecibida = solicitudRecibida,
                                 solicitudEnviada = solicitudEnviada,
@@ -1146,6 +1269,7 @@ private fun ContenidoAmigosGremio(
                                         gremioState.procesandoSolicitudId == solicitudRecibida?.id ||
                                         gremioState.procesandoSolicitudId == solicitudEnviada?.id,
                                 onVerPerfil = { onVerPerfil(candidato.uid) },
+                                onProbarMarco = { onProbarMarcoAmigo(marcoCandidato, candidato.etiquetaPrincipal) },
                                 onChatear = { onChatear(candidato.uid) },
                                 onEnviarSolicitud = { onEnviarSolicitud(candidato) },
                                 onAceptarSolicitud = { solicitudRecibida?.let(onAceptarSolicitud) },
@@ -1441,9 +1565,11 @@ private fun ContenidoAmigosGremio(
                                 distanciaMetros = cercano.distanciaMetros,
                                 esIngles = esIngles
                             )
+                            val marcoCandidato = resolverMarco(candidato)
 
                             FilaResultadoBusquedaAmigo(
                                 usuario = candidato,
+                                marcoUsuario = marcoCandidato,
                                 esAmigo = yaEsAmigo,
                                 solicitudRecibida = solicitudRecibida,
                                 solicitudEnviada = solicitudEnviada,
@@ -1452,6 +1578,7 @@ private fun ContenidoAmigosGremio(
                                         gremioState.procesandoSolicitudId == solicitudEnviada?.id,
                                 etiquetaDistancia = etiquetaDistancia,
                                 onVerPerfil = { onVerPerfil(candidato.uid) },
+                                onProbarMarco = { onProbarMarcoAmigo(marcoCandidato, candidato.etiquetaPrincipal) },
                                 onChatear = { onChatear(candidato.uid) },
                                 onEnviarSolicitud = { onEnviarSolicitud(candidato) },
                                 onAceptarSolicitud = { solicitudRecibida?.let(onAceptarSolicitud) },
@@ -1611,9 +1738,12 @@ private fun ContenidoAmigosGremio(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         authState.amigos.forEach { amigo ->
+                            val marcoAmigo = resolverMarco(amigo)
                             FilaAmigoGremio(
                                 usuario = amigo,
+                                marcoUsuario = marcoAmigo,
                                 onVerPerfil = { onVerPerfil(amigo.uid) },
+                                onProbarMarco = { onProbarMarcoAmigo(marcoAmigo, amigo.etiquetaPrincipal) },
                                 onChatear = { onChatear(amigo.uid) },
                                 onSolicitarEliminar = {
                                     onSolicitarEliminarAmigo(amigo.uid, amigo.etiquetaPrincipal)
@@ -1630,12 +1760,14 @@ private fun ContenidoAmigosGremio(
 @Composable
 private fun FilaResultadoBusquedaAmigo(
     usuario: PerfilPublicoUsuario,
+    marcoUsuario: MarcoAvatarLore,
     esAmigo: Boolean,
     solicitudRecibida: SolicitudAmistad?,
     solicitudEnviada: SolicitudAmistad?,
     procesando: Boolean,
     etiquetaDistancia: String? = null,
     onVerPerfil: () -> Unit,
+    onProbarMarco: () -> Unit,
     onChatear: () -> Unit,
     onEnviarSolicitud: () -> Unit,
     onAceptarSolicitud: () -> Unit,
@@ -1660,14 +1792,21 @@ private fun FilaResultadoBusquedaAmigo(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            AvatarCircularLore(
-                avatarModel = usuario.fotoUrl.takeIf { it.isNotBlank() },
-                iniciales = usuario.iniciales,
-                tamano = 42.dp,
-                colorBorde = colores.acentoOro,
-                fondoIniciales = colores.primarioSuave,
-                colorIniciales = colores.primario
-            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(enabled = marcoUsuario.soloPro, onClick = onProbarMarco)
+            ) {
+                MarcoAvatarPro(
+                    avatarModel = usuario.fotoUrl.takeIf { it.isNotBlank() },
+                    iniciales = usuario.iniciales,
+                    tamano = 42.dp,
+                    marco = marcoUsuario,
+                    colorBordeClasico = colores.acentoOro,
+                    fondoIniciales = colores.primarioSuave,
+                    colorIniciales = colores.primario
+                )
+            }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = usuario.etiquetaPrincipal,
@@ -1758,7 +1897,9 @@ private fun FilaResultadoBusquedaAmigo(
 @Composable
 private fun FilaAmigoGremio(
     usuario: PerfilPublicoUsuario,
+    marcoUsuario: MarcoAvatarLore,
     onVerPerfil: () -> Unit,
+    onProbarMarco: () -> Unit,
     onChatear: () -> Unit,
     onSolicitarEliminar: () -> Unit
 ) {
@@ -1779,22 +1920,43 @@ private fun FilaAmigoGremio(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            AvatarCircularLore(
-                avatarModel = usuario.fotoUrl.takeIf { it.isNotBlank() },
-                iniciales = usuario.iniciales,
-                tamano = 42.dp,
-                colorBorde = colores.acentoOro,
-                fondoIniciales = colores.primarioSuave,
-                colorIniciales = colores.primario
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = usuario.etiquetaPrincipal,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colores.textoPrincipal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(enabled = marcoUsuario.soloPro, onClick = onProbarMarco)
+            ) {
+                MarcoAvatarPro(
+                    avatarModel = usuario.fotoUrl.takeIf { it.isNotBlank() },
+                    iniciales = usuario.iniciales,
+                    tamano = 42.dp,
+                    marco = marcoUsuario,
+                    colorBordeClasico = colores.acentoOro,
+                    fondoIniciales = colores.primarioSuave,
+                    colorIniciales = colores.primario
                 )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = usuario.etiquetaPrincipal,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colores.textoPrincipal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (marcoUsuario.soloPro) {
+                        Icon(
+                            imageVector = Icons.Rounded.WorkspacePremium,
+                            contentDescription = "Lore Pro",
+                            tint = Color(marcoUsuario.colorPrimarioHex),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
                 val subdetalle = listOf(
                     if (usuario.nombreUsuario.isNotBlank()) "@${usuario.nombreUsuario}" else "",
                     usuario.institucion
@@ -1923,9 +2085,11 @@ private fun DialogoPublicarHazana(
 @Composable
 private fun DialogoPerfilAmigoGremio(
     amigo: PerfilPublicoUsuario,
+    marcoAmigo: MarcoAvatarLore,
     esAmigo: Boolean,
     solicitudRecibida: SolicitudAmistad?,
     solicitudEnviada: SolicitudAmistad?,
+    onProbarMarcoAmigo: () -> Unit,
     onChatear: () -> Unit,
     onEnviarSolicitud: () -> Unit,
     onAceptarSolicitud: () -> Unit,
@@ -1943,7 +2107,7 @@ private fun DialogoPerfilAmigoGremio(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
-            border = BorderStroke(bordeDestacado, colores.acentoOro)
+            border = BorderStroke(bordeDestacado, if (marcoAmigo.soloPro) Color(marcoAmigo.colorPrimarioHex) else colores.acentoOro)
         ) {
             Column(
                 modifier = Modifier
@@ -1953,14 +2117,21 @@ private fun DialogoPerfilAmigoGremio(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AvatarCircularLore(
-                        avatarModel = amigo.fotoUrl.takeIf { it.isNotBlank() },
-                        iniciales = amigo.iniciales,
-                        tamano = 58.dp,
-                        colorBorde = colores.acentoOro,
-                        fondoIniciales = colores.primarioSuave,
-                        colorIniciales = colores.primario
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(enabled = marcoAmigo.soloPro, onClick = onProbarMarcoAmigo)
+                    ) {
+                        MarcoAvatarPro(
+                            avatarModel = amigo.fotoUrl.takeIf { it.isNotBlank() },
+                            iniciales = amigo.iniciales,
+                            tamano = 58.dp,
+                            marco = marcoAmigo,
+                            colorBordeClasico = colores.acentoOro,
+                            fondoIniciales = colores.primarioSuave,
+                            colorIniciales = colores.primario
+                        )
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(amigo.etiquetaPrincipal, style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal)
                         if (amigo.nombreUsuario.isNotBlank()) {
@@ -1976,6 +2147,45 @@ private fun DialogoPerfilAmigoGremio(
                     }
                     IconButton(onClick = onCerrar) {
                         Icon(LoreIcons.Cerrar, loreTexto("Cerrar", "Close"), tint = colores.textoSecundario)
+                    }
+                }
+
+                // Contagio social: invitación a probar el marco Pro del amigo sobre tu avatar
+                if (marcoAmigo.soloPro) {
+                    val colorMarco = Color(marcoAmigo.colorPrimarioHex)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onProbarMarcoAmigo),
+                        shape = RoundedCornerShape(12.dp),
+                        color = colorMarco.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, colorMarco)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = colorMarco,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = loreTexto(
+                                    "Marco Pro \"${marcoAmigo.tituloEs}\" · Toca para probarlo en tu avatar",
+                                    "Pro Frame \"${marcoAmigo.tituloEn}\" · Tap to preview on your avatar"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colores.textoPrincipal,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 
@@ -2173,7 +2383,6 @@ fun ChatGremioScreen(
     var textoMensaje by remember { mutableStateOf("") }
     var borradorPendiente by remember { mutableStateOf("") }
 
-    // Si falla el envío en la nube, recupera el mensaje para que el usuario no tenga que reescribirlo
     LaunchedEffect(gremioState.enviandoMensaje, gremioState.mensajeError) {
         if (!gremioState.enviandoMensaje && gremioState.mensajeError != null && borradorPendiente.isNotBlank()) {
             if (textoMensaje.isBlank()) {

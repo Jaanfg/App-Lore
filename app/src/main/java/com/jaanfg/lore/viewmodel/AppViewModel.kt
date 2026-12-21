@@ -39,6 +39,13 @@ private data class MetricasTableroLogros(
     val sincronizado: Boolean = false
 )
 
+private data class SnapshotObservacionApp(
+    val misiones: List<Item>,
+    val progreso: ProgresoUsuario,
+    val metricasTablero: MetricasTableroLogros,
+    val fechasRescatadas: Set<String>
+)
+
 class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
     companion object {
@@ -77,6 +84,7 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
     private val _metricasTablero = MutableStateFlow(MetricasTableroLogros())
+    private val _fechasRescatadas = MutableStateFlow<Set<String>>(emptySet())
     private val progresoMutex = Mutex()
 
     private val localeChile: Locale = Locale.Builder().setLanguage("es").setRegion("CL").build()
@@ -94,6 +102,76 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
     fun actualizarEstadoPro(esPro: Boolean) {
         esUsuarioPro = esPro
+    }
+
+    fun cargarFechasRescatadas(fechas: Set<String>) {
+        val limpias = fechas.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        if (_fechasRescatadas.value != limpias) {
+            _fechasRescatadas.value = limpias
+        }
+    }
+
+    fun acreditarEscudosMensualesPro(cantidad: Int = 2) {
+        if (userIdActual.isBlank() || cantidad <= 0) return
+        viewModelScope.launch {
+            progresoMutex.withLock {
+                val progreso = repository.obtenerProgresoActual(userIdActual)
+                repository.guardarProgreso(
+                    progreso.copy(escudosRacha = progreso.escudosRacha + cantidad)
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    mensajeRecompensa = "Bono mensual Lore Pro: +$cantidad Escudos de Racha acreditados en tu inventario."
+                )
+            }
+        }
+    }
+
+    fun rescatarRacha24h(
+        fechaAyerFaltante: String,
+        esPro: Boolean,
+        onRescateExitoso: (String) -> Unit
+    ) {
+        val fechaLimpia = fechaAyerFaltante.trim()
+        if (userIdActual.isBlank() || fechaLimpia.isBlank()) return
+
+        viewModelScope.launch {
+            var rescatada = false
+            var mensajeFinal = ""
+
+            progresoMutex.withLock {
+                val progreso = repository.obtenerProgresoActual(userIdActual)
+                if (!esPro && progreso.escudosRacha <= 0) {
+                    mensajeFinal = "Necesitas un Escudo de Racha o activar Lore Pro para rescatar tu racha."
+                    return@withLock
+                }
+
+                if (progreso.escudosRacha > 0) {
+                    repository.guardarProgreso(
+                        progreso.copy(escudosRacha = (progreso.escudosRacha - 1).coerceAtLeast(0))
+                    )
+                    mensajeFinal = if (esPro) {
+                        "¡Racha rescatada con Lore Pro! Se utilizó 1 Escudo de Racha."
+                    } else {
+                        "¡Racha rescatada! Se utilizó 1 Escudo de Racha de tu inventario."
+                    }
+                } else {
+                    // Rescate de cortesía incluido para miembros Lore Pro dentro de la ventana de 24 h
+                    mensajeFinal = "¡Racha rescatada con el beneficio de protección 24 h de Lore Pro!"
+                }
+                rescatada = true
+            }
+
+            if (rescatada) {
+                _fechasRescatadas.update { it + fechaLimpia }
+                onRescateExitoso(fechaLimpia)
+            }
+
+            if (mensajeFinal.isNotBlank()) {
+                _uiState.update { it.copy(mensajeRecompensa = mensajeFinal) }
+            }
+        }
     }
 
     private fun ProgresoUsuario.esVacioPorDefecto(): Boolean {
@@ -130,6 +208,7 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         primeraCargaTablero = true
         nivelAnteriorRegistrado = null
         _metricasTablero.value = MetricasTableroLogros()
+        _fechasRescatadas.value = emptySet()
         _uiState.value = AppUiState()
 
         if (uid.isBlank()) return
@@ -178,15 +257,22 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
             combine(
                 repository.obtenerMisionesPorUsuario(uid),
                 repository.observarProgreso(uid),
-                _metricasTablero
-            ) { listaMisiones, progreso, metricasTablero ->
-                Triple(
-                    listaMisiones,
-                    progreso ?: ProgresoUsuario(userId = uid, tituloHeroe = TITULO_INICIAL_UNIVERSAL),
-                    metricasTablero
+                _metricasTablero,
+                _fechasRescatadas
+            ) { listaMisiones, progreso, metricasTablero, fechasRescatadas ->
+                SnapshotObservacionApp(
+                    misiones = listaMisiones,
+                    progreso = progreso ?: ProgresoUsuario(userId = uid, tituloHeroe = TITULO_INICIAL_UNIVERSAL),
+                    metricasTablero = metricasTablero,
+                    fechasRescatadas = fechasRescatadas
                 )
-            }.collect { (listaMisiones, progreso, metricasTablero) ->
-                actualizarEstado(listaMisiones, progreso, metricasTablero)
+            }.collect { snap ->
+                actualizarEstado(
+                    listaMisiones = snap.misiones,
+                    progreso = snap.progreso,
+                    metricasTablero = snap.metricasTablero,
+                    fechasRescatadas = snap.fechasRescatadas
+                )
             }
         }
     }
@@ -206,6 +292,7 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
             primeraCargaTablero = true
             nivelAnteriorRegistrado = null
             _metricasTablero.value = MetricasTableroLogros()
+            _fechasRescatadas.value = emptySet()
             _uiState.value = AppUiState()
         }
     }
@@ -298,7 +385,8 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
     private fun actualizarEstado(
         listaMisiones: List<Item>,
         progreso: ProgresoUsuario,
-        metricasTablero: MetricasTableroLogros
+        metricasTablero: MetricasTableroLogros,
+        fechasRescatadas: Set<String>
     ) {
         val xpMisiones = listaMisiones.filter { it.completada }.sumOf { it.xpOtorgada }
         val xpTotal = (xpMisiones + progreso.xpExtra).coerceAtLeast(0)
@@ -309,7 +397,7 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         val completadas = listaMisiones.count { it.completada }
         val pendientes = listaMisiones.count { !it.completada }
         val jefesDerrotados = listaMisiones.count { it.jefeDerrotado }
-        val (rachaCalculada, aseguradaHoy) = calcularRachaAutomatica(listaMisiones)
+        val (rachaCalculada, aseguradaHoy) = calcularRachaAutomatica(listaMisiones, fechasRescatadas)
 
         val logrosCalculados = construirLogros(
             totalMisiones = listaMisiones.size,
@@ -441,11 +529,16 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
     private fun obtenerFechaHoy(): String =
         crearFormatoFechaChile().format(Calendar.getInstance(zonaChile, localeChile).time)
 
-    private fun calcularRachaAutomatica(listaMisiones: List<Item>): Pair<Int, Boolean> {
-        val fechasUnicas = listaMisiones
-            .filter { it.completada && it.fechaCompletada.isNotBlank() }
-            .map { it.fechaCompletada.trim() }
-            .toSet()
+    private fun calcularRachaAutomatica(
+        listaMisiones: List<Item>,
+        fechasRescatadas: Set<String>
+    ): Pair<Int, Boolean> {
+        val fechasUnicas = (
+                listaMisiones
+                    .filter { it.completada && it.fechaCompletada.isNotBlank() }
+                    .map { it.fechaCompletada.trim() } +
+                        fechasRescatadas
+                ).toSet()
 
         val formato = crearFormatoFechaChile()
         val calendario = Calendar.getInstance(zonaChile, localeChile)

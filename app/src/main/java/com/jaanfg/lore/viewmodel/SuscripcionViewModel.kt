@@ -18,6 +18,7 @@ import com.jaanfg.lore.data.SuscripcionDataStore
 import com.jaanfg.lore.model.ContextoPaywallPro
 import com.jaanfg.lore.model.EstadoSuscripcionLore
 import com.jaanfg.lore.model.PlanLorePro
+import com.jaanfg.lore.repository.ReferidosLoreRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,7 +43,8 @@ private data class RespuestaValidacionServidor(
 )
 
 class SuscripcionViewModel(
-    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
+    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val referidosRepository: ReferidosLoreRepository = ReferidosLoreRepository()
 ) : ViewModel() {
 
     companion object {
@@ -66,7 +68,7 @@ class SuscripcionViewModel(
     private var billingManager: LoreBillingManager? = null
     private var firestoreListener: ListenerRegistration? = null
 
-    fun inicializar(context: Context, uid: String) {
+    fun inicializar(context: Context, uid: String, nombreVisible: String = "") {
         val ctx = context.applicationContext
         appContext = ctx
         if (dataStore == null) {
@@ -96,10 +98,20 @@ class SuscripcionViewModel(
                     validadoEnServidor = false,
                     simulacionDebugActiva = false,
                     escaneosOcrUsadosMes = 0,
+                    codigoReferidoPropio = "",
+                    referidoCanjeado = false,
+                    diasReferidoGanados = 0,
                     contextoPaywallActivo = null
                 )
             }
             return
+        }
+
+        val codigoPropio = referidosRepository.generarCodigoDeterministico(uid)
+        _uiState.update { it.copy(codigoReferidoPropio = codigoPropio) }
+
+        viewModelScope.launch {
+            referidosRepository.asegurarCodigoPublicado(uid, nombreVisible)
         }
 
         cargarCacheYCuotaLocal(ctx, uid)
@@ -118,6 +130,122 @@ class SuscripcionViewModel(
 
     fun cerrarPaywall() {
         _uiState.update { it.copy(contextoPaywallActivo = null) }
+    }
+
+    fun construirTextoInvitacion(esIngles: Boolean): String {
+        val codigo = _uiState.value.codigoReferidoPropio
+        if (codigo.isBlank()) return ""
+        return referidosRepository.construirTextoCompartir(codigo, esIngles)
+    }
+
+    fun canjearCodigoReferido(
+        context: Context,
+        codigoIngresado: String,
+        misionesCompletadas: Int
+    ) {
+        val uid = uidActual
+        if (uid.isBlank() || _uiState.value.procesandoReferido) return
+
+        val codigoNormalizado = referidosRepository.normalizarCodigo(codigoIngresado)
+        if (codigoNormalizado == _uiState.value.codigoReferidoPropio) {
+            _uiState.update {
+                it.copy(mensajeError = "No puedes canjear tu propio código de invitación.")
+            }
+            return
+        }
+
+        val store = dataStore ?: SuscripcionDataStore(context.applicationContext).also { dataStore = it }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    procesandoReferido = true,
+                    mensajeError = null,
+                    mensajeFeedback = null
+                )
+            }
+
+            val res = referidosRepository.canjearCodigoEnServidor(
+                codigoIngresado = codigoNormalizado,
+                misionesCompletadas = misionesCompletadas
+            )
+
+            if (res.ok) {
+                val ahora = System.currentTimeMillis()
+                store.marcarReferidoCanjeado(uid, res.diasTotalesReferido)
+
+                val mantienePlay = _uiState.value.origen == "GOOGLE_PLAY" && _uiState.value.esPro
+                val origenFinal = if (mantienePlay) "GOOGLE_PLAY" else "REFERIDO"
+                val planFinal = if (mantienePlay) _uiState.value.planActivoId else "lore_pro_referido"
+
+                store.guardarCacheSuscripcion(
+                    uid = uid,
+                    cache = CacheSuscripcionLocal(
+                        esPro = true,
+                        planActivoId = planFinal,
+                        origen = origenFinal,
+                        expiraEnMs = res.expiraEnMs,
+                        actualizadoEnMs = ahora,
+                        validadoEnServidor = true,
+                        simulacionDebugActiva = false
+                    )
+                )
+
+                _uiState.update {
+                    it.copy(
+                        esPro = true,
+                        planActivoId = planFinal,
+                        origen = origenFinal,
+                        expiraEnMs = res.expiraEnMs,
+                        actualizadoEnMs = ahora,
+                        validadoEnServidor = true,
+                        simulacionDebugActiva = false,
+                        referidoCanjeado = true,
+                        diasReferidoGanados = res.diasTotalesReferido,
+                        procesandoReferido = false,
+                        mensajeFeedback = res.mensaje,
+                        mensajeError = null
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        procesandoReferido = false,
+                        mensajeError = res.mensaje
+                    )
+                }
+            }
+        }
+    }
+
+    fun verificarBonoMensualEscudosPro(
+        context: Context,
+        onEntregarEscudos: (Int) -> Unit
+    ) {
+        val uid = uidActual
+        if (uid.isBlank() || !_uiState.value.esPro) return
+        val store = dataStore ?: SuscripcionDataStore(context.applicationContext).also { dataStore = it }
+        viewModelScope.launch {
+            if (store.reclamarBonoMensualEscudosProSiCorresponde(uid)) {
+                onEntregarEscudos(2)
+            }
+        }
+    }
+
+    suspend fun yaRescatoRachaHoy(context: Context): Boolean {
+        val uid = uidActual
+        if (uid.isBlank()) return false
+        val store = dataStore ?: SuscripcionDataStore(context.applicationContext).also { dataStore = it }
+        return store.yaRescatoRachaHoy(uid)
+    }
+
+    fun marcarRescateRachaHoy(context: Context) {
+        val uid = uidActual
+        if (uid.isBlank()) return
+        val store = dataStore ?: SuscripcionDataStore(context.applicationContext).also { dataStore = it }
+        viewModelScope.launch {
+            store.marcarRescateRachaHoy(uid)
+        }
     }
 
     fun registrarEscaneoOcr(context: Context) {
@@ -190,7 +318,7 @@ class SuscripcionViewModel(
                     mensajeFeedback = if (activar) {
                         "Modo Lore Pro activado en entorno Debug."
                     } else {
-                        "Simulación Lore Pro desactivada (volviste a plan Gratis)."
+                        "Simulación Lore Pro desactivada."
                     },
                     mensajeError = null
                 )
@@ -389,6 +517,8 @@ class SuscripcionViewModel(
         viewModelScope.launch {
             val cache = store.leerCacheSuscripcion(uid, permitirDebug)
             val ocrUsados = store.leerEscaneosOcrMes(uid)
+            val referidoCanjeado = store.yaCanjeoReferido(uid)
+            val diasReferido = store.leerDiasReferidoGanados(uid)
             _uiState.update {
                 it.copy(
                     esPro = cache.esPro,
@@ -398,16 +528,14 @@ class SuscripcionViewModel(
                     actualizadoEnMs = cache.actualizadoEnMs,
                     validadoEnServidor = cache.validadoEnServidor,
                     simulacionDebugActiva = cache.simulacionDebugActiva,
-                    escaneosOcrUsadosMes = ocrUsados
+                    escaneosOcrUsadosMes = ocrUsados,
+                    referidoCanjeado = referidoCanjeado,
+                    diasReferidoGanados = diasReferido
                 )
             }
         }
     }
 
-    /**
-     * Escucha en modo SOLO LECTURA el bloque `suscripcionPro` escrito por el backend (Admin SDK).
-     * El cliente nunca escribe este campo en Firestore (blindaje M6).
-     */
     private fun observarEntitlementEnFirestore(context: Context, uid: String) {
         val store = dataStore ?: SuscripcionDataStore(context).also { dataStore = it }
         firestoreListener?.remove()
@@ -421,6 +549,7 @@ class SuscripcionViewModel(
                 val origen = mapa["origen"] as? String ?: "GOOGLE_PLAY"
                 val expiraEnMs = (mapa["expiraEnMs"] as? Number)?.toLong() ?: 0L
                 val actualizadoEnMs = (mapa["actualizadoEnMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
+                val diasReferidoSrv = (mapa["diasReferidoAcumulados"] as? Number)?.toInt() ?: _uiState.value.diasReferidoGanados
                 val vigente = expiraEnMs == 0L || expiraEnMs > System.currentTimeMillis()
                 val esProReal = activoServidor && vigente
 
@@ -446,7 +575,8 @@ class SuscripcionViewModel(
                             origen = if (esProReal) origen else "FREE",
                             expiraEnMs = if (esProReal) expiraEnMs else 0L,
                             actualizadoEnMs = actualizadoEnMs,
-                            validadoEnServidor = esProReal
+                            validadoEnServidor = esProReal,
+                            diasReferidoGanados = diasReferidoSrv.coerceIn(0, 30)
                         )
                     }
                 }

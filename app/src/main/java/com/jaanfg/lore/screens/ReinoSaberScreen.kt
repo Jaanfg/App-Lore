@@ -19,17 +19,24 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.LocalLibrary
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -39,10 +46,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.jaanfg.lore.audio.AmbienteEstudioLore
 import com.jaanfg.lore.audio.EfectoSonidoLore
 import com.jaanfg.lore.audio.LocalLoreFeedback
 import com.jaanfg.lore.audio.PatronHapticoLore
+import com.jaanfg.lore.audio.SonidoAmbientalPlayer
+import com.jaanfg.lore.components.SelectorPaletaWrappedCard
+import com.jaanfg.lore.model.ContextoPaywallPro
 import com.jaanfg.lore.model.DatosLoreWrapped
+import com.jaanfg.lore.model.PaletaLoreWrapped
 import com.jaanfg.lore.model.ParticipanteLiga
 import com.jaanfg.lore.nfc.EventoLecturaNfc
 import com.jaanfg.lore.nfc.NfcLoreHelper
@@ -71,6 +83,8 @@ fun ReinoSaberScreen(
     onAtacarJefeMundial: () -> Unit,
     onReclamarBotinJefe: () -> Unit,
     onCompartirWrapped: () -> Unit,
+    onSeleccionarPaletaWrapped: (PaletaLoreWrapped) -> Unit = {},
+    onAbrirPaywall: (ContextoPaywallPro) -> Unit = {},
     onRefrescarCapacidades: () -> Unit = {},
     onCambiarCompartirPresencia: (Boolean) -> Unit = {},
     onCambiarEscudoReal: (Boolean) -> Unit = {},
@@ -86,15 +100,25 @@ fun ReinoSaberScreen(
     onVolver: () -> Unit
 ) {
     val colores = LocalLoreColors.current
+    val planLore = LocalLorePlan.current
+    val esPro = planLore.esPro
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val feedback = LocalLoreFeedback.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val ambienteActivo by SonidoAmbientalPlayer.ambienteActivo.collectAsState()
 
     var pestanaActiva by remember { mutableStateOf(PestanaReinoSaber.LIGA) }
     var asignaturaSeleccionada by remember(asignaturasCursando) {
         mutableStateOf(asignaturasCursando.firstOrNull().orEmpty())
+    }
+
+    // Si pierde el estado Pro (ej. desactivar simulador Debug), detiene audio ambiental Pro
+    LaunchedEffect(esPro) {
+        if (!esPro && ambienteActivo != AmbienteEstudioLore.SILENCIO) {
+            SonidoAmbientalPlayer.detener()
+        }
     }
 
     // Refresca permisos DND y estado de NFC al volver desde Ajustes de Android
@@ -284,17 +308,34 @@ fun ReinoSaberScreen(
                     PestanaReinoSaber.EN_VIVO -> {
                         SeccionEnfoqueVivoYNfc(
                             enfoqueState = enfoqueState,
+                            esPro = esPro,
+                            ambienteActivo = ambienteActivo,
                             asignaturasCursando = asignaturasCursando,
                             asignaturaSeleccionada = asignaturaSeleccionada,
                             onSeleccionarAsignatura = { asignaturaSeleccionada = it },
+                            onSeleccionarAmbiente = { ambiente ->
+                                feedback.vibrar(PatronHapticoLore.LIGERO)
+                                if (ambiente != AmbienteEstudioLore.SILENCIO && !esPro) {
+                                    onAbrirPaywall(ContextoPaywallPro.MODO_ESCUDO)
+                                } else {
+                                    SonidoAmbientalPlayer.seleccionarAmbiente(ambiente)
+                                }
+                            },
                             onCambiarCompartirPresencia = onCambiarCompartirPresencia,
-                            onCambiarEscudoReal = onCambiarEscudoReal,
+                            onCambiarEscudoReal = { activar ->
+                                if (activar && !esPro) {
+                                    onAbrirPaywall(ContextoPaywallPro.MODO_ESCUDO)
+                                } else {
+                                    onCambiarEscudoReal(activar)
+                                }
+                            },
                             onIniciarBloque = { titulo, duracionSeg ->
                                 feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.IMPACTO, 0.7f)
                                 onIniciarBloqueVivo(titulo, asignaturaSeleccionada, duracionSeg)
                             },
                             onDetenerBloque = {
                                 feedback.vibrar(PatronHapticoLore.ERROR)
+                                SonidoAmbientalPlayer.detener()
                                 onDetenerBloqueVivo()
                             },
                             onIniciarVincularLlaveNfc = onIniciarVincularLlaveNfc,
@@ -309,7 +350,11 @@ fun ReinoSaberScreen(
                     PestanaReinoSaber.WRAPPED -> {
                         SeccionLoreWrapped(
                             datos = datosWrapped,
+                            paletaSeleccionada = uiState.paletaWrappedSeleccionada,
+                            esPro = esPro,
                             generando = uiState.generandoWrapped,
+                            onSeleccionarPaleta = onSeleccionarPaletaWrapped,
+                            onAbrirPaywall = onAbrirPaywall,
                             onCompartir = {
                                 feedback.feedbackEvento(EfectoSonidoLore.TROFEO, PatronHapticoLore.EXITO, 0.75f)
                                 onCompartirWrapped()
@@ -326,9 +371,12 @@ fun ReinoSaberScreen(
 @Composable
 private fun SeccionEnfoqueVivoYNfc(
     enfoqueState: EnfoqueAvanzadoUiState,
+    esPro: Boolean,
+    ambienteActivo: AmbienteEstudioLore,
     asignaturasCursando: List<String>,
     asignaturaSeleccionada: String,
     onSeleccionarAsignatura: (String) -> Unit,
+    onSeleccionarAmbiente: (AmbienteEstudioLore) -> Unit,
     onCambiarCompartirPresencia: (Boolean) -> Unit,
     onCambiarEscudoReal: (Boolean) -> Unit,
     onIniciarBloque: (titulo: String, duracionSeg: Int) -> Unit,
@@ -498,37 +546,73 @@ private fun SeccionEnfoqueVivoYNfc(
                         }
                     }
 
-                    // Interruptor Modo Escudo Real (No Molestar)
+                    // Interruptor Modo Escudo Real (No Molestar · Exclusivo Lore Pro)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         color = colores.superficieSutil,
-                        border = BorderStroke(bordeSutil, colores.borde)
+                        border = BorderStroke(
+                            width = if (!esPro) 1.dp else bordeSutil,
+                            color = if (!esPro) colores.acentoOro.copy(alpha = 0.7f) else colores.borde
+                        )
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Rounded.DoNotDisturbOn, null, tint = colores.primario, modifier = Modifier.size(20.dp))
+                            Icon(
+                                imageVector = if (esPro) Icons.Rounded.DoNotDisturbOn else Icons.Rounded.WorkspacePremium,
+                                contentDescription = null,
+                                tint = if (esPro) colores.primario else colores.acentoOro,
+                                modifier = Modifier.size(20.dp)
+                            )
                             Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = loreTexto("Modo Escudo Real", "Royal Shield (DND)"),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colores.textoPrincipal
+                                    )
+                                    if (!esPro) {
+                                        Surface(
+                                            shape = RoundedCornerShape(5.dp),
+                                            color = colores.acentoOro
+                                        ) {
+                                            Text(
+                                                text = "PRO",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = colores.sobreAcentoOro,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                }
                                 Text(
-                                    text = loreTexto("Modo Escudo Real (No Molestar)", "Royal Shield (Do Not Disturb)"),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colores.textoPrincipal
-                                )
-                                Text(
-                                    text = if (enfoqueState.permisoEscudoRealConcedido) {
-                                        loreTexto("Silencia notificaciones al estudiar y restaura al terminar.", "Silences alerts while studying and restores afterward.")
-                                    } else {
-                                        loreTexto("Requiere permiso de No Molestar en Ajustes.", "Requires Do Not Disturb access in Settings.")
+                                    text = when {
+                                        !esPro -> loreTexto(
+                                            "Exclusivo Lore Pro: silencia alertas automáticamente al estudiar.",
+                                            "Lore Pro feature: auto-silence alerts while studying."
+                                        )
+                                        enfoqueState.permisoEscudoRealConcedido -> loreTexto(
+                                            "Silencia notificaciones al estudiar y restaura al terminar.",
+                                            "Silences alerts while studying and restores afterward."
+                                        )
+                                        else -> loreTexto(
+                                            "Requiere permiso de No Molestar en Ajustes.",
+                                            "Requires Do Not Disturb access in Settings."
+                                        )
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = colores.textoSecundario
                                 )
                             }
                             Switch(
-                                checked = enfoqueState.usarEscudoRealDnd,
+                                checked = esPro && enfoqueState.usarEscudoRealDnd,
                                 onCheckedChange = onCambiarEscudoReal
                             )
                         }
@@ -604,6 +688,113 @@ private fun SeccionEnfoqueVivoYNfc(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colores.primario
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1B. Sonidos Ambientales de Estudio (Lluvia / Biblioteca · Exclusivo Lore Pro)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = colores.superficie),
+            border = BorderStroke(
+                width = if (ambienteActivo != AmbienteEstudioLore.SILENCIO) bordeDestacado else bordeSutil,
+                color = if (ambienteActivo != AmbienteEstudioLore.SILENCIO) colores.acentoOro else colores.borde
+            )
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Headphones,
+                            contentDescription = null,
+                            tint = if (esPro) colores.primario else colores.acentoOro,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Text(
+                            text = loreTexto("Ambiente de estudio", "Study Ambience"),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colores.textoPrincipal
+                        )
+                    }
+                    if (!esPro) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = colores.acentoOro
+                        ) {
+                            Text(
+                                text = "LORE PRO",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = colores.sobreAcentoOro,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AmbienteEstudioLore.entries.forEach { ambiente ->
+                        val bloqueado = ambiente != AmbienteEstudioLore.SILENCIO && !esPro
+                        val seleccionado = ambienteActivo == ambiente && !bloqueado
+                        val icono = when (ambiente) {
+                            AmbienteEstudioLore.SILENCIO -> Icons.Rounded.VolumeOff
+                            AmbienteEstudioLore.LLUVIA -> Icons.Rounded.WaterDrop
+                            AmbienteEstudioLore.BIBLIOTECA -> Icons.Rounded.LocalLibrary
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(11.dp))
+                                .clickable { onSeleccionarAmbiente(ambiente) },
+                            shape = RoundedCornerShape(11.dp),
+                            color = if (seleccionado) colores.primarioHero else colores.superficieSutil,
+                            border = BorderStroke(
+                                width = if (seleccionado) 1.5.dp else bordeSutil,
+                                color = if (seleccionado) colores.acentoOro else colores.borde
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (bloqueado) Icons.Rounded.Lock else icono,
+                                    contentDescription = null,
+                                    tint = when {
+                                        seleccionado -> colores.acentoOro
+                                        bloqueado -> colores.acentoOro
+                                        else -> colores.primario
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = loreTexto(ambiente.tituloEs, ambiente.tituloEn),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (seleccionado) colores.sobrePrimarioHero else colores.textoPrincipal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     }
                 }
@@ -1277,12 +1468,26 @@ private fun SeccionJefeMundial(
 @Composable
 private fun SeccionLoreWrapped(
     datos: DatosLoreWrapped,
+    paletaSeleccionada: PaletaLoreWrapped,
+    esPro: Boolean,
     generando: Boolean,
+    onSeleccionarPaleta: (PaletaLoreWrapped) -> Unit,
+    onAbrirPaywall: (ContextoPaywallPro) -> Unit,
     onCompartir: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
     val bordeDestacado = colores.bordeDestacadoDp.dp
+    val paletaEfectiva = if (esPro || !paletaSeleccionada.soloPro) {
+        paletaSeleccionada
+    } else {
+        PaletaLoreWrapped.PERGAMINO_CLASICO
+    }
+    val fondoSup = Color(paletaEfectiva.fondoSuperiorHex)
+    val fondoInf = Color(paletaEfectiva.fondoInferiorHex)
+    val acentoPaleta = Color(paletaEfectiva.acentoHex)
+    val textoPaleta = Color(paletaEfectiva.textoPrincipalHex)
+    val textoSecPaleta = Color(paletaEfectiva.textoSecundarioHex)
 
     Column(
         modifier = modifier
@@ -1291,15 +1496,17 @@ private fun SeccionLoreWrapped(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.primarioHero),
-            border = BorderStroke(bordeDestacado, colores.acentoOro),
-            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+        // Vista previa dinámica con los colores de la paleta elegida
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Brush.verticalGradient(listOf(fondoSup, fondoInf)))
+                .border(bordeDestacado, acentoPaleta, RoundedCornerShape(20.dp))
+                .padding(20.dp)
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1307,17 +1514,21 @@ private fun SeccionLoreWrapped(
                     text = "LORE WRAPPED",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = colores.acentoOro
+                    color = acentoPaleta
                 )
                 Text(
-                    text = datos.periodoTexto,
+                    text = if (esPro) {
+                        "${datos.periodoTexto} · ${loreTexto(paletaEfectiva.tituloEs, paletaEfectiva.tituloEn)}"
+                    } else {
+                        datos.periodoTexto
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = colores.sobrePrimarioHero.copy(alpha = 0.8f)
+                    color = textoSecPaleta
                 )
                 Text(
                     text = datos.nombreHeroe,
                     style = MaterialTheme.typography.headlineSmall,
-                    color = colores.sobrePrimarioHero,
+                    color = textoPaleta,
                     textAlign = TextAlign.Center
                 )
                 Text(
@@ -1326,19 +1537,19 @@ private fun SeccionLoreWrapped(
                     color = Color(datos.division.colorHex)
                 )
 
-                HorizontalDivider(color = colores.sobrePrimarioHero.copy(alpha = 0.16f))
+                HorizontalDivider(color = textoPaleta.copy(alpha = 0.16f))
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    MetricaWrappedMini("${datos.xpTotal}", "XP", colores.acentoOro)
-                    MetricaWrappedMini("${datos.rachaDias}d", loreTexto("Racha", "Streak"), Color(0xFFFF7043))
-                    MetricaWrappedMini("${datos.misionesCompletadas}", loreTexto("Misiones", "Quests"), colores.exito)
-                    MetricaWrappedMini("${datos.jefesDerrotados}", loreTexto("Jefes", "Bosses"), Color(0xFF6BA8E8))
+                    MetricaWrappedMini("${datos.xpTotal}", "XP", acentoPaleta, textoSecPaleta)
+                    MetricaWrappedMini("${datos.rachaDias}d", loreTexto("Racha", "Streak"), Color(0xFFFF7043), textoSecPaleta)
+                    MetricaWrappedMini("${datos.misionesCompletadas}", loreTexto("Misiones", "Quests"), colores.exito, textoSecPaleta)
+                    MetricaWrappedMini("${datos.jefesDerrotados}", loreTexto("Jefes", "Bosses"), Color(0xFF6BA8E8), textoSecPaleta)
                 }
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = colores.sobrePrimarioHero.copy(alpha = 0.10f),
-                    border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.5f)),
+                    color = Color(paletaEfectiva.tarjetaHex),
+                    border = BorderStroke(1.dp, acentoPaleta.copy(alpha = 0.55f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -1349,18 +1560,40 @@ private fun SeccionLoreWrapped(
                         Text(
                             text = loreTexto("ASIGNATURA DESTACADA", "TOP SUBJECT"),
                             style = MaterialTheme.typography.labelSmall,
-                            color = colores.acentoOro
+                            color = acentoPaleta
                         )
                         Text(
                             text = datos.ramoDestacado.ifBlank { loreTexto("Estudio Constante", "Steady Study") },
                             style = MaterialTheme.typography.titleSmall,
-                            color = colores.sobrePrimarioHero,
+                            color = textoPaleta,
                             textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                if (!esPro) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = acentoPaleta.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, acentoPaleta.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = loreTexto("Hecho con Lore · Plan Gratis", "Made with Lore · Free Plan"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = acentoPaleta,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                         )
                     }
                 }
             }
         }
+
+        // Selector de paletas Pro + disparador PaywallProSheet
+        SelectorPaletaWrappedCard(
+            paletaSeleccionada = paletaSeleccionada,
+            onSeleccionarPaleta = onSeleccionarPaleta,
+            onAbrirPaywallWrapped = onAbrirPaywall
+        )
 
         Button(
             onClick = onCompartir,
@@ -1380,7 +1613,11 @@ private fun SeccionLoreWrapped(
                 Icon(Icons.Rounded.Share, null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = loreTexto("Compartir tarjeta (Stories / TikTok)", "Share Card (Stories / TikTok)"),
+                    text = if (esPro) {
+                        loreTexto("Compartir Wrapped Pro (Sin marca)", "Share Wrapped Pro (Clean)")
+                    } else {
+                        loreTexto("Compartir tarjeta (Stories / TikTok)", "Share Card (Stories / TikTok)")
+                    },
                     style = MaterialTheme.typography.labelLarge
                 )
             }
@@ -1389,8 +1626,7 @@ private fun SeccionLoreWrapped(
 }
 
 @Composable
-private fun MetricaWrappedMini(valor: String, etiqueta: String, color: Color) {
-    val colores = LocalLoreColors.current
+private fun MetricaWrappedMini(valor: String, etiqueta: String, color: Color, colorEtiqueta: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = valor,
@@ -1401,7 +1637,7 @@ private fun MetricaWrappedMini(valor: String, etiqueta: String, color: Color) {
         Text(
             text = etiqueta,
             style = MaterialTheme.typography.labelSmall,
-            color = colores.sobrePrimarioHero.copy(alpha = 0.85f)
+            color = colorEtiqueta
         )
     }
 }

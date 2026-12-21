@@ -17,17 +17,35 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 import com.jaanfg.lore.model.PreferenciasLore
+import com.jaanfg.lore.model.TemaVisualLore
 
 @Composable
 fun LoreTheme(
     preferencias: PreferenciasLore = PreferenciasLore(),
     content: @Composable () -> Unit
 ) {
-    val paletaLore = when {
-        preferencias.modoNocturno && preferencias.altoContraste -> LorePaletaNocturnoAltoContraste
-        preferencias.modoNocturno -> LorePaletaNocturno
-        preferencias.altoContraste -> LorePaletaClaroAltoContraste
-        else -> LorePaletaClaro
+    val paletaLore = when (preferencias.temaVisual) {
+        TemaVisualLore.OBSIDIANA_DORADA -> {
+            if (preferencias.altoContraste) {
+                LorePaletaObsidianaDoradaAltoContraste
+            } else {
+                LorePaletaObsidianaDorada
+            }
+        }
+
+        TemaVisualLore.BOSQUE_ELFICO -> when {
+            preferencias.modoNocturno && preferencias.altoContraste -> LorePaletaBosqueNocturnoAltoContraste
+            preferencias.modoNocturno -> LorePaletaBosqueNocturno
+            preferencias.altoContraste -> LorePaletaBosqueClaroAltoContraste
+            else -> LorePaletaBosqueClaro
+        }
+
+        TemaVisualLore.CLASICO -> when {
+            preferencias.modoNocturno && preferencias.altoContraste -> LorePaletaNocturnoAltoContraste
+            preferencias.modoNocturno -> LorePaletaNocturno
+            preferencias.altoContraste -> LorePaletaClaroAltoContraste
+            else -> LorePaletaClaro
+        }
     }
 
     val colorScheme = remember(paletaLore) {

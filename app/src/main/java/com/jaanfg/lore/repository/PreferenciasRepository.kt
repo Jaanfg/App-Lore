@@ -10,7 +10,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.jaanfg.lore.model.EscalaTextoLore
 import com.jaanfg.lore.model.IdiomaLore
+import com.jaanfg.lore.model.MarcoAvatarLore
 import com.jaanfg.lore.model.PreferenciasLore
+import com.jaanfg.lore.model.TemaVisualLore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -32,6 +34,8 @@ class PreferenciasRepository(context: Context) {
         val VIBRACION_ACTIVA = booleanPreferencesKey("vibracion_activa")
         val ESCALA_TEXTO = stringPreferencesKey("escala_texto")
         val IDIOMA = stringPreferencesKey("idioma")
+        val TEMA_VISUAL = stringPreferencesKey("tema_visual")
+        val MARCO_AVATAR = stringPreferencesKey("marco_avatar")
     }
 
     val preferenciasFlow: Flow<PreferenciasLore> = dataStore.data
@@ -50,7 +54,9 @@ class PreferenciasRepository(context: Context) {
                 sonidosActivos = prefs[Claves.SONIDOS_ACTIVOS] ?: true,
                 vibracionActiva = prefs[Claves.VIBRACION_ACTIVA] ?: true,
                 escalaTexto = EscalaTextoLore.desdeClave(prefs[Claves.ESCALA_TEXTO]),
-                idioma = IdiomaLore.desdeCodigo(prefs[Claves.IDIOMA])
+                idioma = IdiomaLore.desdeCodigo(prefs[Claves.IDIOMA]),
+                temaVisual = TemaVisualLore.desdeClave(prefs[Claves.TEMA_VISUAL]),
+                marcoAvatar = MarcoAvatarLore.desdeClave(prefs[Claves.MARCO_AVATAR])
             )
         }
 
@@ -80,6 +86,14 @@ class PreferenciasRepository(context: Context) {
 
     suspend fun actualizarIdioma(idioma: IdiomaLore) {
         dataStore.edit { it[Claves.IDIOMA] = idioma.codigo }
+    }
+
+    suspend fun actualizarTemaVisual(tema: TemaVisualLore) {
+        dataStore.edit { it[Claves.TEMA_VISUAL] = tema.clave }
+    }
+
+    suspend fun actualizarMarcoAvatar(marco: MarcoAvatarLore) {
+        dataStore.edit { it[Claves.MARCO_AVATAR] = marco.clave }
     }
 
     suspend fun restablecerPreferencias() {

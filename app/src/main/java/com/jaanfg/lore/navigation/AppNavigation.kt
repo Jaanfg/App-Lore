@@ -1,6 +1,8 @@
 package com.jaanfg.lore.navigation
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,14 +47,21 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import com.jaanfg.lore.audio.EfectoSonidoLore
 import com.jaanfg.lore.audio.LocalLoreFeedback
 import com.jaanfg.lore.audio.PatronHapticoLore
+import com.jaanfg.lore.audio.SonidoAmbientalPlayer
 import com.jaanfg.lore.components.PaywallProSheet
+import com.jaanfg.lore.components.RescateRachaDialog
 import com.jaanfg.lore.components.TutorialInteractivoDialog
 import com.jaanfg.lore.model.ContextoOraculoUsuario
 import com.jaanfg.lore.model.DatosLoreWrapped
 import com.jaanfg.lore.model.DivisionLiga
+import com.jaanfg.lore.model.IdiomaLore
+import com.jaanfg.lore.model.MarcoAvatarLore
+import com.jaanfg.lore.model.TemaVisualLore
 import com.jaanfg.lore.model.TipoHazana
 import com.jaanfg.lore.model.TrofeoPublico
 import com.jaanfg.lore.notifications.AlertaRachaScheduler
@@ -61,6 +70,7 @@ import com.jaanfg.lore.notifications.NotificacionesLoreScheduler
 import com.jaanfg.lore.screens.*
 import com.jaanfg.lore.ui.theme.*
 import com.jaanfg.lore.util.CofreDomingoHelper
+import com.jaanfg.lore.util.RescateRachaHelper
 import com.jaanfg.lore.viewmodel.AppViewModel
 import com.jaanfg.lore.viewmodel.AsignaturasViewModel
 import com.jaanfg.lore.viewmodel.AuthViewModel
@@ -85,6 +95,7 @@ private const val RUTA_CHAT_GREMIO = "gremio_chat/{amigoUid}"
 private fun crearRutaChatGremio(amigoUid: String): String = "gremio_chat/$amigoUid"
 private const val RUTA_LECTOR_GRIMORIO = "grimorio_lector/{cronicaId}"
 private fun crearRutaLectorGrimorio(cronicaId: String): String = "grimorio_lector/$cronicaId"
+private const val PREFS_RESCATE_RACHA = "lore_rescate_racha_prefs"
 
 private data class PestanaBottomBar(
     val ruta: String,
@@ -124,9 +135,14 @@ fun AppNavigation(
     val suscripcionState by suscripcionViewModel.uiState.collectAsState()
     val preferencias by preferenciasViewModel.preferencias.collectAsState()
     val reducirAnimaciones = preferencias.reducirAnimaciones
+    val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
     val feedback = LocalLoreFeedback.current
 
     var versionCofreDomingo by remember { mutableIntStateOf(0) }
+    var yaRescatoRachaHoy by remember(authState.uid) { mutableStateOf(false) }
+    var rescateDescartadoSesion by remember(authState.uid) { mutableStateOf(false) }
+    var habiaSidoProEnSesion by remember(authState.uid) { mutableStateOf(false) }
+
     val estadoCofreDomingo = remember(
         authState.uid,
         uiState.misiones,
@@ -136,6 +152,13 @@ fun AppNavigation(
             context = context,
             uid = authState.uid,
             misiones = uiState.misiones
+        )
+    }
+
+    val estadoRescateRacha = remember(uiState.misiones, yaRescatoRachaHoy) {
+        RescateRachaHelper.evaluarVentanaRescate(
+            misiones = uiState.misiones,
+            yaRescatadaHoy = yaRescatoRachaHoy
         )
     }
 
@@ -177,6 +200,7 @@ fun AppNavigation(
         coroutineScope.launch {
             FcmTokenManager.chatAbiertoConUid = ""
             AlertaRachaScheduler.cancelar(context)
+            SonidoAmbientalPlayer.detener()
             enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
             suscripcionViewModel.cerrarPaywall()
             LoreWidgetStateStore.guardarYActualizarWidget(
@@ -203,13 +227,97 @@ fun AppNavigation(
         tableroViewModel.establecerUsuario(authState.uid)
         asignaturasViewModel.establecerUsuario(authState.uid)
         reinoSaberViewModel.establecerUsuario(context, authState.uid)
-        suscripcionViewModel.inicializar(context, authState.uid)
+        suscripcionViewModel.inicializar(
+            context = context,
+            uid = authState.uid,
+            nombreVisible = authState.perfilPublico.etiquetaPrincipal
+        )
         authViewModel.cargarFotoLocalGuardada(context, authState.uid)
+
+        if (authState.uid.isNotBlank()) {
+            val prefsRescate = context.applicationContext.getSharedPreferences(PREFS_RESCATE_RACHA, Context.MODE_PRIVATE)
+            val fechasGuardadas = prefsRescate.getStringSet("fechas_${authState.uid}", emptySet())?.toSet().orEmpty()
+            appViewModel.cargarFechasRescatadas(fechasGuardadas)
+            yaRescatoRachaHoy = suscripcionViewModel.yaRescatoRachaHoy(context)
+        } else {
+            yaRescatoRachaHoy = false
+        }
     }
 
     LaunchedEffect(suscripcionState.esPro) {
         oraculoViewModel.actualizarEstadoPro(suscripcionState.esPro)
         appViewModel.actualizarEstadoPro(suscripcionState.esPro)
+        if (suscripcionState.esPro) {
+            habiaSidoProEnSesion = true
+        }
+    }
+
+    // Reversión automática de cosméticos Pro si la suscripción vence o se desactiva en Debug
+    LaunchedEffect(
+        authState.estaAutenticado,
+        authState.uid,
+        suscripcionState.esPro,
+        preferencias.temaVisual,
+        preferencias.marcoAvatar
+    ) {
+        if (!authState.estaAutenticado || authState.uid.isBlank() || suscripcionState.esPro) {
+            return@LaunchedEffect
+        }
+        val tieneCosmeticoPro = preferencias.temaVisual.soloPro || preferencias.marcoAvatar.soloPro
+        if (!tieneCosmeticoPro) return@LaunchedEffect
+
+        // En arranque en frío espera a que DataStore cargue la caché de Lore Pro antes de revertir
+        if (!habiaSidoProEnSesion) {
+            delay(850L)
+        }
+
+        if (!suscripcionState.esPro) {
+            if (preferencias.temaVisual.soloPro) {
+                preferenciasViewModel.cambiarTemaVisual(TemaVisualLore.CLASICO)
+            }
+            if (preferencias.marcoAvatar.soloPro) {
+                preferenciasViewModel.cambiarMarcoAvatar(MarcoAvatarLore.CLASICO)
+            }
+        }
+    }
+
+    // Sincronización pública del marco de avatar Pro para visibilidad y contagio social en El Gremio
+    LaunchedEffect(
+        authState.uid,
+        authState.estaAutenticado,
+        authState.perfilCargado,
+        authState.requiereCompletarPerfil,
+        authState.requiereVerificarCorreo,
+        suscripcionState.esPro,
+        preferencias.marcoAvatar
+    ) {
+        if (authState.estaAutenticado &&
+            authState.perfilCargado &&
+            !authState.requiereCompletarPerfil &&
+            !authState.requiereVerificarCorreo &&
+            authState.uid.isNotBlank()
+        ) {
+            val marcoPublico = if (suscripcionState.esPro) {
+                preferencias.marcoAvatar.clave
+            } else {
+                MarcoAvatarLore.CLASICO.clave
+            }
+            runCatching {
+                FirebaseFirestore.getInstance()
+                    .collection("usuarios_publicos")
+                    .document(authState.uid)
+                    .set(mapOf("marcoAvatarClave" to marcoPublico), SetOptions.merge())
+            }
+        }
+    }
+
+    // Bono mensual automático de +2 Escudos de Racha para miembros Lore Pro
+    LaunchedEffect(authState.uid, suscripcionState.esPro, uiState.progresoCargado) {
+        if (authState.uid.isNotBlank() && suscripcionState.esPro && uiState.progresoCargado) {
+            suscripcionViewModel.verificarBonoMensualEscudosPro(context) { cantidad ->
+                appViewModel.acreditarEscudosMensualesPro(cantidad)
+            }
+        }
     }
 
     LaunchedEffect(
@@ -561,11 +669,33 @@ fun AppNavigation(
                         composable(Rutas.LORE_PRO) {
                             LoreProScreen(
                                 estado = suscripcionState,
+                                misionesCompletadas = uiState.totalCompletadas,
                                 onSuscribirse = { activity, plan ->
                                     suscripcionViewModel.iniciarCompra(activity, plan)
                                 },
                                 onRestaurarCompras = {
                                     suscripcionViewModel.restaurarCompras()
+                                },
+                                onCanjearCodigoReferido = { codigo ->
+                                    suscripcionViewModel.canjearCodigoReferido(
+                                        context = context,
+                                        codigoIngresado = codigo,
+                                        misionesCompletadas = uiState.totalCompletadas
+                                    )
+                                },
+                                onCompartirCodigoReferido = {
+                                    val texto = suscripcionViewModel.construirTextoInvitacion(esIngles)
+                                    if (texto.isNotBlank()) {
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, texto)
+                                        }
+                                        val chooser = Intent.createChooser(
+                                            sendIntent,
+                                            if (esIngles) "Share Lore invite code" else "Compartir código de invitación Lore"
+                                        )
+                                        runCatching { context.startActivity(chooser) }
+                                    }
                                 },
                                 onAlternarSimulacionDebug = { activar ->
                                     suscripcionViewModel.alternarSimulacionProDebug(context, activar)
@@ -646,7 +776,17 @@ fun AppNavigation(
                                     }
                                 },
                                 onCompartirWrapped = {
-                                    reinoSaberViewModel.compartirLoreWrapped(context, datosWrapped)
+                                    reinoSaberViewModel.compartirLoreWrapped(
+                                        context = context,
+                                        datos = datosWrapped,
+                                        esPro = suscripcionState.esPro
+                                    )
+                                },
+                                onSeleccionarPaletaWrapped = { paleta ->
+                                    reinoSaberViewModel.seleccionarPaletaWrapped(paleta)
+                                },
+                                onAbrirPaywall = { contextoPaywall ->
+                                    suscripcionViewModel.abrirPaywall(contextoPaywall)
                                 },
                                 onRefrescarCapacidades = {
                                     enfoqueAvanzadoViewModel.refrescarCapacidadesDispositivo(context)
@@ -867,7 +1007,12 @@ fun AppNavigation(
                                     authViewModel.limpiarMensajePerfil()
                                     authViewModel.limpiarError()
                                 },
-                                onVolver = { navegarPestanaPrincipal(Rutas.INICIO) }
+                                onVolver = { navegarPestanaPrincipal(Rutas.INICIO) },
+                                marcoPropio = if (suscripcionState.esPro) preferencias.marcoAvatar else MarcoAvatarLore.CLASICO,
+                                onEquiparMarcoAvatar = { preferenciasViewModel.cambiarMarcoAvatar(it) },
+                                onAbrirPaywall = { contextoPaywall ->
+                                    suscripcionViewModel.abrirPaywall(contextoPaywall)
+                                }
                             )
                         }
 
@@ -1181,6 +1326,7 @@ fun AppNavigation(
                                 authState = authState,
                                 preferencias = preferencias,
                                 estadoSuscripcion = suscripcionState,
+                                cronicasGrimorio = grimorioState.cronicas,
                                 onIrALorePro = { navController.navigate(Rutas.LORE_PRO) },
                                 onCambiarModoNocturno = { preferenciasViewModel.cambiarModoNocturno(it) },
                                 onCambiarAltoContraste = { preferenciasViewModel.cambiarAltoContraste(it) },
@@ -1189,6 +1335,11 @@ fun AppNavigation(
                                 onCambiarVibracionActiva = preferenciasViewModel::cambiarVibracionActiva,
                                 onCambiarEscalaTexto = { preferenciasViewModel.cambiarEscalaTexto(it) },
                                 onCambiarIdioma = { preferenciasViewModel.cambiarIdioma(it) },
+                                onCambiarTemaVisual = { preferenciasViewModel.cambiarTemaVisual(it) },
+                                onCambiarMarcoAvatar = { preferenciasViewModel.cambiarMarcoAvatar(it) },
+                                onAbrirPaywall = { contextoPaywall ->
+                                    suscripcionViewModel.abrirPaywall(contextoPaywall)
+                                },
                                 onRestablecerPreferencias = { preferenciasViewModel.restablecerTodo() },
                                 onActualizarFotoPerfil = { authViewModel.actualizarFotoPerfil(context, it, eliminarFoto = false) },
                                 onEliminarFotoPerfil = { authViewModel.actualizarFotoPerfil(context, null, eliminarFoto = true) },
@@ -1207,6 +1358,7 @@ fun AppNavigation(
                                 onEliminarCuenta = { contrasena, googleIdToken ->
                                     FcmTokenManager.chatAbiertoConUid = ""
                                     AlertaRachaScheduler.cancelar(context)
+                                    SonidoAmbientalPlayer.detener()
                                     enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
                                     suscripcionViewModel.cerrarPaywall()
                                     authViewModel.eliminarCuenta(
@@ -1296,6 +1448,49 @@ fun AppNavigation(
                             tableroViewModel.otorgarDadoBienvenidaTutorial()
                         }
                     }
+                )
+            }
+
+            val mostrarRescateRacha = authState.estaAutenticado &&
+                    !authState.requiereCompletarPerfil &&
+                    !authState.requiereVerificarCorreo &&
+                    rutaActual == Rutas.INICIO &&
+                    uiState.progresoCargado &&
+                    uiState.tutorialVisto &&
+                    !uiState.tutorialAbiertoManualmente &&
+                    !rescateDescartadoSesion &&
+                    estadoRescateRacha.elegible &&
+                    suscripcionState.contextoPaywallActivo == null
+
+            if (mostrarRescateRacha) {
+                RescateRachaDialog(
+                    estadoRescate = estadoRescateRacha,
+                    esPro = suscripcionState.esPro,
+                    escudosDisponibles = uiState.escudosRacha,
+                    onRescatarAhora = {
+                        appViewModel.rescatarRacha24h(
+                            fechaAyerFaltante = estadoRescateRacha.fechaAyerFaltante,
+                            esPro = suscripcionState.esPro
+                        ) { fechaRescatada ->
+                            val uid = authState.uid
+                            if (uid.isNotBlank()) {
+                                val prefsRescate = context.applicationContext.getSharedPreferences(
+                                    PREFS_RESCATE_RACHA,
+                                    Context.MODE_PRIVATE
+                                )
+                                val actual = prefsRescate.getStringSet("fechas_$uid", emptySet())
+                                    ?.toMutableSet() ?: mutableSetOf()
+                                actual.add(fechaRescatada)
+                                prefsRescate.edit().putStringSet("fechas_$uid", actual).apply()
+                            }
+                            suscripcionViewModel.marcarRescateRachaHoy(context)
+                            yaRescatoRachaHoy = true
+                        }
+                    },
+                    onAbrirPaywallRescate = { contextoPaywall ->
+                        suscripcionViewModel.abrirPaywall(contextoPaywall)
+                    },
+                    onDescartar = { rescateDescartadoSesion = true }
                 )
             }
 

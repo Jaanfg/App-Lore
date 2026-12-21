@@ -62,15 +62,22 @@ import androidx.compose.ui.window.DialogProperties
 import com.jaanfg.lore.audio.EfectoSonidoLore
 import com.jaanfg.lore.audio.LocalLoreFeedback
 import com.jaanfg.lore.audio.PatronHapticoLore
+import com.jaanfg.lore.components.MarcoAvatarPro
+import com.jaanfg.lore.components.PanelAnaliticaProCard
+import com.jaanfg.lore.components.SelectorCosmeticosProCard
 import com.jaanfg.lore.model.CatalogoTiendaGremio
+import com.jaanfg.lore.model.ContextoPaywallPro
+import com.jaanfg.lore.model.CronicaGrimorio
 import com.jaanfg.lore.model.DatosPrivadosUsuario
 import com.jaanfg.lore.model.DatosRegistroLore
 import com.jaanfg.lore.model.EscalaTextoLore
 import com.jaanfg.lore.model.EstadoSuscripcionLore
 import com.jaanfg.lore.model.IdiomaLore
+import com.jaanfg.lore.model.MarcoAvatarLore
 import com.jaanfg.lore.model.OfertaTiendaGremio
 import com.jaanfg.lore.model.PreferenciasLore
 import com.jaanfg.lore.model.PrivacidadPerfil
+import com.jaanfg.lore.model.TemaVisualLore
 import com.jaanfg.lore.ui.theme.*
 import com.jaanfg.lore.viewmodel.AppUiState
 import com.jaanfg.lore.viewmodel.AuthUiState
@@ -99,6 +106,7 @@ fun PerfilScreen(
     authState: AuthUiState,
     preferencias: PreferenciasLore,
     estadoSuscripcion: EstadoSuscripcionLore = EstadoSuscripcionLore(),
+    cronicasGrimorio: List<CronicaGrimorio> = emptyList(),
     onIrALorePro: () -> Unit = {},
     onCambiarModoNocturno: (Boolean) -> Unit,
     onCambiarAltoContraste: (Boolean) -> Unit,
@@ -107,6 +115,9 @@ fun PerfilScreen(
     onCambiarVibracionActiva: (Boolean) -> Unit,
     onCambiarEscalaTexto: (EscalaTextoLore) -> Unit,
     onCambiarIdioma: (IdiomaLore) -> Unit,
+    onCambiarTemaVisual: (TemaVisualLore) -> Unit = {},
+    onCambiarMarcoAvatar: (MarcoAvatarLore) -> Unit = {},
+    onAbrirPaywall: (ContextoPaywallPro) -> Unit = {},
     onRestablecerPreferencias: () -> Unit,
     onActualizarFotoPerfil: (Uri) -> Unit,
     onEliminarFotoPerfil: () -> Unit,
@@ -132,6 +143,7 @@ fun PerfilScreen(
     val esIngles = preferencias.idioma == IdiomaLore.INGLES
     val reducirAnimaciones = preferencias.reducirAnimaciones
     val privados = authState.datosPrivados
+    val marcoEfectivo = if (estadoSuscripcion.esPro) preferencias.marcoAvatar else MarcoAvatarLore.CLASICO
 
     val ofertasTienda = remember { CatalogoTiendaGremio.obtenerOfertasActuales() }
     val textoRenovacionTienda = remember(esIngles) { CatalogoTiendaGremio.textoRenovacion(esIngles) }
@@ -469,6 +481,20 @@ fun PerfilScreen(
                     }
                 }
 
+                // Bloque 1B: Temas Exclusivos y Marcos Animados Pro
+                SelectorCosmeticosProCard(
+                    temaActivo = preferencias.temaVisual,
+                    marcoActivo = marcoEfectivo,
+                    miAvatarModel = authState.avatarParaMostrar,
+                    misIniciales = privados.iniciales,
+                    onSeleccionarTema = onCambiarTemaVisual,
+                    onSeleccionarMarco = onCambiarMarcoAvatar,
+                    onAbrirPaywall = { contexto ->
+                        mostrarSheetAjustes = false
+                        onAbrirPaywall(contexto)
+                    }
+                )
+
                 // Bloque 2: Accesibilidad y Preferencias
                 PanelAccesibilidadLore(
                     preferencias = preferencias,
@@ -631,7 +657,7 @@ fun PerfilScreen(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Cabecera Hero del Santuario
+                // Cabecera Hero del Santuario con Marco Animado Pro
                 Card(
                     modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = alfaEntrada; translationY = desplazamientoEntrada },
                     shape = RoundedCornerShape(18.dp),
@@ -642,6 +668,7 @@ fun PerfilScreen(
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier.clickable(enabled = !authState.cargando) {
                                     if (authState.avatarParaMostrar != null) {
                                         mostrarOpcionesFoto = true
@@ -650,11 +677,12 @@ fun PerfilScreen(
                                     }
                                 }
                             ) {
-                                AvatarCircularLore(
+                                MarcoAvatarPro(
                                     avatarModel = authState.avatarParaMostrar,
                                     iniciales = privados.iniciales,
                                     tamano = 64.dp,
-                                    colorBorde = colores.acentoOro,
+                                    marco = marcoEfectivo,
+                                    colorBordeClasico = colores.acentoOro,
                                     fondoIniciales = colores.acentoOro.copy(alpha = 0.24f),
                                     colorIniciales = colores.sobrePrimarioHero
                                 )
@@ -937,6 +965,22 @@ fun PerfilScreen(
                     }
 
                     PestanaSantuario.MI_FICHA -> {
+                        SelectorCosmeticosProCard(
+                            temaActivo = preferencias.temaVisual,
+                            marcoActivo = marcoEfectivo,
+                            miAvatarModel = authState.avatarParaMostrar,
+                            misIniciales = privados.iniciales,
+                            onSeleccionarTema = onCambiarTemaVisual,
+                            onSeleccionarMarco = onCambiarMarcoAvatar,
+                            onAbrirPaywall = onAbrirPaywall
+                        )
+
+                        PanelAnaliticaProCard(
+                            misiones = uiState.misiones,
+                            cronicas = cronicasGrimorio,
+                            onAbrirPaywall = onAbrirPaywall
+                        )
+
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
@@ -1146,13 +1190,13 @@ private fun TarjetaMembresiaLorePro(
                 Text(
                     text = if (estado.esPro) {
                         loreTexto(
-                            "Oráculo IA ilimitado · +25% XP y monedas activos",
-                            "Unlimited AI Oracle · +25% XP & coins active"
+                            "OCR y Oráculo ilimitados · +25% XP, temas y marcos activos",
+                            "Unlimited OCR & Oracle · +25% XP, Pro themes & frames active"
                         )
                     } else {
                         loreTexto(
-                            "Oráculo IA ilimitado, +25% XP/monedas y emblema dorado",
-                            "Unlimited AI Oracle, +25% XP/coins & golden emblem"
+                            "OCR y Oráculo ilimitados, +25% XP, temas y marcos Pro",
+                            "Unlimited OCR & Oracle, +25% XP, Pro themes & frames"
                         )
                     },
                     style = MaterialTheme.typography.labelSmall,

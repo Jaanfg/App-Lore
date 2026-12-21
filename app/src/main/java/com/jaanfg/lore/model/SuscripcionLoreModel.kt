@@ -27,8 +27,8 @@ enum class ContextoPaywallPro(
         tituloEn = "Scan all your whiteboards and handouts freely",
         subtituloEs = "Usaste tus 5 escaneos OCR gratuitos de este mes. Tus PDF y EPUB locales siguen siendo ilimitados.",
         subtituloEn = "You used your 5 free OCR scans this month. Local PDF and EPUB files remain unlimited.",
-        destacadoEs = "Con Lore Pro tienes escáner ML Kit + OCR ilimitado todo el semestre.",
-        destacadoEn = "Lore Pro gives you unlimited ML Kit OCR scanning all semester."
+        destacadoEs = "Con Lore Pro tienes escáner + OCR ilimitado todo el semestre.",
+        destacadoEn = "Lore Pro gives you unlimited OCR scanning all semester."
     ),
     LIMITE_ORACULO_IA(
         etiquetaSuperiorEs = "CUOTA DIARIA DEL ORÁCULO AGOTADA",
@@ -67,8 +67,8 @@ enum class ContextoPaywallPro(
         tituloEn = "Share your Wrapped with no watermark",
         subtituloEs = "Exporta tu tarjeta 9:16 con paletas exclusivas de temporada y sin marca de agua.",
         subtituloEn = "Export your 9:16 card with exclusive seasonal palettes and no watermark.",
-        destacadoEs = "Diseños exclusivos Pro listos para Stories y TikTok.",
-        destacadoEn = "Exclusive Pro designs ready for Stories and TikTok."
+        destacadoEs = "Diseños exclusivos Obsidiana Dorada y Bosque Élfico listos para Stories.",
+        destacadoEn = "Exclusive Golden Obsidian and Elven Forest designs ready for Stories."
     ),
     MODO_ESCUDO(
         etiquetaSuperiorEs = "ALTO RENDIMIENTO",
@@ -77,8 +77,54 @@ enum class ContextoPaywallPro(
         tituloEn = "Block distractions with Royal Shield",
         subtituloEs = "Silencia automáticamente notificaciones durante tus sesiones y suma +25% de XP al completar bloques.",
         subtituloEn = "Automatically silence notifications during sessions and earn +25% XP on completion.",
-        destacadoEs = "Enfoque profundo con Modo Escudo Real y recompensa aumentada.",
-        destacadoEn = "Deep focus with Royal Shield mode and boosted rewards."
+        destacadoEs = "Enfoque profundo con Modo Escudo Real, sonidos ambientales y +25% XP.",
+        destacadoEn = "Deep focus with Royal Shield mode, ambient sounds, and +25% XP."
+    )
+}
+
+enum class PaletaLoreWrapped(
+    val tituloEs: String,
+    val tituloEn: String,
+    val soloPro: Boolean,
+    val fondoSuperiorHex: Long,
+    val fondoInferiorHex: Long,
+    val tarjetaHex: Long,
+    val acentoHex: Long,
+    val textoPrincipalHex: Long,
+    val textoSecundarioHex: Long
+) {
+    PERGAMINO_CLASICO(
+        tituloEs = "Clásico Real",
+        tituloEn = "Royal Classic",
+        soloPro = false,
+        fondoSuperiorHex = 0xFF2B1B4D,
+        fondoInferiorHex = 0xFF150E28,
+        tarjetaHex = 0xFF231640,
+        acentoHex = 0xFFE6B34B,
+        textoPrincipalHex = 0xFFFFFFFF,
+        textoSecundarioHex = 0xFFD2C6E8
+    ),
+    OBSIDIANA_DORADA(
+        tituloEs = "Obsidiana Dorada",
+        tituloEn = "Golden Obsidian",
+        soloPro = true,
+        fondoSuperiorHex = 0xFF121214,
+        fondoInferiorHex = 0xFF050507,
+        tarjetaHex = 0xFF1B1A1F,
+        acentoHex = 0xFFF5C451,
+        textoPrincipalHex = 0xFFFFFBF2,
+        textoSecundarioHex = 0xFFCBBF9D
+    ),
+    BOSQUE_ELFICO(
+        tituloEs = "Bosque Élfico",
+        tituloEn = "Elven Forest",
+        soloPro = true,
+        fondoSuperiorHex = 0xFF0D281E,
+        fondoInferiorHex = 0xFF071510,
+        tarjetaHex = 0xFF123528,
+        acentoHex = 0xFF5EEAD4,
+        textoPrincipalHex = 0xFFF0FDF8,
+        textoSecundarioHex = 0xFFA7D7C5
     )
 }
 
@@ -100,31 +146,26 @@ enum class PlanLorePro(
         tituloEn = "Monthly Plan",
         periodoEs = "Facturación cada mes",
         periodoEn = "Billed monthly",
-        precioReferenciaEs = "$2.990 CLP / mes",
-        precioReferenciaEn = "$2.99 / mo"
+        precioReferenciaEs = "$2.990 / mes",
+        precioReferenciaEn = "USD 2.99 / month"
     ),
     SEMESTRAL(
         productId = "lore_pro_semestral",
         tituloEs = "Pase Semestral",
         tituloEn = "Semester Pass",
-        periodoEs = "Ideal para todo el semestre (6 meses)",
-        periodoEn = "Covers your whole semester (6 months)",
-        precioReferenciaEs = "$12.990 CLP / 6 meses",
-        precioReferenciaEn = "$12.99 / 6 mo",
-        etiquetaAhorroEs = "RECOMENDADO · -28%",
-        etiquetaAhorroEn = "BEST VALUE · -28%",
-        destacado = true
-    ),
+        periodoEs = "Ideal para todo el semestre",
+        periodoEn = "Covers your whole semester",
+        precioReferenciaEs = "$9.990 / 6 meses",
+        precioReferenciaEn = "USD 9.99 / 6 months",
+        ),
     ANUAL(
         productId = "lore_pro_anual",
         tituloEs = "Plan Anual",
         tituloEn = "Annual Plan",
         periodoEs = "Acceso completo los 12 meses",
         periodoEn = "Full access for 12 months",
-        precioReferenciaEs = "$21.990 CLP / año",
-        precioReferenciaEn = "$21.99 / yr",
-        etiquetaAhorroEs = "MÁXIMO AHORRO · -39%",
-        etiquetaAhorroEn = "MAX SAVINGS · -39%"
+        precioReferenciaEs = "$16.990 / año",
+        precioReferenciaEn = "US$ 16.99 / year",
     );
 
     companion object {
@@ -171,20 +212,20 @@ object CatalogoBeneficiosLorePro {
             detalleProEn = "Unlimited + AI Priority"
         ),
         BeneficioLorePro(
-            tituloEs = "Bono de XP y Monedas",
-            tituloEn = "XP & Coins Boost",
-            detalleFreeEs = "Estándar (1x)",
-            detalleFreeEn = "Standard (1x)",
-            detalleProEs = "+25% en Jefes y Enfoque",
-            detalleProEn = "+25% on Bosses & Focus"
+            tituloEs = "Racha y Protección",
+            tituloEn = "Streak & Protection",
+            detalleFreeEs = "Escudos con monedas",
+            detalleFreeEn = "Shields with coins",
+            detalleProEs = "+2 Escudos/mes + Rescate 24 hrs",
+            detalleProEn = "+2 Shields/month + 24h Rescue"
         ),
         BeneficioLorePro(
-            tituloEs = "Escudos de Racha y Estatus",
-            tituloEn = "Streak Shields & Status",
-            detalleFreeEs = "Tienda con monedas",
-            detalleFreeEn = "Shop with coins",
-            detalleProEs = "Emblema dorado Lore Pro",
-            detalleProEn = "Gold Lore Pro Emblem"
+            tituloEs = "Lore Wrapped, Temas y Ambiente",
+            tituloEn = "Lore Wrapped, Themes & Audio",
+            detalleFreeEs = "Clásico con marca de agua",
+            detalleFreeEn = "Classic with watermark",
+            detalleProEs = "Sin marca + Temas y Audio Pro",
+            detalleProEn = "Clean export + Pro Themes & Audio"
         )
     )
 }
@@ -206,6 +247,12 @@ data class EstadoSuscripcionLore(
     val escaneosOcrUsadosMes: Int = 0,
     val limiteOcrMensualGratis: Int = 5,
 
+    // Programa viral de referidos (+7 días Pro acumulables hasta 30 días)
+    val codigoReferidoPropio: String = "",
+    val referidoCanjeado: Boolean = false,
+    val diasReferidoGanados: Int = 0,
+    val procesandoReferido: Boolean = false,
+
     // Paywall contextual global
     val contextoPaywallActivo: ContextoPaywallPro? = null,
 
@@ -214,6 +261,9 @@ data class EstadoSuscripcionLore(
 ) {
     val planActivo: PlanLorePro?
         get() = PlanLorePro.desdeProductId(planActivoId)
+
+    val esProPorReferido: Boolean
+        get() = esPro && origen.equals("REFERIDO", ignoreCase = true)
 
     val escaneosOcrRestantesMes: Int
         get() = (limiteOcrMensualGratis - escaneosOcrUsadosMes).coerceAtLeast(0)

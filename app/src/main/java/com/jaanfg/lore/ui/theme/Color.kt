@@ -228,4 +228,166 @@ val LorePaletaNocturnoAltoContraste = LorePaletaNocturno.copy(
     esAltoContraste = true
 )
 
+// =========================================================================
+// TEMAS EXCLUSIVOS LORE PRO: OBSIDIANA DORADA Y BOSQUE ÉLFICO
+// =========================================================================
+
+val LorePaletaObsidianaDorada = LoreColorPalette(
+    fondo = Color(0xFF0B0B0E),
+    superficie = Color(0xFF15151A),
+    superficieElevada = Color(0xFF1F1E25),
+    superficieSutil = Color(0xFF111116),
+    borde = Color(0xFF3D3422),
+    primario = Color(0xFFF5C451),
+    sobrePrimario = Color(0xFF120F07),
+    primarioSuave = Color(0xFF2A2213),
+    primarioHero = Color(0xFF1D1810),
+    sobrePrimarioHero = Color(0xFFFFF8E7),
+    acentoOro = Color(0xFFFFD166),
+    sobreAcentoOro = Color(0xFF120F07),
+    acentoOroSuave = Color(0xFF342A15),
+    textoPrincipal = Color(0xFFFAF6EE),
+    textoSecundario = Color(0xFFCBBFA6),
+    exito = Color(0xFF52D196),
+    exitoSuave = Color(0xFF142B21),
+    error = Color(0xFFFF7B7B),
+    errorSuave = Color(0xFF38191D),
+    info = Color(0xFF7CC0F5),
+    infoSuave = Color(0xFF16273B),
+    insigniaAlerta = Color(0xFFEF4444),
+    sobreInsigniaAlerta = Color.White,
+    rangoBronce = Color(0xFFE08B4F),
+    rangoPlata = Color(0xFFD6DCE5),
+    rangoOro = Color(0xFFFFD166),
+    bordeGrosorDp = 1.5f,
+    bordeSutilDp = 1.0f,
+    bordeDestacadoDp = 1.6f,
+    esModoNocturno = true,
+    esAltoContraste = false
+)
+
+val LorePaletaObsidianaDoradaAltoContraste = LorePaletaObsidianaDorada.copy(
+    fondo = Color(0xFF000000),
+    superficie = Color(0xFF101014),
+    superficieElevada = Color(0xFF1A1920),
+    superficieSutil = Color(0xFF0B0B0E),
+    borde = Color(0xFFFFD166),
+    primario = Color(0xFFFFD76E),
+    sobrePrimario = Color(0xFF000000),
+    primarioHero = Color(0xFF1E170A),
+    sobrePrimarioHero = Color(0xFFFFFFFF),
+    acentoOro = Color(0xFFFFDE7D),
+    sobreAcentoOro = Color(0xFF000000),
+    textoPrincipal = Color(0xFFFFFFFF),
+    textoSecundario = Color(0xFFEAE2CE),
+    bordeGrosorDp = 2.2f,
+    bordeSutilDp = 2.0f,
+    bordeDestacadoDp = 2.4f,
+    esAltoContraste = true
+)
+
+val LorePaletaBosqueClaro = LoreColorPalette(
+    fondo = Color(0xFFF1F5F0),
+    superficie = Color(0xFFFAFDF9),
+    superficieElevada = Color(0xFFFFFFFF),
+    superficieSutil = Color(0xFFE4EDE5),
+    borde = Color(0xFFC1D4C4),
+    primario = Color(0xFF1B5E43),
+    sobrePrimario = Color.White,
+    primarioSuave = Color(0xFFDCF2E7),
+    primarioHero = Color(0xFF12402E),
+    sobrePrimarioHero = Color(0xFFF5FBF7),
+    acentoOro = Color(0xFFC8962E),
+    sobreAcentoOro = Color(0xFF10241B),
+    acentoOroSuave = Color(0xFFF7EDD2),
+    textoPrincipal = Color(0xFF10241B),
+    textoSecundario = Color(0xFF425E51),
+    exito = Color(0xFF1E7B54),
+    exitoSuave = Color(0xFFD4F5E6),
+    error = LoreRojoLacre,
+    errorSuave = StatusErrorSoft,
+    info = Color(0xFF1E6B8C),
+    infoSuave = Color(0xFFDFF1FA),
+    insigniaAlerta = Color(0xFFD92D20),
+    sobreInsigniaAlerta = Color.White,
+    rangoBronce = RankBronze,
+    rangoPlata = RankSilver,
+    rangoOro = RankGold,
+    bordeGrosorDp = 1.5f,
+    bordeSutilDp = 1.0f,
+    bordeDestacadoDp = 1.5f,
+    esModoNocturno = false,
+    esAltoContraste = false
+)
+
+val LorePaletaBosqueClaroAltoContraste = LorePaletaBosqueClaro.copy(
+    fondo = Color(0xFFFFFFFF),
+    superficie = Color(0xFFF4FAF5),
+    superficieElevada = Color(0xFFFFFFFF),
+    borde = Color(0xFF10241B),
+    primario = Color(0xFF0E452F),
+    primarioHero = Color(0xFF0E452F),
+    acentoOro = Color(0xFF8F6300),
+    sobreAcentoOro = Color.White,
+    textoPrincipal = Color(0xFF000000),
+    textoSecundario = Color(0xFF153024),
+    bordeGrosorDp = 2.2f,
+    bordeSutilDp = 2.0f,
+    bordeDestacadoDp = 2.4f,
+    esAltoContraste = true
+)
+
+val LorePaletaBosqueNocturno = LoreColorPalette(
+    fondo = Color(0xFF0C1914),
+    superficie = Color(0xFF13261F),
+    superficieElevada = Color(0xFF1B342B),
+    superficieSutil = Color(0xFF10201A),
+    borde = Color(0xFF2B4D3F),
+    primario = Color(0xFF5EEAD4),
+    sobrePrimario = Color(0xFF061913),
+    primarioSuave = Color(0xFF17382D),
+    primarioHero = Color(0xFF0E3024),
+    sobrePrimarioHero = Color(0xFFF0FDF8),
+    acentoOro = Color(0xFFE6BE5A),
+    sobreAcentoOro = Color(0xFF0A1914),
+    acentoOroSuave = Color(0xFF332D1B),
+    textoPrincipal = Color(0xFFEDF8F3),
+    textoSecundario = Color(0xFFA7C9BA),
+    exito = Color(0xFF5CE0A8),
+    exitoSuave = Color(0xFF123325),
+    error = Color(0xFFFF8080),
+    errorSuave = Color(0xFF3B1A1F),
+    info = Color(0xFF7DD3FC),
+    infoSuave = Color(0xFF142D3E),
+    insigniaAlerta = Color(0xFFEF4444),
+    sobreInsigniaAlerta = Color.White,
+    rangoBronce = Color(0xFFE08B4F),
+    rangoPlata = Color(0xFFCBD5E1),
+    rangoOro = Color(0xFFF3C653),
+    bordeGrosorDp = 1.5f,
+    bordeSutilDp = 1.0f,
+    bordeDestacadoDp = 1.5f,
+    esModoNocturno = true,
+    esAltoContraste = false
+)
+
+val LorePaletaBosqueNocturnoAltoContraste = LorePaletaBosqueNocturno.copy(
+    fondo = Color(0xFF050F0B),
+    superficie = Color(0xFF0E1F18),
+    superficieElevada = Color(0xFF162E25),
+    borde = Color(0xFF5EEAD4),
+    primario = Color(0xFF7BF2DE),
+    sobrePrimario = Color(0xFF000000),
+    primarioHero = Color(0xFF0A291E),
+    sobrePrimarioHero = Color(0xFFFFFFFF),
+    acentoOro = Color(0xFFFFD56B),
+    sobreAcentoOro = Color(0xFF000000),
+    textoPrincipal = Color(0xFFFFFFFF),
+    textoSecundario = Color(0xFFD4ECE1),
+    bordeGrosorDp = 2.2f,
+    bordeSutilDp = 2.0f,
+    bordeDestacadoDp = 2.4f,
+    esAltoContraste = true
+)
+
 val LocalLoreColors = staticCompositionLocalOf { LorePaletaClaro }

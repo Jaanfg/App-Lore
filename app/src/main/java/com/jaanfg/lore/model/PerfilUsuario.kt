@@ -122,7 +122,8 @@ data class PerfilPublicoUsuario(
     val amigosUids: List<String> = emptyList(),
     val latitudAproximada: Double? = null,
     val longitudAproximada: Double? = null,
-    val ubicacionActualizadaEn: Long = 0L
+    val ubicacionActualizadaEn: Long = 0L,
+    val marcoAvatarClave: String = ""
 ) {
     val etiquetaPrincipal: String
         get() = nombreVisible.trim()
@@ -140,6 +141,9 @@ data class PerfilPublicoUsuario(
                 }
             }.ifBlank { "L" }
         }
+
+    val marcoAvatar: MarcoAvatarLore
+        get() = MarcoAvatarLore.desdeClave(marcoAvatarClave)
 }
 
 data class UsuarioCercanoGremio(

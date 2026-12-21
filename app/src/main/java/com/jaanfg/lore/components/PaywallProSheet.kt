@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.jaanfg.lore.audio.EfectoSonidoLore
@@ -33,6 +32,7 @@ import com.jaanfg.lore.model.ContextoPaywallPro
 import com.jaanfg.lore.model.EstadoSuscripcionLore
 import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.model.PlanLorePro
+import com.jaanfg.lore.screens.AvisoEstadoLore
 import com.jaanfg.lore.ui.theme.*
 import com.jaanfg.lore.util.OcrEscanerHelper.encontrarActivity
 
@@ -78,7 +78,6 @@ fun PaywallProSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Cabecera contextual
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -120,7 +119,6 @@ fun PaywallProSheet(
                 }
             }
 
-            // Tarjeta hero del beneficio principal del contexto
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -174,7 +172,6 @@ fun PaywallProSheet(
                 AvisoEstadoLore(mensaje = estado.mensajeError, esError = true)
             }
 
-            // Selector compacto de los 3 planes
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlanLorePro.entries.forEach { plan ->
                     val seleccionado = planSeleccionado == plan
@@ -273,7 +270,6 @@ fun PaywallProSheet(
                 }
             }
 
-            // Botón principal de compra
             Button(
                 onClick = {
                     val activity = context.encontrarActivity()
@@ -316,7 +312,6 @@ fun PaywallProSheet(
                 }
             }
 
-            // Acciones secundarias: Restaurar + Ver comparativa completa
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -352,7 +347,6 @@ fun PaywallProSheet(
                 }
             }
 
-            // Simulador rápido exclusivo en compilaciones Debug
             if (esDebug) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -386,17 +380,6 @@ fun PaywallProSheet(
                     }
                 }
             }
-
-            Text(
-                text = loreTexto(
-                    "Cobro y renovación gestionados por Google Play. Cancela cuando quieras desde Pagos y suscripciones.",
-                    "Billing and renewal managed by Google Play. Cancel anytime in Payments & subscriptions."
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = colores.textoSecundario,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 }

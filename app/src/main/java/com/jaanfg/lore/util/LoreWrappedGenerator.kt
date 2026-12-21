@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.core.content.FileProvider
 import com.jaanfg.lore.model.DatosLoreWrapped
+import com.jaanfg.lore.model.PaletaLoreWrapped
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -24,10 +25,21 @@ object LoreWrappedGenerator {
 
     suspend fun generarYCompartirWrapped(
         context: Context,
-        datos: DatosLoreWrapped
+        datos: DatosLoreWrapped,
+        paleta: PaletaLoreWrapped = PaletaLoreWrapped.PERGAMINO_CLASICO,
+        esPro: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val bitmap = renderizarTarjeta9x16(datos)
+            val paletaEfectiva = if (esPro || !paleta.soloPro) {
+                paleta
+            } else {
+                PaletaLoreWrapped.PERGAMINO_CLASICO
+            }
+            val bitmap = renderizarTarjeta9x16(
+                datos = datos,
+                paleta = paletaEfectiva,
+                mostrarMarcaDeAgua = !esPro
+            )
             val carpeta = File(context.cacheDir, "wrapped").apply { mkdirs() }
             val archivo = File(carpeta, "lore_wrapped_${System.currentTimeMillis()}.png")
 
@@ -66,39 +78,46 @@ object LoreWrappedGenerator {
         }
     }
 
-    private fun renderizarTarjeta9x16(datos: DatosLoreWrapped): Bitmap {
+    private fun renderizarTarjeta9x16(
+        datos: DatosLoreWrapped,
+        paleta: PaletaLoreWrapped,
+        mostrarMarcaDeAgua: Boolean
+    ): Bitmap {
         val bmp = Bitmap.createBitmap(ANCHO, ALTO, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
-        // 1. Fondo degradado púrpura noche medieval
+        val colorFondoSup = paleta.fondoSuperiorHex.toInt()
+        val colorFondoInf = paleta.fondoInferiorHex.toInt()
+        val colorTarjeta = paleta.tarjetaHex.toInt()
+        val colorAcento = paleta.acentoHex.toInt()
+        val colorTexto = paleta.textoPrincipalHex.toInt()
+        val colorTextoSec = paleta.textoSecundarioHex.toInt()
+
+        // 1. Fondo degradado según paleta seleccionada
         val paintFondo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, ANCHO.toFloat(), ALTO.toFloat(),
-                intArrayOf(
-                    Color.parseColor("#140E2B"),
-                    Color.parseColor("#24174F"),
-                    Color.parseColor("#181033")
-                ),
+                intArrayOf(colorFondoSup, colorTarjeta, colorFondoInf),
                 floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
         canvas.drawRect(0f, 0f, ANCHO.toFloat(), ALTO.toFloat(), paintFondo)
 
-        // 2. Marco doble dorado
-        val paintOro = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E8B931")
+        // 2. Marco doble con color de acento
+        val paintMarco = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colorAcento
             style = Paint.Style.STROKE
             strokeWidth = 6f
         }
-        canvas.drawRoundRect(RectF(42f, 42f, ANCHO - 42f, ALTO - 42f), 46f, 46f, paintOro)
-        paintOro.strokeWidth = 2f
-        paintOro.alpha = 110
-        canvas.drawRoundRect(RectF(62f, 62f, ANCHO - 62f, ALTO - 62f), 38f, 38f, paintOro)
+        canvas.drawRoundRect(RectF(42f, 42f, ANCHO - 42f, ALTO - 42f), 46f, 46f, paintMarco)
+        paintMarco.strokeWidth = 2f
+        paintMarco.alpha = 110
+        canvas.drawRoundRect(RectF(62f, 62f, ANCHO - 62f, ALTO - 62f), 38f, 38f, paintMarco)
 
         // 3. Encabezado LORE WRAPPED
         val paintMarca = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E8B931")
+            color = colorAcento
             textSize = 44f
             typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
@@ -107,20 +126,25 @@ object LoreWrappedGenerator {
         canvas.drawText("LORE WRAPPED", ANCHO / 2f, 175f, paintMarca)
 
         val paintSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#D4CAEC")
+            color = colorTextoSec
             textSize = 30f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(datos.periodoTexto.uppercase(), ANCHO / 2f, 228f, paintSub)
+        val subEncabezado = if (!mostrarMarcaDeAgua) {
+            "${datos.periodoTexto.uppercase()}  ·  ${paleta.tituloEs.uppercase()}"
+        } else {
+            datos.periodoTexto.uppercase()
+        }
+        canvas.drawText(subEncabezado, ANCHO / 2f, 228f, paintSub)
 
         // 4. Tarjeta del Héroe
         val paintCard = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#2E1F63")
+            color = colorTarjeta
             style = Paint.Style.FILL
         }
         val paintBordeCard = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E8B931")
+            color = colorAcento
             style = Paint.Style.STROKE
             strokeWidth = 3f
         }
@@ -129,7 +153,7 @@ object LoreWrappedGenerator {
         canvas.drawRoundRect(rectHero, 36f, 36f, paintBordeCard)
 
         val paintNombre = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F8F4EC")
+            color = colorTexto
             textSize = 56f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
@@ -137,7 +161,7 @@ object LoreWrappedGenerator {
         canvas.drawText(datos.nombreHeroe.take(22), ANCHO / 2f, 400f, paintNombre)
 
         val paintUsuario = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E8B931")
+            color = colorAcento
             textSize = 34f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
@@ -155,10 +179,10 @@ object LoreWrappedGenerator {
 
         // 5. Grilla 2x2 de métricas principales
         val metricas = listOf(
-            Triple("${datos.xpTotal}", "XP ACUMULADA", "#E8B931"),
-            Triple("${datos.rachaDias}d", "RACHA ACTIVA", "#FF7043"),
-            Triple("${datos.misionesCompletadas}/${datos.totalMisiones}", "MISIONES", "#5CCB8A"),
-            Triple("${datos.jefesDerrotados}", "JEFES VENCIDOS", "#6BA8E8")
+            Triple("${datos.xpTotal}", "XP ACUMULADA", colorAcento),
+            Triple("${datos.rachaDias}d", "RACHA ACTIVA", Color.parseColor("#FF7043")),
+            Triple("${datos.misionesCompletadas}/${datos.totalMisiones}", "MISIONES", Color.parseColor("#5CCB8A")),
+            Triple("${datos.jefesDerrotados}", "JEFES VENCIDOS", Color.parseColor("#6BA8E8"))
         )
 
         val margenX = 96f
@@ -167,7 +191,7 @@ object LoreWrappedGenerator {
         val altoCaja = 250f
         val inicioY = 670f
 
-        metricas.forEachIndexed { idx, (valor, etiqueta, colorHex) ->
+        metricas.forEachIndexed { idx, (valor, etiqueta, colorMetrica) ->
             val col = idx % 2
             val fila = idx / 2
             val left = margenX + col * (anchoCaja + gap)
@@ -176,21 +200,21 @@ object LoreWrappedGenerator {
 
             canvas.drawRoundRect(rect, 32f, 32f, paintCard)
             val bordeMetrica = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor(colorHex)
+                color = colorMetrica
                 style = Paint.Style.STROKE
                 strokeWidth = 3f
-                alpha = 180
+                alpha = 185
             }
             canvas.drawRoundRect(rect, 32f, 32f, bordeMetrica)
 
             val paintValor = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor(colorHex)
+                color = colorMetrica
                 textSize = 72f
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }
             val paintEtiqueta = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#E3DCF7")
+                color = colorTextoSec
                 textSize = 26f
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
@@ -205,7 +229,7 @@ object LoreWrappedGenerator {
         canvas.drawRoundRect(rectPie, 32f, 32f, paintBordeCard)
 
         val paintLabelPie = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E8B931")
+            color = colorAcento
             textSize = 28f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
@@ -213,7 +237,7 @@ object LoreWrappedGenerator {
         canvas.drawText("ASIGNATURA DESTACADA", ANCHO / 2f, 1320f, paintLabelPie)
 
         val paintRamo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F8F4EC")
+            color = colorTexto
             textSize = 46f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
@@ -221,7 +245,7 @@ object LoreWrappedGenerator {
         canvas.drawText(datos.ramoDestacado.ifBlank { "Estudio Constante" }.take(28), ANCHO / 2f, 1395f, paintRamo)
 
         val paintTrofeos = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#D4CAEC")
+            color = colorTextoSec
             textSize = 32f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
             textAlign = Paint.Align.CENTER
@@ -233,14 +257,48 @@ object LoreWrappedGenerator {
             paintTrofeos
         )
 
-        // 7. Firma inferior
-        val paintFooter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#B4A8D6")
-            textSize = 28f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            textAlign = Paint.Align.CENTER
+        // 7. Marca de agua condicional (solo en plan Gratis) o cierre limpio (Lore Pro)
+        if (mostrarMarcaDeAgua) {
+            canvas.save()
+            canvas.rotate(-24f, ANCHO / 2f, ALTO / 2f)
+            val paintDiagonal = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colorTexto
+                alpha = 26
+                textSize = 112f
+                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+                letterSpacing = 0.25f
+            }
+            canvas.drawText("LORE FREE", ANCHO / 2f, ALTO / 2f + 40f, paintDiagonal)
+            canvas.restore()
+
+            val rectWatermark = RectF(210f, 1705f, ANCHO - 210f, 1795f)
+            val paintBgWatermark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colorAcento
+                alpha = 38
+                style = Paint.Style.FILL
+            }
+            canvas.drawRoundRect(rectWatermark, 26f, 26f, paintBgWatermark)
+            canvas.drawRoundRect(rectWatermark, 26f, 26f, paintBordeCard)
+
+            val paintWatermarkTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colorAcento
+                textSize = 27f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("Hecho con Lore · Plan Gratis", ANCHO / 2f, 1760f, paintWatermarkTxt)
+        } else {
+            val paintFooter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colorTextoSec
+                alpha = 200
+                textSize = 26f
+                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+                letterSpacing = 0.2f
+            }
+            canvas.drawText("LORE  ·  EL REINO DEL SABER", ANCHO / 2f, 1775f, paintFooter)
         }
-        canvas.drawText("Forjado con Lore · El Reino del Saber", ANCHO / 2f, 1785f, paintFooter)
 
         return bmp
     }
