@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,6 +47,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.jaanfg.lore.data.Item
 import com.jaanfg.lore.model.AsignaturaLore
 import com.jaanfg.lore.model.ColoresAsignatura
+import com.jaanfg.lore.model.ContextoPaywallPro
 import com.jaanfg.lore.model.PropuestaMisionSyllabus
 import com.jaanfg.lore.ui.theme.*
 import com.jaanfg.lore.util.OcrEscanerHelper
@@ -77,6 +79,8 @@ fun AsignaturasScreen(
     onEliminarAsignatura: (AsignaturaLore) -> Unit,
     onProcesarSyllabusPdf: (AsignaturaLore, Uri) -> Unit,
     onProcesarSyllabusEscaneado: (AsignaturaLore, List<Uri>, Uri?) -> Unit = { _, _, _ -> },
+    onRegistrarEscaneoOcr: () -> Unit = {},
+    onAbrirPaywall: (ContextoPaywallPro) -> Unit = {},
     onErrorEscaner: (String) -> Unit = {},
     onAlternarPropuesta: (String) -> Unit,
     onActualizarPropuesta: (PropuestaMisionSyllabus) -> Unit,
@@ -89,6 +93,7 @@ fun AsignaturasScreen(
     onVolver: () -> Unit
 ) {
     val colores = LocalLoreColors.current
+    val planLore = LocalLorePlan.current
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val context = LocalContext.current
@@ -121,6 +126,7 @@ fun AsignaturasScreen(
             val paginasUris = scanResult?.pages?.map { it.imageUri }.orEmpty()
             val pdfUri = scanResult?.pdf?.uri
             if (paginasUris.isNotEmpty()) {
+                onRegistrarEscaneoOcr()
                 onProcesarSyllabusEscaneado(objetivo, paginasUris, pdfUri)
             } else {
                 onErrorEscaner("No se capturaron páginas del syllabus.")
@@ -129,20 +135,24 @@ fun AsignaturasScreen(
     }
 
     val iniciarEscaneoSyllabus: (AsignaturaLore) -> Unit = { ramo ->
-        val activity = context.encontrarActivity()
-        if (activity == null) {
-            onErrorEscaner("No se pudo iniciar el escáner en esta pantalla.")
+        if (!planLore.puedeUsarOcr) {
+            onAbrirPaywall(ContextoPaywallPro.LIMITE_OCR)
         } else {
-            asignaturaObjetivoSyllabus = ramo
-            val scanner = GmsDocumentScanning.getClient(OcrEscanerHelper.crearOpcionesEscaner(maxPaginas = 8))
-            scanner.getStartScanIntent(activity)
-                .addOnSuccessListener { intentSender ->
-                    lanzadorEscanerSyllabus.launch(IntentSenderRequest.Builder(intentSender).build())
-                }
-                .addOnFailureListener { err ->
-                    asignaturaObjetivoSyllabus = null
-                    onErrorEscaner(err.localizedMessage ?: "No se pudo abrir el escáner de Google ML Kit.")
-                }
+            val activity = context.encontrarActivity()
+            if (activity == null) {
+                onErrorEscaner("No se pudo iniciar el escáner en esta pantalla.")
+            } else {
+                asignaturaObjetivoSyllabus = ramo
+                val scanner = GmsDocumentScanning.getClient(OcrEscanerHelper.crearOpcionesEscaner(maxPaginas = 8))
+                scanner.getStartScanIntent(activity)
+                    .addOnSuccessListener { intentSender ->
+                        lanzadorEscanerSyllabus.launch(IntentSenderRequest.Builder(intentSender).build())
+                    }
+                    .addOnFailureListener { err ->
+                        asignaturaObjetivoSyllabus = null
+                        onErrorEscaner(err.localizedMessage ?: "No se pudo abrir el escáner de Google ML Kit.")
+                    }
+            }
         }
     }
 
@@ -605,6 +615,76 @@ fun AsignaturasScreen(
                     }
                 }
 
+                // Indicador de cuota mensual OCR (Opción A: 5/mes Gratis, ilimitado en Lore Pro)
+                if (pestanaActiva == PestanaAsignaturas.CURSANDO) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = !planLore.esPro) {
+                                onAbrirPaywall(ContextoPaywallPro.LIMITE_OCR)
+                            },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (planLore.esPro) colores.acentoOroSuave else colores.superficie,
+                        border = BorderStroke(
+                            width = if (!planLore.puedeUsarOcr) bordeDestacado else bordeSutil,
+                            color = when {
+                                planLore.esPro -> colores.acentoOro
+                                !planLore.puedeUsarOcr -> colores.error
+                                else -> colores.borde
+                            }
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (planLore.esPro) Icons.Rounded.WorkspacePremium else Icons.Rounded.DocumentScanner,
+                                contentDescription = null,
+                                tint = if (planLore.esPro) colores.acentoOro else if (planLore.puedeUsarOcr) colores.primario else colores.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = when {
+                                    planLore.esPro -> loreTexto(
+                                        "Lore Pro · Escáner OCR ilimitado",
+                                        "Lore Pro · Unlimited OCR Scanner"
+                                    )
+                                    planLore.puedeUsarOcr -> loreTexto(
+                                        "Escaneos OCR este mes: ${planLore.escaneosOcrRestantesMes}/${planLore.limiteOcrMensualGratis} disponibles",
+                                        "OCR scans this month: ${planLore.escaneosOcrRestantesMes}/${planLore.limiteOcrMensualGratis} left"
+                                    )
+                                    else -> loreTexto(
+                                        "Límite mensual OCR alcanzado (5/5) · Syllabus PDF sigue libre",
+                                        "Monthly OCR limit reached (5/5) · PDF upload stays free"
+                                    )
+                                },
+                                style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                color = if (!planLore.puedeUsarOcr) colores.error else colores.textoPrincipal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (!planLore.esPro) {
+                                Surface(
+                                    shape = RoundedCornerShape(7.dp),
+                                    color = colores.acentoOro
+                                ) {
+                                    Text(
+                                        text = "PRO",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = colores.sobreAcentoOro,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (uiState.mensajeFeedback != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -713,6 +793,7 @@ fun AsignaturasScreen(
                                     asignatura = ramo,
                                     totalMisiones = misionesDelRamo.size,
                                     completadas = misionesDelRamo.count { it.completada },
+                                    ocrDisponible = planLore.puedeUsarOcr,
                                     onSubirSyllabusPdf = {
                                         asignaturaObjetivoSyllabus = ramo
                                         lanzadorSyllabusPdf.launch(arrayOf("application/pdf"))
@@ -745,6 +826,7 @@ private fun TarjetaAsignaturaSemestre(
     asignatura: AsignaturaLore,
     totalMisiones: Int,
     completadas: Int,
+    ocrDisponible: Boolean,
     onSubirSyllabusPdf: () -> Unit,
     onEscanearSyllabus: () -> Unit,
     onEditar: () -> Unit,
@@ -918,7 +1000,7 @@ private fun TarjetaAsignaturaSemestre(
                         Icon(Icons.Rounded.UploadFile, null, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = loreTexto("Syllabus", "Syllabus"),
+                            text = loreTexto("Syllabus PDF", "Syllabus PDF"),
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -929,16 +1011,24 @@ private fun TarjetaAsignaturaSemestre(
                         onClick = onEscanearSyllabus,
                         shape = RoundedCornerShape(11.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = colorRamo,
-                            contentColor = Color.White
+                            containerColor = if (ocrDisponible) colorRamo else colores.acentoOro,
+                            contentColor = if (ocrDisponible) Color.White else colores.sobreAcentoOro
                         ),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Rounded.DocumentScanner, null, modifier = Modifier.size(17.dp))
+                        Icon(
+                            imageVector = if (ocrDisponible) Icons.Rounded.DocumentScanner else Icons.Rounded.WorkspacePremium,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = loreTexto("Escanear OCR", "Scan OCR"),
+                            text = if (ocrDisponible) {
+                                loreTexto("Escanear OCR", "Scan OCR")
+                            } else {
+                                loreTexto("OCR · Pro", "OCR · Pro")
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

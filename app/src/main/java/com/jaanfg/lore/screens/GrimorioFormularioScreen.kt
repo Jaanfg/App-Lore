@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.jaanfg.lore.model.ContextoPaywallPro
 import com.jaanfg.lore.model.CronicaGrimorio
 import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.model.LibroReferencia
@@ -67,6 +69,8 @@ fun GrimorioFormularioScreen(
     onCapturarGps: () -> Unit,
     onPermisoGpsDenegado: () -> Unit,
     onPrecargarGps: (Double?, Double?) -> Unit,
+    onRegistrarEscaneoOcr: () -> Unit = {},
+    onAbrirPaywall: (ContextoPaywallPro) -> Unit = {},
     onGuardar: (
         idExistente: String?,
         titulo: String,
@@ -88,6 +92,7 @@ fun GrimorioFormularioScreen(
     onCambiarSoloLeibles: (Boolean) -> Unit = {}
 ) {
     val colores = LocalLoreColors.current
+    val planLore = LocalLorePlan.current
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
@@ -330,17 +335,21 @@ fun GrimorioFormularioScreen(
             if (ocrRes.isFailure) {
                 errorDocumento = ocrRes.exceptionOrNull()?.message
                     ?: if (esIngles) "OCR failed on scanned images." else "No se pudo leer el texto escaneado."
-            } else if (textoDetectado.isNotBlank()) {
-                mensajeExitoOcr = if (esIngles) {
-                    "OCR complete: text added to your notes (${paginasUris.size} pages scanned)."
-                } else {
-                    "OCR completado: texto agregado a tus apuntes (${paginasUris.size} hojas escaneadas)."
-                }
             } else {
-                mensajeExitoOcr = if (esIngles) {
-                    "Scan attached as PDF, though no readable text was detected."
+                // Solo descuenta cuota mensual cuando el OCR termina sin fallo técnico
+                onRegistrarEscaneoOcr()
+                if (textoDetectado.isNotBlank()) {
+                    mensajeExitoOcr = if (esIngles) {
+                        "OCR complete: text added to your notes (${paginasUris.size} pages scanned)."
+                    } else {
+                        "OCR completado: texto agregado a tus apuntes (${paginasUris.size} hojas escaneadas)."
+                    }
                 } else {
-                    "Escaneo adjuntado como PDF, aunque no se detectó texto legible."
+                    mensajeExitoOcr = if (esIngles) {
+                        "Scan attached as PDF, though no readable text was detected."
+                    } else {
+                        "Escaneo adjuntado como PDF, aunque no se detectó texto legible."
+                    }
                 }
             }
         }
@@ -348,19 +357,23 @@ fun GrimorioFormularioScreen(
 
     val lanzarEscaneoPizarra: () -> Unit = {
         focusManager.clearFocus()
-        val activity = context.encontrarActivity()
-        if (activity == null) {
-            errorDocumento = if (esIngles) "Cannot launch scanner here." else "No se pudo iniciar el escáner en esta pantalla."
+        if (!planLore.puedeUsarOcr) {
+            onAbrirPaywall(ContextoPaywallPro.LIMITE_OCR)
         } else {
-            val scanner = GmsDocumentScanning.getClient(OcrEscanerHelper.crearOpcionesEscaner(maxPaginas = 12))
-            scanner.getStartScanIntent(activity)
-                .addOnSuccessListener { intentSender ->
-                    lanzadorEscanerOcr.launch(IntentSenderRequest.Builder(intentSender).build())
-                }
-                .addOnFailureListener { err ->
-                    errorDocumento = err.localizedMessage
-                        ?: if (esIngles) "Could not open document scanner." else "No se pudo abrir el escáner de documentos."
-                }
+            val activity = context.encontrarActivity()
+            if (activity == null) {
+                errorDocumento = if (esIngles) "Cannot launch scanner here." else "No se pudo iniciar el escáner en esta pantalla."
+            } else {
+                val scanner = GmsDocumentScanning.getClient(OcrEscanerHelper.crearOpcionesEscaner(maxPaginas = 12))
+                scanner.getStartScanIntent(activity)
+                    .addOnSuccessListener { intentSender ->
+                        lanzadorEscanerOcr.launch(IntentSenderRequest.Builder(intentSender).build())
+                    }
+                    .addOnFailureListener { err ->
+                        errorDocumento = err.localizedMessage
+                            ?: if (esIngles) "Could not open document scanner." else "No se pudo abrir el escáner de documentos."
+                    }
+            }
         }
     }
 
@@ -513,7 +526,7 @@ fun GrimorioFormularioScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 1. MATERIAL PDF / EPUB Y ESCÁNER OCR DE PIZARRAS
+                // 1. MATERIAL PDF / EPUB (ILIMITADO) Y ESCÁNER OCR DE PIZARRAS (5/MES GRATIS O PRO)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -527,19 +540,55 @@ fun GrimorioFormularioScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Description,
-                                contentDescription = null,
-                                tint = colores.primario
-                            )
-                            Text(
-                                text = loreTexto("Documentos y Escáner OCR", "Documents & OCR Scanner"),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colores.textoPrincipal
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Description,
+                                    contentDescription = null,
+                                    tint = colores.primario
+                                )
+                                Text(
+                                    text = loreTexto("Documentos y Escáner OCR", "Documents & OCR Scanner"),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colores.textoPrincipal
+                                )
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (planLore.esPro) colores.acentoOroSuave else colores.superficieSutil,
+                                border = BorderStroke(
+                                    1.dp,
+                                    when {
+                                        planLore.esPro -> colores.acentoOro
+                                        !planLore.puedeUsarOcr -> colores.error
+                                        else -> colores.borde
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(enabled = !planLore.esPro) {
+                                        onAbrirPaywall(ContextoPaywallPro.LIMITE_OCR)
+                                    }
+                            ) {
+                                Text(
+                                    text = if (planLore.esPro) {
+                                        "PRO · ∞ OCR"
+                                    } else {
+                                        "OCR ${planLore.escaneosOcrRestantesMes}/${planLore.limiteOcrMensualGratis}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (!planLore.puedeUsarOcr) colores.error else colores.textoPrincipal,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
                         }
 
                         Row(
@@ -584,15 +633,28 @@ fun GrimorioFormularioScreen(
                                 onClick = lanzarEscaneoPizarra,
                                 enabled = !importandoDocumento,
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(bordeDestacado, colores.primario),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colores.primario),
+                                border = BorderStroke(
+                                    bordeDestacado,
+                                    if (planLore.puedeUsarOcr) colores.primario else colores.acentoOro
+                                ),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = if (planLore.puedeUsarOcr) colores.primario else colores.acentoOro
+                                ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    imageVector = if (planLore.puedeUsarOcr) Icons.Rounded.DocumentScanner else Icons.Rounded.WorkspacePremium,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = loreTexto("Escanear OCR", "Scan OCR"),
+                                    text = if (planLore.puedeUsarOcr) {
+                                        loreTexto("Escanear OCR", "Scan OCR")
+                                    } else {
+                                        loreTexto("OCR · Lore Pro", "OCR · Lore Pro")
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -601,11 +663,18 @@ fun GrimorioFormularioScreen(
                         }
 
                         Text(
-                            text = loreTexto(
-                                "Escanea pizarras o guías impresas: extrae el texto directo a tus apuntes y guarda el PDF.",
-                                "Scan whiteboards or printed handouts: extracts text into your notes and saves the PDF."
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
+                            text = if (planLore.esPro) {
+                                loreTexto(
+                                    "PDF/EPUB locales y escáner OCR de pizarras ilimitados con Lore Pro.",
+                                    "Unlimited local PDF/EPUB files and whiteboard OCR scanning with Lore Pro."
+                                )
+                            } else {
+                                loreTexto(
+                                    "PDF y EPUB locales ilimitados. Te quedan ${planLore.escaneosOcrRestantesMes} de ${planLore.limiteOcrMensualGratis} escaneos OCR gratuitos este mes.",
+                                    "Local PDF & EPUB files are unlimited. You have ${planLore.escaneosOcrRestantesMes} of ${planLore.limiteOcrMensualGratis} free OCR scans left this month."
+                                )
+                            },
+                            style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                             color = colores.textoSecundario
                         )
 

@@ -29,6 +29,7 @@ import com.jaanfg.lore.audio.LocalLoreFeedback
 import com.jaanfg.lore.audio.PatronHapticoLore
 import com.jaanfg.lore.model.ConfiguracionOraculo
 import com.jaanfg.lore.model.ContextoOraculoUsuario
+import com.jaanfg.lore.model.ContextoPaywallPro
 import com.jaanfg.lore.model.CronicaGrimorio
 import com.jaanfg.lore.model.MisionSugeridaOraculo
 import com.jaanfg.lore.model.ProveedorOraculo
@@ -54,11 +55,15 @@ fun OraculoScreen(
     onResponderPregunta: (Int) -> Unit,
     onAvanzarPregunta: () -> Unit,
     onReiniciarCombate: () -> Unit,
+    onAbrirPaywall: (ContextoPaywallPro) -> Unit = {},
     onIrALorePro: () -> Unit = {},
     onLimpiarMensajes: () -> Unit,
     onVolver: () -> Unit
 ) {
     val colores = LocalLoreColors.current
+    val planLore = LocalLorePlan.current
+    val esProActivo = uiState.esUsuarioPro || planLore.esPro
+    val puedeConsultarAhora = esProActivo || uiState.puedeConsultarHoy
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val feedback = LocalLoreFeedback.current
@@ -155,7 +160,7 @@ fun OraculoScreen(
                                 border = BorderStroke(1.dp, colores.acentoOro)
                             ) {
                                 Icon(
-                                    imageVector = if (uiState.esUsuarioPro) Icons.Rounded.WorkspacePremium else LoreIcons.MagiaIa,
+                                    imageVector = if (esProActivo) Icons.Rounded.WorkspacePremium else LoreIcons.MagiaIa,
                                     contentDescription = null,
                                     tint = colores.acentoOro,
                                     modifier = Modifier.padding(8.dp).size(20.dp)
@@ -173,7 +178,7 @@ fun OraculoScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 val subEstado = when {
-                                    uiState.esUsuarioPro -> loreTexto(
+                                    esProActivo -> loreTexto(
                                         "Lore Pro · Consultas ilimitadas",
                                         "Lore Pro · Unlimited queries"
                                     )
@@ -206,12 +211,14 @@ fun OraculoScreen(
                             }
                         }
 
-                        if (!uiState.esUsuarioPro &&
+                        if (!esProActivo &&
                             uiState.configuracion.proveedor == ProveedorOraculo.CLOUD_PROXY &&
                             uiState.consultasRestantesHoy == 0
                         ) {
                             Button(
-                                onClick = onIrALorePro,
+                                onClick = {
+                                    onAbrirPaywall(ContextoPaywallPro.LIMITE_ORACULO_IA)
+                                },
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = colores.acentoOro,
@@ -309,16 +316,32 @@ fun OraculoScreen(
 
                 if (uiState.mensajeError != null) {
                     AvisoEstadoLore(mensaje = uiState.mensajeError, esError = true)
+                    if (!esProActivo && uiState.consultasRestantesHoy == 0) {
+                        TextButton(
+                            onClick = { onIrALorePro() },
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text(
+                                text = loreTexto("Ver planes Lore Pro", "View Lore Pro plans"),
+                                color = colores.primario
+                            )
+                        }
+                    }
                 }
 
                 when (pestanaActiva) {
                     PestanaOraculo.MISIONES_IA -> {
                         SeccionMisionesOraculo(
                             uiState = uiState,
+                            puedeConsultarAhora = puedeConsultarAhora,
                             contextoUsuario = contextoUsuario,
                             onGenerarMisiones = {
-                                feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.7f)
-                                onGenerarMisiones()
+                                if (!puedeConsultarAhora) {
+                                    onAbrirPaywall(ContextoPaywallPro.LIMITE_ORACULO_IA)
+                                } else {
+                                    feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.7f)
+                                    onGenerarMisiones()
+                                }
                             },
                             onAlternarSeleccion = onAlternarMisionSugerida,
                             onAgregarSeleccionadas = { lista ->
@@ -332,10 +355,16 @@ fun OraculoScreen(
                     PestanaOraculo.COMBATE_IA -> {
                         SeccionCombatePreguntasOraculo(
                             uiState = uiState,
+                            esProActivo = esProActivo,
+                            puedeConsultarAhora = puedeConsultarAhora,
                             cronicasDisponibles = cronicasDisponibles,
                             onIniciarCombate = { cronica ->
-                                feedback.feedbackEvento(EfectoSonidoLore.GOLPE_JEFE, PatronHapticoLore.IMPACTO, 0.7f)
-                                onIniciarCombate(cronica)
+                                if (!puedeConsultarAhora) {
+                                    onAbrirPaywall(ContextoPaywallPro.LIMITE_ORACULO_IA)
+                                } else {
+                                    feedback.feedbackEvento(EfectoSonidoLore.GOLPE_JEFE, PatronHapticoLore.IMPACTO, 0.7f)
+                                    onIniciarCombate(cronica)
+                                }
                             },
                             onResponder = { idx ->
                                 val pregunta = uiState.preguntasCombate.getOrNull(uiState.indicePreguntaActual)
@@ -363,6 +392,7 @@ fun OraculoScreen(
 @Composable
 private fun SeccionMisionesOraculo(
     uiState: OraculoUiState,
+    puedeConsultarAhora: Boolean,
     contextoUsuario: ContextoOraculoUsuario,
     onGenerarMisiones: () -> Unit,
     onAlternarSeleccion: (String) -> Unit,
@@ -412,7 +442,7 @@ private fun SeccionMisionesOraculo(
 
                 Button(
                     onClick = onGenerarMisiones,
-                    enabled = !uiState.generandoMisiones && uiState.puedeConsultarHoy,
+                    enabled = !uiState.generandoMisiones,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colores.acentoOro,
@@ -428,6 +458,10 @@ private fun SeccionMisionesOraculo(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(loreTexto("Consultando al Oráculo...", "Consulting Oracle..."), style = MaterialTheme.typography.labelLarge)
+                    } else if (!puedeConsultarAhora) {
+                        Icon(Icons.Rounded.WorkspacePremium, null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(loreTexto("Desbloquear consultas ilimitadas", "Unlock unlimited queries"), style = MaterialTheme.typography.labelLarge)
                     } else {
                         Icon(LoreIcons.MagiaIa, null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -564,6 +598,8 @@ private fun SeccionMisionesOraculo(
 @Composable
 private fun SeccionCombatePreguntasOraculo(
     uiState: OraculoUiState,
+    esProActivo: Boolean,
+    puedeConsultarAhora: Boolean,
     cronicasDisponibles: List<CronicaGrimorio>,
     onIniciarCombate: (CronicaGrimorio) -> Unit,
     onResponder: (Int) -> Unit,
@@ -595,7 +631,7 @@ private fun SeccionCombatePreguntasOraculo(
 
         uiState.combateTerminado -> {
             val total = uiState.preguntasCombate.size.coerceAtLeast(1)
-            val bono = if (uiState.esUsuarioPro) 1.25f else 1f
+            val bono = if (esProActivo) 1.25f else 1f
             val xpGanada = (uiState.aciertosCombate * 35 * bono).toInt()
             val monedasGanadas = (uiState.aciertosCombate * 12 * bono).toInt()
 
@@ -934,9 +970,22 @@ private fun SeccionCombatePreguntasOraculo(
                                         ),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
-                                        Icon(LoreIcons.EspadaRaid, null, tint = colores.acentoOro, modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            imageVector = if (puedeConsultarAhora) LoreIcons.EspadaRaid else Icons.Rounded.WorkspacePremium,
+                                            contentDescription = null,
+                                            tint = colores.acentoOro,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text(loreTexto("Combatir", "Duel"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (puedeConsultarAhora) {
+                                                loreTexto("Combatir", "Duel")
+                                            } else {
+                                                loreTexto("Pro", "Pro")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                             }

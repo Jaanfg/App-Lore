@@ -5,41 +5,73 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.jaanfg.lore.billing.EventoBillingLore
 import com.jaanfg.lore.billing.LoreBillingManager
+import com.jaanfg.lore.data.CacheSuscripcionLocal
+import com.jaanfg.lore.data.SuscripcionDataStore
+import com.jaanfg.lore.model.ContextoPaywallPro
 import com.jaanfg.lore.model.EstadoSuscripcionLore
 import com.jaanfg.lore.model.PlanLorePro
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+private data class RespuestaValidacionServidor(
+    val ok: Boolean,
+    val esPro: Boolean,
+    val planActivoId: String,
+    val origen: String,
+    val expiraEnMs: Long,
+    val error: String? = null
+)
 
 class SuscripcionViewModel(
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) : ViewModel() {
 
     companion object {
-        private const val PREFS_PRO = "lore_suscripcion_pro_prefs"
-        private const val KEY_PRO_ACTIVO = "pro_activo_"
-        private const val KEY_PLAN_ID = "plan_id_"
-        private const val KEY_ORIGEN = "origen_"
-        private const val KEY_DEBUG_SIM = "debug_sim_"
+        private const val URL_VALIDAR_SUSCRIPCION =
+            "https://lore-push-api.vercel.app/api/validar-suscripcion"
     }
 
     private val _uiState = MutableStateFlow(EstadoSuscripcionLore())
     val uiState: StateFlow<EstadoSuscripcionLore> = _uiState.asStateFlow()
 
+    private val gson = Gson()
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
     private var appContext: Context? = null
+    private var dataStore: SuscripcionDataStore? = null
     private var uidActual: String = ""
     private var billingManager: LoreBillingManager? = null
+    private var firestoreListener: ListenerRegistration? = null
 
     fun inicializar(context: Context, uid: String) {
         val ctx = context.applicationContext
         appContext = ctx
+        if (dataStore == null) {
+            dataStore = SuscripcionDataStore(ctx)
+        }
 
         if (billingManager == null) {
             billingManager = LoreBillingManager(ctx) { evento ->
@@ -51,6 +83,8 @@ class SuscripcionViewModel(
 
         if (uid == uidActual) return
         uidActual = uid
+        firestoreListener?.remove()
+        firestoreListener = null
 
         if (uid.isBlank()) {
             _uiState.update {
@@ -58,15 +92,52 @@ class SuscripcionViewModel(
                     esPro = false,
                     planActivoId = "",
                     origen = "FREE",
-                    simulacionDebugActiva = false
+                    expiraEnMs = 0L,
+                    validadoEnServidor = false,
+                    simulacionDebugActiva = false,
+                    escaneosOcrUsadosMes = 0,
+                    contextoPaywallActivo = null
                 )
             }
             return
         }
 
-        cargarCacheLocal(ctx, uid)
-        sincronizarDesdeFirestore(ctx, uid)
+        cargarCacheYCuotaLocal(ctx, uid)
+        observarEntitlementEnFirestore(ctx, uid)
         billingManager?.consultarSuscripcionesActivas(notificarSiVacio = false)
+    }
+
+    fun abrirPaywall(contexto: ContextoPaywallPro) {
+        _uiState.update {
+            it.copy(
+                contextoPaywallActivo = contexto,
+                mensajeError = null
+            )
+        }
+    }
+
+    fun cerrarPaywall() {
+        _uiState.update { it.copy(contextoPaywallActivo = null) }
+    }
+
+    fun registrarEscaneoOcr(context: Context) {
+        val uid = uidActual
+        if (uid.isBlank() || _uiState.value.esPro) return
+        val store = dataStore ?: SuscripcionDataStore(context.applicationContext).also { dataStore = it }
+        viewModelScope.launch {
+            val nuevoTotal = store.incrementarEscaneoOcrMes(uid)
+            _uiState.update { it.copy(escaneosOcrUsadosMes = nuevoTotal) }
+        }
+    }
+
+    fun refrescarCuotaOcr(context: Context) {
+        val uid = uidActual
+        if (uid.isBlank()) return
+        val store = dataStore ?: SuscripcionDataStore(context.applicationContext).also { dataStore = it }
+        viewModelScope.launch {
+            val usados = store.leerEscaneosOcrMes(uid)
+            _uiState.update { it.copy(escaneosOcrUsadosMes = usados) }
+        }
     }
 
     fun iniciarCompra(activity: Activity, plan: PlanLorePro) {
@@ -84,35 +155,46 @@ class SuscripcionViewModel(
     }
 
     fun alternarSimulacionProDebug(context: Context, activar: Boolean) {
-        val esDebug = (context.applicationContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        if (!esDebug || uidActual.isBlank()) return
+        val esDebug = esCompilacionDebug(context)
+        val uid = uidActual
+        if (!esDebug || uid.isBlank()) return
 
+        val store = dataStore ?: SuscripcionDataStore(context.applicationContext).also { dataStore = it }
         val planId = if (activar) PlanLorePro.SEMESTRAL.productId else ""
         val origen = if (activar) "DEBUG_SIMULADO" else "FREE"
+        val ahora = System.currentTimeMillis()
 
-        guardarCacheLocal(
-            context = context,
-            uid = uidActual,
-            esPro = activar,
-            planId = planId,
-            origen = origen,
-            debugSim = activar
-        )
-
-        _uiState.update {
-            it.copy(
-                esPro = activar,
-                planActivoId = planId,
-                origen = origen,
-                simulacionDebugActiva = activar,
-                actualizadoEnMs = System.currentTimeMillis(),
-                mensajeFeedback = if (activar) {
-                    "Modo Lore Pro activado en entorno Debug."
-                } else {
-                    "Simulación Lore Pro desactivada (volviste a plan Gratis)."
-                },
-                mensajeError = null
+        viewModelScope.launch {
+            store.guardarCacheSuscripcion(
+                uid = uid,
+                cache = CacheSuscripcionLocal(
+                    esPro = activar,
+                    planActivoId = planId,
+                    origen = origen,
+                    expiraEnMs = 0L,
+                    actualizadoEnMs = ahora,
+                    validadoEnServidor = false,
+                    simulacionDebugActiva = activar
+                )
             )
+            _uiState.update {
+                it.copy(
+                    esPro = activar,
+                    planActivoId = planId,
+                    origen = origen,
+                    expiraEnMs = 0L,
+                    actualizadoEnMs = ahora,
+                    validadoEnServidor = false,
+                    simulacionDebugActiva = activar,
+                    contextoPaywallActivo = if (activar) null else it.contextoPaywallActivo,
+                    mensajeFeedback = if (activar) {
+                        "Modo Lore Pro activado en entorno Debug."
+                    } else {
+                        "Simulación Lore Pro desactivada (volviste a plan Gratis)."
+                    },
+                    mensajeError = null
+                )
+            }
         }
     }
 
@@ -137,45 +219,28 @@ class SuscripcionViewModel(
             }
 
             is EventoBillingLore.SuscripcionActivaDetectada -> {
-                val ahora = System.currentTimeMillis()
-                val ctx = appContext
-                if (ctx != null && uidActual.isNotBlank()) {
-                    guardarCacheLocal(
-                        context = ctx,
-                        uid = uidActual,
-                        esPro = true,
-                        planId = evento.productId,
-                        origen = "GOOGLE_PLAY",
-                        debugSim = false
-                    )
-                    persistirEnFirestore(uidActual, true, evento.productId, "GOOGLE_PLAY", ahora)
-                }
-
-                _uiState.update {
-                    it.copy(
-                        esPro = true,
-                        planActivoId = evento.productId,
-                        origen = "GOOGLE_PLAY",
-                        actualizadoEnMs = ahora,
-                        procesandoCompra = false,
-                        simulacionDebugActiva = false,
-                        mensajeFeedback = if (evento.nuevaCompra) {
-                            "¡Bienvenido a Lore Pro! Beneficios activados."
-                        } else {
-                            "Suscripción Lore Pro restaurada correctamente."
-                        },
-                        mensajeError = null
-                    )
-                }
+                procesarCompraVerificadaConServidor(
+                    productId = evento.productId,
+                    purchaseToken = evento.purchaseToken,
+                    esNuevaCompra = evento.nuevaCompra
+                )
             }
 
             EventoBillingLore.SinSuscripcionesActivas -> {
                 val mantenerDebug = _uiState.value.simulacionDebugActiva
+                val mantenerServidor = _uiState.value.validadoEnServidor &&
+                        _uiState.value.esPro &&
+                        (_uiState.value.expiraEnMs == 0L || _uiState.value.expiraEnMs > System.currentTimeMillis())
+
                 _uiState.update {
                     it.copy(
-                        esPro = mantenerDebug,
-                        planActivoId = if (mantenerDebug) it.planActivoId else "",
-                        origen = if (mantenerDebug) "DEBUG_SIMULADO" else "FREE",
+                        esPro = mantenerDebug || mantenerServidor,
+                        planActivoId = if (mantenerDebug || mantenerServidor) it.planActivoId else "",
+                        origen = when {
+                            mantenerDebug -> "DEBUG_SIMULADO"
+                            mantenerServidor -> it.origen
+                            else -> "FREE"
+                        },
                         procesandoCompra = false,
                         mensajeFeedback = "No se encontraron suscripciones activas en tu cuenta de Google Play."
                     )
@@ -212,87 +277,184 @@ class SuscripcionViewModel(
         }
     }
 
-    private fun cargarCacheLocal(context: Context, uid: String) {
-        val prefs = context.getSharedPreferences(PREFS_PRO, Context.MODE_PRIVATE)
-        val esDebug = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        val debugSim = esDebug && prefs.getBoolean("$KEY_DEBUG_SIM$uid", false)
-        val esProGuardado = prefs.getBoolean("$KEY_PRO_ACTIVO$uid", false) || debugSim
-        val planId = prefs.getString("$KEY_PLAN_ID$uid", "").orEmpty()
-        val origen = prefs.getString("$KEY_ORIGEN$uid", "FREE").orEmpty()
+    private fun procesarCompraVerificadaConServidor(
+        productId: String,
+        purchaseToken: String,
+        esNuevaCompra: Boolean
+    ) {
+        val uid = uidActual
+        val ctx = appContext
+        val store = dataStore
+        val ahora = System.currentTimeMillis()
 
-        _uiState.update {
-            it.copy(
-                esPro = esProGuardado,
-                planActivoId = planId,
-                origen = if (esProGuardado) origen.ifBlank { "GOOGLE_PLAY" } else "FREE",
-                simulacionDebugActiva = debugSim
-            )
+        viewModelScope.launch {
+            val respuestaServidor = if (uid.isNotBlank() && purchaseToken.isNotBlank()) {
+                validarCompraEnBackend(
+                    packageName = ctx?.packageName ?: "com.jaanfg.lore",
+                    productId = productId,
+                    purchaseToken = purchaseToken
+                )
+            } else {
+                null
+            }
+
+            val validadoPorServidor = respuestaServidor?.ok == true && respuestaServidor.esPro
+            val expiraFinal = respuestaServidor?.expiraEnMs ?: 0L
+            val planFinal = respuestaServidor?.planActivoId?.ifBlank { productId } ?: productId
+            val origenFinal = respuestaServidor?.origen?.ifBlank { "GOOGLE_PLAY" } ?: "GOOGLE_PLAY"
+
+            if (uid.isNotBlank() && store != null) {
+                store.guardarCacheSuscripcion(
+                    uid = uid,
+                    cache = CacheSuscripcionLocal(
+                        esPro = true,
+                        planActivoId = planFinal,
+                        origen = origenFinal,
+                        expiraEnMs = expiraFinal,
+                        actualizadoEnMs = ahora,
+                        validadoEnServidor = validadoPorServidor,
+                        simulacionDebugActiva = false
+                    )
+                )
+            }
+
+            val mensaje = when {
+                esNuevaCompra && validadoPorServidor -> "¡Bienvenido a Lore Pro! Suscripción verificada en el servidor."
+                esNuevaCompra -> "¡Bienvenido a Lore Pro! Activado localmente (se sincronizará al conectar con el servidor)."
+                else -> "Suscripción Lore Pro restaurada correctamente."
+            }
+
+            _uiState.update {
+                it.copy(
+                    esPro = true,
+                    planActivoId = planFinal,
+                    origen = origenFinal,
+                    expiraEnMs = expiraFinal,
+                    actualizadoEnMs = ahora,
+                    validadoEnServidor = validadoPorServidor,
+                    procesandoCompra = false,
+                    simulacionDebugActiva = false,
+                    contextoPaywallActivo = null,
+                    mensajeFeedback = mensaje,
+                    mensajeError = null
+                )
+            }
         }
     }
 
-    private fun guardarCacheLocal(
-        context: Context,
-        uid: String,
-        esPro: Boolean,
-        planId: String,
-        origen: String,
-        debugSim: Boolean
-    ) {
-        val prefs = context.getSharedPreferences(PREFS_PRO, Context.MODE_PRIVATE)
-        prefs.edit()
-            .putBoolean("$KEY_PRO_ACTIVO$uid", esPro)
-            .putString("$KEY_PLAN_ID$uid", planId)
-            .putString("$KEY_ORIGEN$uid", origen)
-            .putBoolean("$KEY_DEBUG_SIM$uid", debugSim)
-            .apply()
+    private suspend fun validarCompraEnBackend(
+        packageName: String,
+        productId: String,
+        purchaseToken: String
+    ): RespuestaValidacionServidor? = withContext(Dispatchers.IO) {
+        val idToken = runCatching {
+            FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+        }.getOrNull().orEmpty()
+
+        if (idToken.isBlank()) return@withContext null
+
+        val payload = JsonObject().apply {
+            addProperty("packageName", packageName)
+            addProperty("productId", productId)
+            addProperty("purchaseToken", purchaseToken)
+        }
+
+        val request = Request.Builder()
+            .url(URL_VALIDAR_SUSCRIPCION)
+            .post(gson.toJson(payload).toRequestBody(jsonMediaType))
+            .header("Content-Type", "application/json")
+            .header("Authorization", "Bearer $idToken")
+            .build()
+
+        runCatching {
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful || body.isBlank()) return@use null
+                val json = JsonParser.parseString(body).asJsonObject
+                RespuestaValidacionServidor(
+                    ok = json.get("ok")?.asBoolean ?: false,
+                    esPro = json.get("esPro")?.asBoolean ?: false,
+                    planActivoId = json.get("planActivoId")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                    origen = json.get("origen")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                    expiraEnMs = json.get("expiraEnMs")?.takeIf { !it.isJsonNull }?.asLong ?: 0L,
+                    error = json.get("error")?.takeIf { !it.isJsonNull }?.asString
+                )
+            }
+        }.getOrNull()
     }
 
-    private fun sincronizarDesdeFirestore(context: Context, uid: String) {
+    private fun cargarCacheYCuotaLocal(context: Context, uid: String) {
+        val store = dataStore ?: SuscripcionDataStore(context).also { dataStore = it }
+        val permitirDebug = esCompilacionDebug(context)
         viewModelScope.launch {
-            runCatching {
-                val doc = firestore.collection("usuarios_privados").document(uid).get().await()
-                val mapa = doc.get("suscripcionPro") as? Map<*, *> ?: return@runCatching
-                val activo = mapa["esPro"] as? Boolean ?: false
+            val cache = store.leerCacheSuscripcion(uid, permitirDebug)
+            val ocrUsados = store.leerEscaneosOcrMes(uid)
+            _uiState.update {
+                it.copy(
+                    esPro = cache.esPro,
+                    planActivoId = cache.planActivoId,
+                    origen = cache.origen,
+                    expiraEnMs = cache.expiraEnMs,
+                    actualizadoEnMs = cache.actualizadoEnMs,
+                    validadoEnServidor = cache.validadoEnServidor,
+                    simulacionDebugActiva = cache.simulacionDebugActiva,
+                    escaneosOcrUsadosMes = ocrUsados
+                )
+            }
+        }
+    }
+
+    /**
+     * Escucha en modo SOLO LECTURA el bloque `suscripcionPro` escrito por el backend (Admin SDK).
+     * El cliente nunca escribe este campo en Firestore (blindaje M6).
+     */
+    private fun observarEntitlementEnFirestore(context: Context, uid: String) {
+        val store = dataStore ?: SuscripcionDataStore(context).also { dataStore = it }
+        firestoreListener?.remove()
+        firestoreListener = firestore.collection("usuarios_privados")
+            .document(uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
+                val mapa = snapshot.get("suscripcionPro") as? Map<*, *> ?: return@addSnapshotListener
+                val activoServidor = mapa["esPro"] as? Boolean ?: false
                 val planId = mapa["planActivoId"] as? String ?: ""
                 val origen = mapa["origen"] as? String ?: "GOOGLE_PLAY"
+                val expiraEnMs = (mapa["expiraEnMs"] as? Number)?.toLong() ?: 0L
+                val actualizadoEnMs = (mapa["actualizadoEnMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
+                val vigente = expiraEnMs == 0L || expiraEnMs > System.currentTimeMillis()
+                val esProReal = activoServidor && vigente
 
-                if (activo && !_uiState.value.simulacionDebugActiva) {
-                    guardarCacheLocal(context, uid, true, planId, origen, debugSim = false)
+                if (_uiState.value.simulacionDebugActiva) return@addSnapshotListener
+
+                viewModelScope.launch {
+                    store.guardarCacheSuscripcion(
+                        uid = uid,
+                        cache = CacheSuscripcionLocal(
+                            esPro = esProReal,
+                            planActivoId = if (esProReal) planId else "",
+                            origen = if (esProReal) origen else "FREE",
+                            expiraEnMs = if (esProReal) expiraEnMs else 0L,
+                            actualizadoEnMs = actualizadoEnMs,
+                            validadoEnServidor = esProReal,
+                            simulacionDebugActiva = false
+                        )
+                    )
                     _uiState.update {
                         it.copy(
-                            esPro = true,
-                            planActivoId = planId,
-                            origen = origen
+                            esPro = esProReal,
+                            planActivoId = if (esProReal) planId else "",
+                            origen = if (esProReal) origen else "FREE",
+                            expiraEnMs = if (esProReal) expiraEnMs else 0L,
+                            actualizadoEnMs = actualizadoEnMs,
+                            validadoEnServidor = esProReal
                         )
                     }
                 }
             }
-        }
     }
 
-    private fun persistirEnFirestore(
-        uid: String,
-        esPro: Boolean,
-        planId: String,
-        origen: String,
-        actualizadoEnMs: Long
-    ) {
-        viewModelScope.launch {
-            val datos = mapOf(
-                "suscripcionPro" to mapOf(
-                    "esPro" to esPro,
-                    "planActivoId" to planId,
-                    "origen" to origen,
-                    "actualizadoEnMs" to actualizadoEnMs
-                )
-            )
-            runCatching {
-                firestore.collection("usuarios_privados")
-                    .document(uid)
-                    .set(datos, SetOptions.merge())
-                    .await()
-            }
-        }
+    private fun esCompilacionDebug(context: Context): Boolean {
+        return (context.applicationContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     }
 
     fun limpiarMensajes() {
@@ -300,6 +462,8 @@ class SuscripcionViewModel(
     }
 
     override fun onCleared() {
+        firestoreListener?.remove()
+        firestoreListener = null
         billingManager?.desconectar()
         billingManager = null
         super.onCleared()

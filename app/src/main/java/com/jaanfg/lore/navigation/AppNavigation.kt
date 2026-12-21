@@ -48,6 +48,7 @@ import androidx.navigation.navArgument
 import com.jaanfg.lore.audio.EfectoSonidoLore
 import com.jaanfg.lore.audio.LocalLoreFeedback
 import com.jaanfg.lore.audio.PatronHapticoLore
+import com.jaanfg.lore.components.PaywallProSheet
 import com.jaanfg.lore.components.TutorialInteractivoDialog
 import com.jaanfg.lore.model.ContextoOraculoUsuario
 import com.jaanfg.lore.model.DatosLoreWrapped
@@ -177,6 +178,7 @@ fun AppNavigation(
             FcmTokenManager.chatAbiertoConUid = ""
             AlertaRachaScheduler.cancelar(context)
             enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
+            suscripcionViewModel.cerrarPaywall()
             LoreWidgetStateStore.guardarYActualizarWidget(
                 context,
                 EstadoWidgetLore(autenticado = false)
@@ -446,835 +448,890 @@ fun AppNavigation(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                if (mostrarBottomBar) {
-                    LoreBottomNavigationBar(
-                        pestanas = pestanasBottomBar,
-                        rutaActual = rutaActual,
-                        dadosDisponibles = tableroState.estado.dadosDisponibles,
-                        notificacionesGremio = gremioState.totalNotificacionesGremio,
-                        onSeleccionar = navegarPestanaPrincipal
-                    )
+    CompositionLocalProvider(LocalLorePlan provides suscripcionState) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                bottomBar = {
+                    if (mostrarBottomBar) {
+                        LoreBottomNavigationBar(
+                            pestanas = pestanasBottomBar,
+                            rutaActual = rutaActual,
+                            dadosDisponibles = tableroState.estado.dadosDisponibles,
+                            notificacionesGremio = gremioState.totalNotificacionesGremio,
+                            onSeleccionar = navegarPestanaPrincipal
+                        )
+                    }
                 }
-            }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .consumeWindowInsets(innerPadding)
-            ) {
-                NavHost(navController = navController, startDestination = destinoInicial) {
-                    composable(Rutas.LOGIN) {
-                        LoginScreen(
-                            authState = authState,
-                            onIniciarSesion = { correoOUsuario, pass -> authViewModel.iniciarSesion(correoOUsuario, pass) },
-                            onRecuperarContrasena = { correoOUsuario -> authViewModel.enviarRecuperacionContrasena(correoOUsuario) },
-                            onIniciarConGoogle = { idToken -> authViewModel.iniciarSesionConGoogle(idToken) },
-                            onErrorGoogle = { msg -> authViewModel.mostrarErrorGoogle(msg) },
-                            onIrARegistro = {
-                                authViewModel.limpiarError()
-                                authViewModel.limpiarMensajeInfo()
-                                navController.navigate(Rutas.REGISTRO)
-                            },
-                            onLimpiarError = { authViewModel.limpiarError() },
-                            onLimpiarInfo = { authViewModel.limpiarMensajeInfo() }
-                        )
-                    }
-
-                    composable(Rutas.REGISTRO) {
-                        RegistroScreen(
-                            authState = authState,
-                            esCompletarPerfilGoogle = authState.estaAutenticado && authState.requiereCompletarPerfil,
-                            onVerificarUsuario = { authViewModel.verificarDisponibilidadUsuario(it) },
-                            onResetearDisponibilidad = { authViewModel.resetearDisponibilidadUsuario() },
-                            onRegistrarLore = { correo, datos, pass, confirmar, fotoUri ->
-                                authViewModel.registrarCuentaLore(context, correo, datos, pass, confirmar, fotoUri)
-                            },
-                            onCompletarPerfilGoogle = { datos, fotoUri ->
-                                authViewModel.completarPerfilGoogle(context, datos, fotoUri)
-                            },
-                            onIniciarConGoogle = { authViewModel.iniciarSesionConGoogle(it) },
-                            onErrorGoogle = { authViewModel.mostrarErrorGoogle(it) },
-                            onVolverALogin = {
-                                authViewModel.limpiarError()
-                                navController.popBackStack()
-                            },
-                            onCerrarSesionGoogle = cerrarSesionSeguro,
-                            onLimpiarError = { authViewModel.limpiarError() }
-                        )
-                    }
-
-                    composable(RUTA_VERIFICAR_CORREO) {
-                        VerificarCorreoScreen(
-                            authState = authState,
-                            onComprobarVerificacion = { authViewModel.comprobarVerificacionCorreo() },
-                            onReenviarCorreo = { authViewModel.reenviarCorreoVerificacion() },
-                            onCerrarSesion = cerrarSesionSeguro
-                        )
-                    }
-
-                    composable(Rutas.INICIO) {
-                        val ultimaLectura = remember(grimorioState.cronicas) {
-                            grimorioState.cronicas
-                                .filter { it.tieneDocumentoAdjunto }
-                                .maxByOrNull { maxOf(it.fechaActualizacion, it.fechaCreacion) }
-                        }
-                        InicioScreen(
-                            uiState = uiState,
-                            nombreSaludo = authState.nombreSaludo,
-                            inicialesUsuario = authState.datosPrivados.iniciales,
-                            avatarUsuario = authState.avatarParaMostrar,
-                            totalCronicasGuardadas = grimorioState.cronicas.size,
-                            dadosDisponiblesTablero = tableroState.estado.dadosDisponibles,
-                            ultimaLectura = ultimaLectura,
-                            totalAsignaturasCursando = asignaturasState.cursando.size,
-                            estadoCofreDomingo = estadoCofreDomingo,
-                            onReclamarCofreDomingo = {
-                                if (CofreDomingoHelper.marcarReclamadoEstaSemana(context, authState.uid)) {
-                                    versionCofreDomingo++
-                                    appViewModel.reclamarCofreDomingo()
-                                }
-                            },
-                            onIrATablero = { navegarPestanaPrincipal(Rutas.TABLERO) },
-                            onIrAGrimorio = { navegarPestanaPrincipal(Rutas.GRIMORIO) },
-                            onIrAListado = { navegarPestanaPrincipal(Rutas.LISTADO) },
-                            onIrACalendario = { navController.navigate(Rutas.CALENDARIO) },
-                            onIrAPerfil = { navController.navigate(Rutas.PERFIL) },
-                            onIrARecompensas = { navController.navigate(Rutas.RECOMPENSAS) },
-                            onIrAAsignaturas = { navController.navigate(Rutas.ASIGNATURAS) },
-                            onIrAOraculo = { navController.navigate(Rutas.ORACULO) },
-                            onIrAReinoSaber = { navController.navigate(Rutas.REINO_SABER) },
-                            onAbrirMision = { navController.navigate(Rutas.crearRutaDetalle(it)) },
-                            onAbrirLectura = { navController.navigate(crearRutaLectorGrimorio(it)) },
-                            onCrearMision = { navController.navigate(Rutas.FORMULARIO_NUEVO) }
-                        )
-                    }
-
-                    composable(Rutas.LORE_PRO) {
-                        LoreProScreen(
-                            estado = suscripcionState,
-                            onSuscribirse = { activity, plan ->
-                                suscripcionViewModel.iniciarCompra(activity, plan)
-                            },
-                            onRestaurarCompras = {
-                                suscripcionViewModel.restaurarCompras()
-                            },
-                            onAlternarSimulacionDebug = { activar ->
-                                suscripcionViewModel.alternarSimulacionProDebug(context, activar)
-                            },
-                            onLimpiarMensajes = {
-                                suscripcionViewModel.limpiarMensajes()
-                            },
-                            onVolver = { navController.popBackStack() }
-                        )
-                    }
-
-                    composable(Rutas.REINO_SABER) {
-                        val ramoDestacado = remember(uiState.misiones) {
-                            uiState.misiones
-                                .filter { it.completada && it.asignatura.isNotBlank() }
-                                .groupingBy { it.asignatura.trim() }
-                                .eachCount()
-                                .maxByOrNull { it.value }
-                                ?.key
-                                ?: asignaturasState.nombresCursando.firstOrNull()
-                                ?: authState.datosPrivados.carrera
-                        }
-                        val datosWrapped = remember(
-                            authState.nombreSaludo,
-                            authState.datosPrivados.nombreUsuario,
-                            uiState.tituloHeroe,
-                            uiState.nivelActual,
-                            uiState.xpTotal,
-                            uiState.rachaDias,
-                            uiState.totalCompletadas,
-                            uiState.misiones,
-                            uiState.logros,
-                            ramoDestacado,
-                            estadoCofreDomingo.claveSemana
-                        ) {
-                            DatosLoreWrapped(
-                                nombreHeroe = authState.nombreSaludo.ifBlank { "Aventurero" },
-                                nombreUsuario = authState.datosPrivados.nombreUsuario,
-                                tituloHeroe = uiState.tituloHeroe,
-                                division = DivisionLiga.desdeXp(uiState.xpTotal),
-                                nivelActual = uiState.nivelActual,
-                                xpTotal = uiState.xpTotal,
-                                rachaDias = uiState.rachaDias,
-                                misionesCompletadas = uiState.totalCompletadas,
-                                totalMisiones = uiState.misiones.size,
-                                jefesDerrotados = uiState.misiones.count { it.jefeDerrotado },
-                                logrosObtenidos = uiState.logros.count { it.obtenido },
-                                totalLogros = uiState.logros.size,
-                                ramoDestacado = ramoDestacado,
-                                periodoTexto = estadoCofreDomingo.claveSemana.ifBlank { "Temporada 2026" }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
+                ) {
+                    NavHost(navController = navController, startDestination = destinoInicial) {
+                        composable(Rutas.LOGIN) {
+                            LoginScreen(
+                                authState = authState,
+                                onIniciarSesion = { correoOUsuario, pass -> authViewModel.iniciarSesion(correoOUsuario, pass) },
+                                onRecuperarContrasena = { correoOUsuario -> authViewModel.enviarRecuperacionContrasena(correoOUsuario) },
+                                onIniciarConGoogle = { idToken -> authViewModel.iniciarSesionConGoogle(idToken) },
+                                onErrorGoogle = { msg -> authViewModel.mostrarErrorGoogle(msg) },
+                                onIrARegistro = {
+                                    authViewModel.limpiarError()
+                                    authViewModel.limpiarMensajeInfo()
+                                    navController.navigate(Rutas.REGISTRO)
+                                },
+                                onLimpiarError = { authViewModel.limpiarError() },
+                                onLimpiarInfo = { authViewModel.limpiarMensajeInfo() }
                             )
                         }
 
-                        ReinoSaberScreen(
-                            uiState = reinoState,
-                            enfoqueState = enfoqueAvanzadoState,
-                            asignaturasCursando = asignaturasState.nombresCursando,
-                            uidPropio = authState.uid,
-                            datosWrapped = datosWrapped,
-                            onEnviarToqueRacha = { amigo ->
-                                reinoSaberViewModel.enviarToqueRacha(
-                                    context = context,
-                                    amigo = amigo,
-                                    nombreEmisor = authState.perfilPublico.etiquetaPrincipal
-                                )
-                            },
-                            onAtacarJefeMundial = {
-                                reinoSaberViewModel.atacarJefeMundial(
-                                    context = context,
-                                    nombreVisible = authState.perfilPublico.etiquetaPrincipal,
-                                    nivelJugador = uiState.nivelActual,
-                                    rachaDias = uiState.rachaDias
-                                )
-                            },
-                            onReclamarBotinJefe = {
-                                reinoSaberViewModel.reclamarBotinJefeMundial {
-                                    appViewModel.reclamarBotinJefeMundial()
-                                }
-                            },
-                            onCompartirWrapped = {
-                                reinoSaberViewModel.compartirLoreWrapped(context, datosWrapped)
-                            },
-                            onRefrescarCapacidades = {
-                                enfoqueAvanzadoViewModel.refrescarCapacidadesDispositivo(context)
-                            },
-                            onCambiarCompartirPresencia = {
-                                enfoqueAvanzadoViewModel.cambiarCompartirPresencia(it)
-                            },
-                            onCambiarEscudoReal = {
-                                enfoqueAvanzadoViewModel.cambiarUsarEscudoReal(context, it)
-                            },
-                            onIniciarBloqueVivo = { titulo, asignatura, duracionSeg ->
-                                enfoqueAvanzadoViewModel.iniciarBloqueVivo(
-                                    context = context,
-                                    titulo = titulo,
-                                    asignatura = asignatura,
-                                    duracionSegundos = duracionSeg
-                                )
-                            },
-                            onDetenerBloqueVivo = {
-                                enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
-                            },
-                            onIniciarVincularLlaveNfc = {
-                                enfoqueAvanzadoViewModel.iniciarVinculacionLlaveMazmorra()
-                            },
-                            onActivarEscuchaNfc = {
-                                enfoqueAvanzadoViewModel.activarEscuchaNfcParaIniciar()
-                            },
-                            onAlternarAnfitrionPartyRaid = {
-                                enfoqueAvanzadoViewModel.alternarModoAnfitrionPartyRaid(it)
-                            },
-                            onDesvincularLlaveNfc = {
-                                enfoqueAvanzadoViewModel.desvincularLlaveMazmorra(context)
-                            },
-                            onCancelarEscuchaNfc = {
-                                enfoqueAvanzadoViewModel.cancelarEscuchaNfc()
-                            },
-                            onEventoNfcDetectado = { evento, asignatura ->
-                                enfoqueAvanzadoViewModel.procesarEventoNfc(context, evento, asignatura)
-                            },
-                            onLimpiarMensajes = {
-                                reinoSaberViewModel.limpiarMensajes()
-                                enfoqueAvanzadoViewModel.limpiarMensajes()
-                            },
-                            onVolver = { navController.popBackStack() }
-                        )
-                    }
-
-                    composable(Rutas.ASIGNATURAS) {
-                        AsignaturasScreen(
-                            uiState = asignaturasState,
-                            misionesUsuario = uiState.misiones,
-                            onGuardarAsignatura = { id, nombre, codigo, semestre, profesor, colorHex, estado, nota ->
-                                asignaturasViewModel.guardarAsignatura(
-                                    idExistente = id,
-                                    nombre = nombre,
-                                    codigo = codigo,
-                                    semestre = semestre,
-                                    profesor = profesor,
-                                    colorHex = colorHex,
-                                    estado = estado,
-                                    notaFinal = nota
-                                )
-                            },
-                            onCambiarEstado = { ramo, nuevoEstado, nota ->
-                                asignaturasViewModel.cambiarEstadoAsignatura(ramo, nuevoEstado, nota)
-                            },
-                            onEliminarAsignatura = { asignaturasViewModel.eliminarAsignatura(it) },
-                            onProcesarSyllabusPdf = { ramo, uri ->
-                                asignaturasViewModel.procesarSyllabusPdf(context, ramo, uri)
-                            },
-                            onProcesarSyllabusEscaneado = { ramo, paginasUris, pdfUri ->
-                                asignaturasViewModel.procesarSyllabusEscaneado(context, ramo, paginasUris, pdfUri)
-                            },
-                            onErrorEscaner = { msg ->
-                                asignaturasViewModel.registrarErrorExterno(msg)
-                            },
-                            onAlternarPropuesta = { asignaturasViewModel.alternarSeleccionPropuesta(it) },
-                            onActualizarPropuesta = { asignaturasViewModel.actualizarPropuesta(it) },
-                            onAgregarPropuestaManual = { asignaturasViewModel.agregarPropuestaManual() },
-                            onEliminarPropuesta = { asignaturasViewModel.eliminarPropuesta(it) },
-                            onConfirmarPropuestas = { ramo, propuestas ->
-                                appViewModel.guardarMisionesDesdeSyllabus(ramo.nombre, propuestas)
-                                asignaturasViewModel.registrarMisionesGeneradasExito(propuestas.size, ramo.nombre)
-                            },
-                            onCerrarHojaPropuestas = { asignaturasViewModel.cerrarHojaPropuestas() },
-                            onLimpiarMensajes = { asignaturasViewModel.limpiarMensajes() },
-                            onReintentarCarga = { asignaturasViewModel.reintentarCarga() },
-                            onVolver = { navController.popBackStack() }
-                        )
-                    }
-
-                    composable(Rutas.ORACULO) {
-                        LaunchedEffect(Unit) {
-                            oraculoViewModel.cargarPreferenciasSiFalta(context)
+                        composable(Rutas.REGISTRO) {
+                            RegistroScreen(
+                                authState = authState,
+                                esCompletarPerfilGoogle = authState.estaAutenticado && authState.requiereCompletarPerfil,
+                                onVerificarUsuario = { authViewModel.verificarDisponibilidadUsuario(it) },
+                                onResetearDisponibilidad = { authViewModel.resetearDisponibilidadUsuario() },
+                                onRegistrarLore = { correo, datos, pass, confirmar, fotoUri ->
+                                    authViewModel.registrarCuentaLore(context, correo, datos, pass, confirmar, fotoUri)
+                                },
+                                onCompletarPerfilGoogle = { datos, fotoUri ->
+                                    authViewModel.completarPerfilGoogle(context, datos, fotoUri)
+                                },
+                                onIniciarConGoogle = { authViewModel.iniciarSesionConGoogle(it) },
+                                onErrorGoogle = { authViewModel.mostrarErrorGoogle(it) },
+                                onVolverALogin = {
+                                    authViewModel.limpiarError()
+                                    navController.popBackStack()
+                                },
+                                onCerrarSesionGoogle = cerrarSesionSeguro,
+                                onLimpiarError = { authViewModel.limpiarError() }
+                            )
                         }
 
-                        val contextoUsuario = remember(
-                            authState.datosPrivados.carrera,
-                            uiState.nivelActual,
-                            asignaturasState.nombresCursando,
-                            uiState.misiones,
-                            grimorioState.lugarActualDetectado
-                        ) {
-                            val ramosDetectados = asignaturasState.nombresCursando.ifEmpty {
-                                uiState.misiones.map { it.asignatura }.filter { it.isNotBlank() }.distinct()
+                        composable(RUTA_VERIFICAR_CORREO) {
+                            VerificarCorreoScreen(
+                                authState = authState,
+                                onComprobarVerificacion = { authViewModel.comprobarVerificacionCorreo() },
+                                onReenviarCorreo = { authViewModel.reenviarCorreoVerificacion() },
+                                onCerrarSesion = cerrarSesionSeguro
+                            )
+                        }
+
+                        composable(Rutas.INICIO) {
+                            val ultimaLectura = remember(grimorioState.cronicas) {
+                                grimorioState.cronicas
+                                    .filter { it.tieneDocumentoAdjunto }
+                                    .maxByOrNull { maxOf(it.fechaActualizacion, it.fechaCreacion) }
                             }
-                            val entregas = uiState.misiones
-                                .filter { !it.completada }
-                                .take(5)
-                                .map { "${it.titulo} (${it.asignatura}, ${it.fechaEntrega})" }
-                            ContextoOraculoUsuario(
-                                carrera = authState.datosPrivados.carrera,
-                                nivelActual = uiState.nivelActual,
-                                asignaturasCursando = ramosDetectados,
-                                entregasProximas = entregas,
-                                lugarActual = grimorioState.lugarActualDetectado
+                            InicioScreen(
+                                uiState = uiState,
+                                nombreSaludo = authState.nombreSaludo,
+                                inicialesUsuario = authState.datosPrivados.iniciales,
+                                avatarUsuario = authState.avatarParaMostrar,
+                                totalCronicasGuardadas = grimorioState.cronicas.size,
+                                dadosDisponiblesTablero = tableroState.estado.dadosDisponibles,
+                                ultimaLectura = ultimaLectura,
+                                totalAsignaturasCursando = asignaturasState.cursando.size,
+                                estadoCofreDomingo = estadoCofreDomingo,
+                                onReclamarCofreDomingo = {
+                                    if (CofreDomingoHelper.marcarReclamadoEstaSemana(context, authState.uid)) {
+                                        versionCofreDomingo++
+                                        appViewModel.reclamarCofreDomingo()
+                                    }
+                                },
+                                onIrATablero = { navegarPestanaPrincipal(Rutas.TABLERO) },
+                                onIrAGrimorio = { navegarPestanaPrincipal(Rutas.GRIMORIO) },
+                                onIrAListado = { navegarPestanaPrincipal(Rutas.LISTADO) },
+                                onIrACalendario = { navController.navigate(Rutas.CALENDARIO) },
+                                onIrAPerfil = { navController.navigate(Rutas.PERFIL) },
+                                onIrARecompensas = { navController.navigate(Rutas.RECOMPENSAS) },
+                                onIrAAsignaturas = { navController.navigate(Rutas.ASIGNATURAS) },
+                                onIrAOraculo = { navController.navigate(Rutas.ORACULO) },
+                                onIrAReinoSaber = { navController.navigate(Rutas.REINO_SABER) },
+                                onAbrirMision = { navController.navigate(Rutas.crearRutaDetalle(it)) },
+                                onAbrirLectura = { navController.navigate(crearRutaLectorGrimorio(it)) },
+                                onCrearMision = { navController.navigate(Rutas.FORMULARIO_NUEVO) }
                             )
                         }
 
-                        OraculoScreen(
-                            uiState = oraculoState,
-                            contextoUsuario = contextoUsuario,
-                            cronicasDisponibles = grimorioState.cronicas,
-                            onGuardarConfiguracion = { oraculoViewModel.guardarConfiguracion(context, it) },
-                            onGenerarMisiones = {
-                                oraculoViewModel.generarMisionesProgresivas(context, contextoUsuario)
-                            },
-                            onAlternarMisionSugerida = { oraculoViewModel.alternarSeleccionMision(it) },
-                            onAgregarMisionesAlTablero = { seleccionadas ->
-                                appViewModel.guardarMisionesDesdeOraculo(seleccionadas)
-                                oraculoViewModel.registrarMisionesAgregadas(seleccionadas.size)
-                            },
-                            onIniciarCombate = { cronica ->
-                                oraculoViewModel.iniciarCombatePreguntas(context, cronica)
-                            },
-                            onResponderPregunta = { oraculoViewModel.responderPregunta(it) },
-                            onAvanzarPregunta = {
-                                oraculoViewModel.avanzarPregunta { aciertos, _, _ ->
-                                    appViewModel.registrarRecompensaCombateOraculo(aciertos)
-                                }
-                            },
-                            onReiniciarCombate = { oraculoViewModel.reiniciarCombate() },
-                            onIrALorePro = { navController.navigate(Rutas.LORE_PRO) },
-                            onLimpiarMensajes = { oraculoViewModel.limpiarMensajes() },
-                            onVolver = { navController.popBackStack() }
-                        )
-                    }
+                        composable(Rutas.LORE_PRO) {
+                            LoreProScreen(
+                                estado = suscripcionState,
+                                onSuscribirse = { activity, plan ->
+                                    suscripcionViewModel.iniciarCompra(activity, plan)
+                                },
+                                onRestaurarCompras = {
+                                    suscripcionViewModel.restaurarCompras()
+                                },
+                                onAlternarSimulacionDebug = { activar ->
+                                    suscripcionViewModel.alternarSimulacionProDebug(context, activar)
+                                },
+                                onLimpiarMensajes = {
+                                    suscripcionViewModel.limpiarMensajes()
+                                },
+                                onVolver = { navController.popBackStack() }
+                            )
+                        }
 
-                    composable(RUTA_GREMIO) {
-                        GremioScreen(
-                            gremioState = gremioState,
-                            authState = authState,
-                            onPublicarHazana = { titulo, detalle ->
-                                gremioViewModel.publicarHazanaManual(titulo, detalle)
-                            },
-                            onAlternarAplauso = { gremioViewModel.alternarAplauso(it) },
-                            onEliminarHazana = { gremioViewModel.eliminarHazana(it) },
-                            onBuscarAmigos = { authViewModel.buscarUsuariosParaAmistad(it) },
-                            onLimpiarBusquedaAmigos = { authViewModel.limpiarBusquedaAmigos() },
-                            onEnviarSolicitudAmistad = { perfil ->
-                                gremioViewModel.enviarSolicitudAmistad(
-                                    paraUid = perfil.uid,
-                                    paraNombre = perfil.etiquetaPrincipal,
-                                    paraUsuario = perfil.nombreUsuario,
-                                    paraFotoUrl = perfil.fotoUrl
+                        composable(Rutas.REINO_SABER) {
+                            val ramoDestacado = remember(uiState.misiones) {
+                                uiState.misiones
+                                    .filter { it.completada && it.asignatura.isNotBlank() }
+                                    .groupingBy { it.asignatura.trim() }
+                                    .eachCount()
+                                    .maxByOrNull { it.value }
+                                    ?.key
+                                    ?: asignaturasState.nombresCursando.firstOrNull()
+                                    ?: authState.datosPrivados.carrera
+                            }
+                            val datosWrapped = remember(
+                                authState.nombreSaludo,
+                                authState.datosPrivados.nombreUsuario,
+                                uiState.tituloHeroe,
+                                uiState.nivelActual,
+                                uiState.xpTotal,
+                                uiState.rachaDias,
+                                uiState.totalCompletadas,
+                                uiState.misiones,
+                                uiState.logros,
+                                ramoDestacado,
+                                estadoCofreDomingo.claveSemana
+                            ) {
+                                DatosLoreWrapped(
+                                    nombreHeroe = authState.nombreSaludo.ifBlank { "Aventurero" },
+                                    nombreUsuario = authState.datosPrivados.nombreUsuario,
+                                    tituloHeroe = uiState.tituloHeroe,
+                                    division = DivisionLiga.desdeXp(uiState.xpTotal),
+                                    nivelActual = uiState.nivelActual,
+                                    xpTotal = uiState.xpTotal,
+                                    rachaDias = uiState.rachaDias,
+                                    misionesCompletadas = uiState.totalCompletadas,
+                                    totalMisiones = uiState.misiones.size,
+                                    jefesDerrotados = uiState.misiones.count { it.jefeDerrotado },
+                                    logrosObtenidos = uiState.logros.count { it.obtenido },
+                                    totalLogros = uiState.logros.size,
+                                    ramoDestacado = ramoDestacado,
+                                    periodoTexto = estadoCofreDomingo.claveSemana.ifBlank { "Temporada 2026" }
                                 )
-                            },
-                            onAceptarSolicitudAmistad = { solicitud ->
-                                gremioViewModel.aceptarSolicitudAmistad(solicitud)
-                            },
-                            onRechazarSolicitudAmistad = { solicitudId ->
-                                gremioViewModel.rechazarOCancelarSolicitud(solicitudId, esCancelacionPropia = false)
-                            },
-                            onCancelarSolicitudAmistad = { solicitudId ->
-                                gremioViewModel.rechazarOCancelarSolicitud(solicitudId, esCancelacionPropia = true)
-                            },
-                            onEliminarAmigo = { authViewModel.eliminarAmigo(it) },
-                            onCambiarCompartirProximidad = { activo ->
-                                authViewModel.actualizarPrivacidad(
-                                    authState.datosPrivados.privacidad.copy(compartirProximidadCampus = activo)
-                                )
-                            },
-                            onEscanearCercanos = { compartirAhora ->
-                                gremioViewModel.escanearAventurerosCercanos(
-                                    context = context,
-                                    compartirUbicacionPropia = compartirAhora,
-                                    onUbicacionPropiaCapturada = { lat, lon ->
-                                        authViewModel.actualizarUbicacionAproximada(lat, lon)
+                            }
+
+                            ReinoSaberScreen(
+                                uiState = reinoState,
+                                enfoqueState = enfoqueAvanzadoState,
+                                asignaturasCursando = asignaturasState.nombresCursando,
+                                uidPropio = authState.uid,
+                                datosWrapped = datosWrapped,
+                                onEnviarToqueRacha = { amigo ->
+                                    reinoSaberViewModel.enviarToqueRacha(
+                                        context = context,
+                                        amigo = amigo,
+                                        nombreEmisor = authState.perfilPublico.etiquetaPrincipal
+                                    )
+                                },
+                                onAtacarJefeMundial = {
+                                    reinoSaberViewModel.atacarJefeMundial(
+                                        context = context,
+                                        nombreVisible = authState.perfilPublico.etiquetaPrincipal,
+                                        nivelJugador = uiState.nivelActual,
+                                        rachaDias = uiState.rachaDias
+                                    )
+                                },
+                                onReclamarBotinJefe = {
+                                    reinoSaberViewModel.reclamarBotinJefeMundial {
+                                        appViewModel.reclamarBotinJefeMundial()
                                     }
+                                },
+                                onCompartirWrapped = {
+                                    reinoSaberViewModel.compartirLoreWrapped(context, datosWrapped)
+                                },
+                                onRefrescarCapacidades = {
+                                    enfoqueAvanzadoViewModel.refrescarCapacidadesDispositivo(context)
+                                },
+                                onCambiarCompartirPresencia = {
+                                    enfoqueAvanzadoViewModel.cambiarCompartirPresencia(it)
+                                },
+                                onCambiarEscudoReal = {
+                                    enfoqueAvanzadoViewModel.cambiarUsarEscudoReal(context, it)
+                                },
+                                onIniciarBloqueVivo = { titulo, asignatura, duracionSeg ->
+                                    enfoqueAvanzadoViewModel.iniciarBloqueVivo(
+                                        context = context,
+                                        titulo = titulo,
+                                        asignatura = asignatura,
+                                        duracionSegundos = duracionSeg
+                                    )
+                                },
+                                onDetenerBloqueVivo = {
+                                    enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
+                                },
+                                onIniciarVincularLlaveNfc = {
+                                    enfoqueAvanzadoViewModel.iniciarVinculacionLlaveMazmorra()
+                                },
+                                onActivarEscuchaNfc = {
+                                    enfoqueAvanzadoViewModel.activarEscuchaNfcParaIniciar()
+                                },
+                                onAlternarAnfitrionPartyRaid = {
+                                    enfoqueAvanzadoViewModel.alternarModoAnfitrionPartyRaid(it)
+                                },
+                                onDesvincularLlaveNfc = {
+                                    enfoqueAvanzadoViewModel.desvincularLlaveMazmorra(context)
+                                },
+                                onCancelarEscuchaNfc = {
+                                    enfoqueAvanzadoViewModel.cancelarEscuchaNfc()
+                                },
+                                onEventoNfcDetectado = { evento, asignatura ->
+                                    enfoqueAvanzadoViewModel.procesarEventoNfc(context, evento, asignatura)
+                                },
+                                onLimpiarMensajes = {
+                                    reinoSaberViewModel.limpiarMensajes()
+                                    enfoqueAvanzadoViewModel.limpiarMensajes()
+                                },
+                                onVolver = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Rutas.ASIGNATURAS) {
+                            LaunchedEffect(Unit) {
+                                suscripcionViewModel.refrescarCuotaOcr(context)
+                            }
+                            AsignaturasScreen(
+                                uiState = asignaturasState,
+                                misionesUsuario = uiState.misiones,
+                                onGuardarAsignatura = { id, nombre, codigo, semestre, profesor, colorHex, estado, nota ->
+                                    asignaturasViewModel.guardarAsignatura(
+                                        idExistente = id,
+                                        nombre = nombre,
+                                        codigo = codigo,
+                                        semestre = semestre,
+                                        profesor = profesor,
+                                        colorHex = colorHex,
+                                        estado = estado,
+                                        notaFinal = nota
+                                    )
+                                },
+                                onCambiarEstado = { ramo, nuevoEstado, nota ->
+                                    asignaturasViewModel.cambiarEstadoAsignatura(ramo, nuevoEstado, nota)
+                                },
+                                onEliminarAsignatura = { asignaturasViewModel.eliminarAsignatura(it) },
+                                onProcesarSyllabusPdf = { ramo, uri ->
+                                    asignaturasViewModel.procesarSyllabusPdf(context, ramo, uri)
+                                },
+                                onProcesarSyllabusEscaneado = { ramo, paginasUris, pdfUri ->
+                                    asignaturasViewModel.procesarSyllabusEscaneado(context, ramo, paginasUris, pdfUri)
+                                },
+                                onRegistrarEscaneoOcr = {
+                                    suscripcionViewModel.registrarEscaneoOcr(context)
+                                },
+                                onAbrirPaywall = { contextoPaywall ->
+                                    suscripcionViewModel.abrirPaywall(contextoPaywall)
+                                },
+                                onErrorEscaner = { msg ->
+                                    asignaturasViewModel.registrarErrorExterno(msg)
+                                },
+                                onAlternarPropuesta = { asignaturasViewModel.alternarSeleccionPropuesta(it) },
+                                onActualizarPropuesta = { asignaturasViewModel.actualizarPropuesta(it) },
+                                onAgregarPropuestaManual = { asignaturasViewModel.agregarPropuestaManual() },
+                                onEliminarPropuesta = { asignaturasViewModel.eliminarPropuesta(it) },
+                                onConfirmarPropuestas = { ramo, propuestas ->
+                                    appViewModel.guardarMisionesDesdeSyllabus(ramo.nombre, propuestas)
+                                    asignaturasViewModel.registrarMisionesGeneradasExito(propuestas.size, ramo.nombre)
+                                },
+                                onCerrarHojaPropuestas = { asignaturasViewModel.cerrarHojaPropuestas() },
+                                onLimpiarMensajes = { asignaturasViewModel.limpiarMensajes() },
+                                onReintentarCarga = { asignaturasViewModel.reintentarCarga() },
+                                onVolver = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Rutas.ORACULO) {
+                            LaunchedEffect(Unit) {
+                                oraculoViewModel.cargarPreferenciasSiFalta(context)
+                            }
+
+                            val contextoUsuario = remember(
+                                authState.datosPrivados.carrera,
+                                uiState.nivelActual,
+                                asignaturasState.nombresCursando,
+                                uiState.misiones,
+                                grimorioState.lugarActualDetectado
+                            ) {
+                                val ramosDetectados = asignaturasState.nombresCursando.ifEmpty {
+                                    uiState.misiones.map { it.asignatura }.filter { it.isNotBlank() }.distinct()
+                                }
+                                val entregas = uiState.misiones
+                                    .filter { !it.completada }
+                                    .take(5)
+                                    .map { "${it.titulo} (${it.asignatura}, ${it.fechaEntrega})" }
+                                ContextoOraculoUsuario(
+                                    carrera = authState.datosPrivados.carrera,
+                                    nivelActual = uiState.nivelActual,
+                                    asignaturasCursando = ramosDetectados,
+                                    entregasProximas = entregas,
+                                    lugarActual = grimorioState.lugarActualDetectado
                                 )
-                            },
-                            onPermisoUbicacionRadarDenegado = {
-                                gremioViewModel.registrarErrorPermisoRadarGps()
-                            },
-                            onLimpiarErrorRadar = {
-                                gremioViewModel.limpiarErrorRadarGps()
-                            },
-                            onAbrirPerfilAmigo = { authViewModel.abrirPerfilAmigo(it) },
-                            onCerrarPerfilAmigo = { authViewModel.limpiarPerfilAmigoSeleccionado() },
-                            onAbrirChat = { amigoUid ->
-                                gremioViewModel.abrirChatConAmigo(amigoUid)
-                                navController.navigate(crearRutaChatGremio(amigoUid))
-                            },
-                            onLimpiarMensajes = {
-                                gremioViewModel.limpiarMensajesEstado()
-                                authViewModel.limpiarMensajePerfil()
-                                authViewModel.limpiarError()
-                            },
-                            onVolver = { navegarPestanaPrincipal(Rutas.INICIO) }
-                        )
-                    }
+                            }
 
-                    composable(
-                        route = RUTA_CHAT_GREMIO,
-                        arguments = listOf(navArgument("amigoUid") { type = NavType.StringType })
-                    ) { backStackEntry ->
-                        val amigoUid = backStackEntry.arguments?.getString("amigoUid").orEmpty()
-                        LaunchedEffect(amigoUid) {
-                            if (amigoUid.isNotBlank()) gremioViewModel.abrirChatConAmigo(amigoUid)
+                            OraculoScreen(
+                                uiState = oraculoState,
+                                contextoUsuario = contextoUsuario,
+                                cronicasDisponibles = grimorioState.cronicas,
+                                onGuardarConfiguracion = { oraculoViewModel.guardarConfiguracion(context, it) },
+                                onGenerarMisiones = {
+                                    oraculoViewModel.generarMisionesProgresivas(context, contextoUsuario)
+                                },
+                                onAlternarMisionSugerida = { oraculoViewModel.alternarSeleccionMision(it) },
+                                onAgregarMisionesAlTablero = { seleccionadas ->
+                                    appViewModel.guardarMisionesDesdeOraculo(seleccionadas)
+                                    oraculoViewModel.registrarMisionesAgregadas(seleccionadas.size)
+                                },
+                                onIniciarCombate = { cronica ->
+                                    oraculoViewModel.iniciarCombatePreguntas(context, cronica)
+                                },
+                                onResponderPregunta = { oraculoViewModel.responderPregunta(it) },
+                                onAvanzarPregunta = {
+                                    oraculoViewModel.avanzarPregunta { aciertos, _, _ ->
+                                        appViewModel.registrarRecompensaCombateOraculo(aciertos)
+                                    }
+                                },
+                                onReiniciarCombate = { oraculoViewModel.reiniciarCombate() },
+                                onAbrirPaywall = { contextoPaywall ->
+                                    suscripcionViewModel.abrirPaywall(contextoPaywall)
+                                },
+                                onIrALorePro = { navController.navigate(Rutas.LORE_PRO) },
+                                onLimpiarMensajes = { oraculoViewModel.limpiarMensajes() },
+                                onVolver = { navController.popBackStack() }
+                            )
                         }
-                        DisposableEffect(amigoUid) {
-                            onDispose { gremioViewModel.cerrarChatActivo() }
-                        }
-                        val amigo = authState.amigos.find { it.uid == amigoUid }
-                            ?: authState.resultadosBusquedaAmigos.find { it.uid == amigoUid }
 
-                        ChatGremioScreen(
-                            amigo = amigo,
-                            amigoUid = amigoUid,
-                            uidPropio = authState.uid,
-                            gremioState = gremioState,
-                            onEnviarMensaje = { texto -> gremioViewModel.enviarMensajeChat(amigoUid, texto) },
-                            onVerPerfilAmigo = {
-                                if (amigoUid.isNotBlank()) {
-                                    authViewModel.abrirPerfilAmigo(amigoUid)
+                        composable(RUTA_GREMIO) {
+                            GremioScreen(
+                                gremioState = gremioState,
+                                authState = authState,
+                                onPublicarHazana = { titulo, detalle ->
+                                    gremioViewModel.publicarHazanaManual(titulo, detalle)
+                                },
+                                onAlternarAplauso = { gremioViewModel.alternarAplauso(it) },
+                                onEliminarHazana = { gremioViewModel.eliminarHazana(it) },
+                                onBuscarAmigos = { authViewModel.buscarUsuariosParaAmistad(it) },
+                                onLimpiarBusquedaAmigos = { authViewModel.limpiarBusquedaAmigos() },
+                                onEnviarSolicitudAmistad = { perfil ->
+                                    gremioViewModel.enviarSolicitudAmistad(
+                                        paraUid = perfil.uid,
+                                        paraNombre = perfil.etiquetaPrincipal,
+                                        paraUsuario = perfil.nombreUsuario,
+                                        paraFotoUrl = perfil.fotoUrl
+                                    )
+                                },
+                                onAceptarSolicitudAmistad = { solicitud ->
+                                    gremioViewModel.aceptarSolicitudAmistad(solicitud)
+                                },
+                                onRechazarSolicitudAmistad = { solicitudId ->
+                                    gremioViewModel.rechazarOCancelarSolicitud(solicitudId, esCancelacionPropia = false)
+                                },
+                                onCancelarSolicitudAmistad = { solicitudId ->
+                                    gremioViewModel.rechazarOCancelarSolicitud(solicitudId, esCancelacionPropia = true)
+                                },
+                                onEliminarAmigo = { authViewModel.eliminarAmigo(it) },
+                                onCambiarCompartirProximidad = { activo ->
+                                    authViewModel.actualizarPrivacidad(
+                                        authState.datosPrivados.privacidad.copy(compartirProximidadCampus = activo)
+                                    )
+                                },
+                                onEscanearCercanos = { compartirAhora ->
+                                    gremioViewModel.escanearAventurerosCercanos(
+                                        context = context,
+                                        compartirUbicacionPropia = compartirAhora,
+                                        onUbicacionPropiaCapturada = { lat, lon ->
+                                            authViewModel.actualizarUbicacionAproximada(lat, lon)
+                                        }
+                                    )
+                                },
+                                onPermisoUbicacionRadarDenegado = {
+                                    gremioViewModel.registrarErrorPermisoRadarGps()
+                                },
+                                onLimpiarErrorRadar = {
+                                    gremioViewModel.limpiarErrorRadarGps()
+                                },
+                                onAbrirPerfilAmigo = { authViewModel.abrirPerfilAmigo(it) },
+                                onCerrarPerfilAmigo = { authViewModel.limpiarPerfilAmigoSeleccionado() },
+                                onAbrirChat = { amigoUid ->
+                                    gremioViewModel.abrirChatConAmigo(amigoUid)
+                                    navController.navigate(crearRutaChatGremio(amigoUid))
+                                },
+                                onLimpiarMensajes = {
+                                    gremioViewModel.limpiarMensajesEstado()
+                                    authViewModel.limpiarMensajePerfil()
+                                    authViewModel.limpiarError()
+                                },
+                                onVolver = { navegarPestanaPrincipal(Rutas.INICIO) }
+                            )
+                        }
+
+                        composable(
+                            route = RUTA_CHAT_GREMIO,
+                            arguments = listOf(navArgument("amigoUid") { type = NavType.StringType })
+                        ) { backStackEntry ->
+                            val amigoUid = backStackEntry.arguments?.getString("amigoUid").orEmpty()
+                            LaunchedEffect(amigoUid) {
+                                if (amigoUid.isNotBlank()) gremioViewModel.abrirChatConAmigo(amigoUid)
+                            }
+                            DisposableEffect(amigoUid) {
+                                onDispose { gremioViewModel.cerrarChatActivo() }
+                            }
+                            val amigo = authState.amigos.find { it.uid == amigoUid }
+                                ?: authState.resultadosBusquedaAmigos.find { it.uid == amigoUid }
+
+                            ChatGremioScreen(
+                                amigo = amigo,
+                                amigoUid = amigoUid,
+                                uidPropio = authState.uid,
+                                gremioState = gremioState,
+                                onEnviarMensaje = { texto -> gremioViewModel.enviarMensajeChat(amigoUid, texto) },
+                                onVerPerfilAmigo = {
+                                    if (amigoUid.isNotBlank()) {
+                                        authViewModel.abrirPerfilAmigo(amigoUid)
+                                        navController.popBackStack()
+                                    }
+                                },
+                                onVolver = {
+                                    gremioViewModel.cerrarChatActivo()
                                     navController.popBackStack()
                                 }
-                            },
-                            onVolver = {
-                                gremioViewModel.cerrarChatActivo()
-                                navController.popBackStack()
-                            }
-                        )
-                    }
-
-                    composable(Rutas.TABLERO) {
-                        TableroScreen(
-                            uiState = tableroState,
-                            onLanzarDado = { tableroViewModel.lanzarDado(it) },
-                            onSeleccionarBifurcacion = { tableroViewModel.seleccionarRutaBifurcacion(it) },
-                            onResolverMinijuego = { gano, monedas, esEspecial ->
-                                tableroViewModel.resolverResultadoMinijuego(gano, monedas, esEspecial)
-                            },
-                            onComprarEnTaberna = { tableroViewModel.comprarEnTaberna(it) },
-                            onAbrirTaberna = { tableroViewModel.abrirTabernaSiCorresponde() },
-                            onUsarPocion = { tableroViewModel.usarPocionLimpiarPantano() },
-                            onIniciarBloqueEnfoque = { titulo, seg, dados, mon, escudo, dano ->
-                                tableroViewModel.iniciarBloqueEnfoque(titulo, seg, dados, mon, escudo, dano)
-                            },
-                            onCancelarEnfoque = { tableroViewModel.cancelarBloqueEnfoque() },
-                            onCerrarEvento = { tableroViewModel.cerrarEvento() },
-                            onLimpiarBanner = { tableroViewModel.limpiarMensajeBanner() },
-                            onReintentarSync = { tableroViewModel.reintentarSincronizacion() },
-                            onVolver = { navegarPestanaPrincipal(Rutas.INICIO) }
-                        )
-                    }
-
-                    composable(Rutas.GRIMORIO) {
-                        GrimorioScreen(
-                            uiState = grimorioState,
-                            uidUsuario = authState.uid,
-                            onNuevaCronica = { navController.navigate(Rutas.GRIMORIO_NUEVO) },
-                            onEditarCronica = { navController.navigate(Rutas.crearRutaEditarGrimorio(it)) },
-                            onAbrirLector = { navController.navigate(crearRutaLectorGrimorio(it)) },
-                            onEliminarCronica = { grimorioViewModel.eliminarCronica(it) },
-                            onReintentarCarga = { grimorioViewModel.reintentarCargarCronicas() },
-                            onLimpiarFeedback = { grimorioViewModel.limpiarMensajeFeedback() },
-                            onVolver = { navegarPestanaPrincipal(Rutas.INICIO) },
-                            onActualizarUbicacionActual = { grimorioViewModel.actualizarUbicacionActualGrimorio() },
-                            onPermisoUbicacionActualDenegado = { grimorioViewModel.registrarPermisoUbicacionGrimorioDenegado() },
-                            onLimpiarErrorUbicacionActual = { grimorioViewModel.limpiarErrorUbicacionActual() },
-                            onGuardarLecturaLibre = { doc ->
-                                grimorioViewModel.guardarLecturaLibre(doc)
-                            },
-                            onVincularDocumentoACronica = { cronicaId, doc ->
-                                grimorioViewModel.vincularDocumentoACronica(cronicaId, doc)
-                            }
-                        )
-                    }
-
-                    composable(Rutas.GRIMORIO_NUEVO) {
-                        GrimorioFormularioScreen(
-                            uiState = grimorioState,
-                            uidUsuario = authState.uid,
-                            cronicaAEditar = null,
-                            asignaturasCursando = asignaturasState.nombresCursando,
-                            onBuscarLibros = { grimorioViewModel.buscarLibros(it) },
-                            onReintentarBusqueda = { grimorioViewModel.reintentarBusquedaLibros() },
-                            onCapturarGps = { grimorioViewModel.capturarUbicacionGps() },
-                            onPermisoGpsDenegado = { grimorioViewModel.registrarPermisoGpsDenegado() },
-                            onPrecargarGps = { lat, lon -> grimorioViewModel.precargarCoordenadas(lat, lon) },
-                            onGuardar = { id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion, docNombre, docTipo, docRuta, progActual, progTotal ->
-                                grimorioViewModel.guardarCronica(
-                                    idExistente = id,
-                                    titulo = titulo,
-                                    asignatura = asignatura,
-                                    notas = notas,
-                                    nombreSantuario = santuario,
-                                    libro = libro,
-                                    latitud = lat,
-                                    longitud = lon,
-                                    fechaCreacionOriginal = fechaCreacion,
-                                    documentoNombre = docNombre,
-                                    documentoTipo = docTipo,
-                                    documentoRutaLocal = docRuta,
-                                    progresoLecturaActual = progActual,
-                                    progresoLecturaTotal = progTotal
-                                )
-                            },
-                            onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
-                            onVolver = { navController.popBackStack() },
-                            onCambiarSoloLeibles = { grimorioViewModel.cambiarFiltroSoloLeibles(it) }
-                        )
-                    }
-
-                    composable(
-                        route = Rutas.GRIMORIO_EDITAR,
-                        arguments = listOf(navArgument("cronicaId") { type = NavType.StringType })
-                    ) { backStackEntry ->
-                        val cronicaId = backStackEntry.arguments?.getString("cronicaId").orEmpty()
-                        GrimorioFormularioScreen(
-                            uiState = grimorioState,
-                            uidUsuario = authState.uid,
-                            cronicaAEditar = grimorioViewModel.obtenerCronicaPorId(cronicaId),
-                            asignaturasCursando = asignaturasState.nombresCursando,
-                            onBuscarLibros = { grimorioViewModel.buscarLibros(it) },
-                            onReintentarBusqueda = { grimorioViewModel.reintentarBusquedaLibros() },
-                            onCapturarGps = { grimorioViewModel.capturarUbicacionGps() },
-                            onPermisoGpsDenegado = { grimorioViewModel.registrarPermisoGpsDenegado() },
-                            onPrecargarGps = { lat, lon -> grimorioViewModel.precargarCoordenadas(lat, lon) },
-                            onGuardar = { id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion, docNombre, docTipo, docRuta, progActual, progTotal ->
-                                grimorioViewModel.guardarCronica(
-                                    idExistente = id,
-                                    titulo = titulo,
-                                    asignatura = asignatura,
-                                    notas = notas,
-                                    nombreSantuario = santuario,
-                                    libro = libro,
-                                    latitud = lat,
-                                    longitud = lon,
-                                    fechaCreacionOriginal = fechaCreacion,
-                                    documentoNombre = docNombre,
-                                    documentoTipo = docTipo,
-                                    documentoRutaLocal = docRuta,
-                                    progresoLecturaActual = progActual,
-                                    progresoLecturaTotal = progTotal
-                                )
-                            },
-                            onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
-                            onVolver = { navController.popBackStack() },
-                            onCambiarSoloLeibles = { grimorioViewModel.cambiarFiltroSoloLeibles(it) }
-                        )
-                    }
-
-                    composable(
-                        route = RUTA_LECTOR_GRIMORIO,
-                        arguments = listOf(navArgument("cronicaId") { type = NavType.StringType })
-                    ) { backStackEntry ->
-                        val cronicaId = backStackEntry.arguments?.getString("cronicaId").orEmpty()
-                        val cronica = grimorioState.cronicas.find { it.id == cronicaId }
-                        LectorGrimorioScreen(
-                            cronica = cronica,
-                            onActualizarProgreso = { id, actual, total ->
-                                grimorioViewModel.actualizarProgresoLectura(id, actual, total)
-                            },
-                            onVolver = { navController.popBackStack() }
-                        )
-                    }
-
-                    composable(Rutas.LISTADO) {
-                        ListadoScreen(
-                            uiState = uiState,
-                            onBuscarCambio = { appViewModel.actualizarBusqueda(it) },
-                            onFiltroSeleccionado = { appViewModel.seleccionarFiltro(it) },
-                            onSeleccionarMision = { navController.navigate(Rutas.crearRutaDetalle(it)) },
-                            onIrAFormulario = { navController.navigate(Rutas.FORMULARIO_NUEVO) },
-                            onIrAAsignaturas = { navController.navigate(Rutas.ASIGNATURAS) },
-                            onVolver = { navegarPestanaPrincipal(Rutas.INICIO) }
-                        )
-                    }
-
-                    composable(Rutas.CALENDARIO) {
-                        CalendarioScreen(
-                            uiState = uiState,
-                            onSeleccionarMision = { navController.navigate(Rutas.crearRutaDetalle(it)) },
-                            onCrearMisionEnFecha = { navController.navigate(Rutas.crearRutaFormularioConFecha(it)) },
-                            onVolver = { navController.popBackStack() }
-                        )
-                    }
-
-                    composable(Rutas.FORMULARIO_NUEVO) {
-                        FormularioScreen(
-                            misionAEditar = null,
-                            fechaPreseleccionada = null,
-                            asignaturasCursando = asignaturasState.nombresCursando,
-                            onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
-                                appViewModel.guardarMision(null, titulo, asignatura, dificultad, descripcion, fecha)
-                                navController.popBackStack()
-                            },
-                            onVolver = { navController.popBackStack() }
-                        )
-                    }
-
-                    composable(
-                        route = Rutas.FORMULARIO_CON_FECHA,
-                        arguments = listOf(navArgument("fecha") { type = NavType.StringType })
-                    ) { backStackEntry ->
-                        FormularioScreen(
-                            misionAEditar = null,
-                            fechaPreseleccionada = backStackEntry.arguments?.getString("fecha"),
-                            asignaturasCursando = asignaturasState.nombresCursando,
-                            onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
-                                appViewModel.guardarMision(null, titulo, asignatura, dificultad, descripcion, fecha)
-                                navController.popBackStack()
-                            },
-                            onVolver = { navController.popBackStack() }
-                        )
-                    }
-
-                    composable(
-                        route = Rutas.FORMULARIO_EDITAR,
-                        arguments = listOf(navArgument("itemId") { type = NavType.IntType })
-                    ) { backStackEntry ->
-                        val itemId = backStackEntry.arguments?.getInt("itemId") ?: 0
-                        val misionExistente = appViewModel.obtenerMisionLocal(itemId)
-                        FormularioScreen(
-                            misionAEditar = misionExistente,
-                            fechaPreseleccionada = null,
-                            asignaturasCursando = asignaturasState.nombresCursando,
-                            onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
-                                appViewModel.guardarMision(
-                                    misionExistente?.id, titulo, asignatura, dificultad, descripcion, fecha,
-                                    misionExistente?.completada ?: false
-                                )
-                                navController.popBackStack()
-                            },
-                            onVolver = { navController.popBackStack() }
-                        )
-                    }
-
-                    composable(
-                        route = Rutas.DETALLE,
-                        arguments = listOf(navArgument("itemId") { type = NavType.IntType })
-                    ) { backStackEntry ->
-                        val itemId = backStackEntry.arguments?.getInt("itemId") ?: 0
-                        val mision = uiState.misiones.find { it.id == itemId }
-
-                        LaunchedEffect(uiState.animacionLlaveActiva) {
-                            if (uiState.animacionLlaveActiva) {
-                                appViewModel.cerrarAnimacionLlave()
-                            }
+                            )
                         }
 
-                        DetalleScreen(
-                            itemId = itemId,
-                            mision = mision,
-                            xpDisponibleUsuario = uiState.xpTotal,
-                            onVictoriaJefe = { misionGanada, apuesta ->
-                                if (!misionGanada.completada) {
-                                    tableroViewModel.registrarRecompensaMision(misionGanada.dificultad, misionGanada.titulo)
-                                }
-                                appViewModel.registrarVictoriaJefe(misionGanada, apuesta)
-                            },
-                            onPresumirEnGremio = { misionGanada ->
-                                gremioViewModel.publicarHazanaAutomatica(
-                                    claveUnica = "mision_jefe_${misionGanada.id}",
-                                    tipo = TipoHazana.JEFE_MISION,
-                                    titulo = "Derrotó al jefe de \"${misionGanada.titulo}\"",
-                                    detalle = "${misionGanada.asignatura} · Dificultad ${misionGanada.dificultad}"
-                                )
-                            },
-                            onApuestaPerdida = { appViewModel.penalizarApuestaPerdida(it) },
-                            onCompletarSinBatalla = { misionCompletada ->
-                                if (!misionCompletada.completada) {
-                                    tableroViewModel.registrarRecompensaMision(misionCompletada.dificultad, misionCompletada.titulo)
-                                }
-                                appViewModel.completarSinBatalla(misionCompletada)
-                            },
-                            onReabrirMision = { appViewModel.reabrirMision(it) },
-                            onEditarMision = { navController.navigate(Rutas.crearRutaEditar(it)) },
-                            onEliminarMision = {
-                                appViewModel.eliminarMision(it)
-                                navController.popBackStack()
-                            },
-                            onVolver = { navController.popBackStack() }
-                        )
-                    }
+                        composable(Rutas.TABLERO) {
+                            TableroScreen(
+                                uiState = tableroState,
+                                onLanzarDado = { tableroViewModel.lanzarDado(it) },
+                                onSeleccionarBifurcacion = { tableroViewModel.seleccionarRutaBifurcacion(it) },
+                                onResolverMinijuego = { gano, monedas, esEspecial ->
+                                    tableroViewModel.resolverResultadoMinijuego(gano, monedas, esEspecial)
+                                },
+                                onComprarEnTaberna = { tableroViewModel.comprarEnTaberna(it) },
+                                onAbrirTaberna = { tableroViewModel.abrirTabernaSiCorresponde() },
+                                onUsarPocion = { tableroViewModel.usarPocionLimpiarPantano() },
+                                onIniciarBloqueEnfoque = { titulo, seg, dados, mon, escudo, dano ->
+                                    tableroViewModel.iniciarBloqueEnfoque(titulo, seg, dados, mon, escudo, dano)
+                                },
+                                onCancelarEnfoque = { tableroViewModel.cancelarBloqueEnfoque() },
+                                onCerrarEvento = { tableroViewModel.cerrarEvento() },
+                                onLimpiarBanner = { tableroViewModel.limpiarMensajeBanner() },
+                                onReintentarSync = { tableroViewModel.reintentarSincronizacion() },
+                                onVolver = { navegarPestanaPrincipal(Rutas.INICIO) }
+                            )
+                        }
 
-                    composable(Rutas.PERFIL) {
-                        PerfilScreen(
-                            uiState = uiState,
-                            authState = authState,
-                            preferencias = preferencias,
-                            estadoSuscripcion = suscripcionState,
-                            onIrALorePro = { navController.navigate(Rutas.LORE_PRO) },
-                            onCambiarModoNocturno = { preferenciasViewModel.cambiarModoNocturno(it) },
-                            onCambiarAltoContraste = { preferenciasViewModel.cambiarAltoContraste(it) },
-                            onCambiarReducirAnimaciones = { preferenciasViewModel.cambiarReducirAnimaciones(it) },
-                            onCambiarSonidosActivos = preferenciasViewModel::cambiarSonidosActivos,
-                            onCambiarVibracionActiva = preferenciasViewModel::cambiarVibracionActiva,
-                            onCambiarEscalaTexto = { preferenciasViewModel.cambiarEscalaTexto(it) },
-                            onCambiarIdioma = { preferenciasViewModel.cambiarIdioma(it) },
-                            onRestablecerPreferencias = { preferenciasViewModel.restablecerTodo() },
-                            onActualizarFotoPerfil = { authViewModel.actualizarFotoPerfil(context, it, eliminarFoto = false) },
-                            onEliminarFotoPerfil = { authViewModel.actualizarFotoPerfil(context, null, eliminarFoto = true) },
-                            onActualizarDatosPerfil = { datos, foto, eliminarFoto ->
-                                authViewModel.actualizarPerfilExistente(context, datos, foto, eliminarFoto)
-                            },
-                            onActualizarPrivacidad = { authViewModel.actualizarPrivacidad(it) },
-                            onAbrirCofre = { appViewModel.abrirCofre() },
-                            onComprarOfertaTienda = { oferta ->
-                                val sonido = if (oferta.tituloDesbloqueado != null) EfectoSonidoLore.VICTORIA else EfectoSonidoLore.CLIC_BOTON
-                                feedback.feedbackEvento(sonido, PatronHapticoLore.EXITO)
-                                appViewModel.comprarOfertaTienda(oferta)
-                            },
-                            onIrAGremio = { navegarPestanaPrincipal(RUTA_GREMIO) },
-                            onAbrirTutorial = { appViewModel.abrirTutorialManual() },
-                            onEliminarCuenta = { contrasena, googleIdToken ->
-                                FcmTokenManager.chatAbiertoConUid = ""
-                                AlertaRachaScheduler.cancelar(context)
-                                enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
-                                authViewModel.eliminarCuenta(
-                                    context = context,
-                                    contrasena = contrasena,
-                                    googleIdToken = googleIdToken,
-                                    onLimpiarDatosLocales = { uidEliminado ->
-                                        NotificacionesLoreScheduler.cancelarRecordatorios(context)
-                                        LoreWidgetStateStore.guardarYActualizarWidget(
-                                            context,
-                                            EstadoWidgetLore(autenticado = false)
-                                        )
-                                        appViewModel.eliminarDatosLocalesUsuario(uidEliminado)
+                        composable(Rutas.GRIMORIO) {
+                            GrimorioScreen(
+                                uiState = grimorioState,
+                                uidUsuario = authState.uid,
+                                onNuevaCronica = { navController.navigate(Rutas.GRIMORIO_NUEVO) },
+                                onEditarCronica = { navController.navigate(Rutas.crearRutaEditarGrimorio(it)) },
+                                onAbrirLector = { navController.navigate(crearRutaLectorGrimorio(it)) },
+                                onEliminarCronica = { grimorioViewModel.eliminarCronica(it) },
+                                onReintentarCarga = { grimorioViewModel.reintentarCargarCronicas() },
+                                onLimpiarFeedback = { grimorioViewModel.limpiarMensajeFeedback() },
+                                onVolver = { navegarPestanaPrincipal(Rutas.INICIO) },
+                                onActualizarUbicacionActual = { grimorioViewModel.actualizarUbicacionActualGrimorio() },
+                                onPermisoUbicacionActualDenegado = { grimorioViewModel.registrarPermisoUbicacionGrimorioDenegado() },
+                                onLimpiarErrorUbicacionActual = { grimorioViewModel.limpiarErrorUbicacionActual() },
+                                onGuardarLecturaLibre = { doc ->
+                                    grimorioViewModel.guardarLecturaLibre(doc)
+                                },
+                                onVincularDocumentoACronica = { cronicaId, doc ->
+                                    grimorioViewModel.vincularDocumentoACronica(cronicaId, doc)
+                                }
+                            )
+                        }
+
+                        composable(Rutas.GRIMORIO_NUEVO) {
+                            LaunchedEffect(Unit) {
+                                suscripcionViewModel.refrescarCuotaOcr(context)
+                            }
+                            GrimorioFormularioScreen(
+                                uiState = grimorioState,
+                                uidUsuario = authState.uid,
+                                cronicaAEditar = null,
+                                asignaturasCursando = asignaturasState.nombresCursando,
+                                onBuscarLibros = { grimorioViewModel.buscarLibros(it) },
+                                onReintentarBusqueda = { grimorioViewModel.reintentarBusquedaLibros() },
+                                onCapturarGps = { grimorioViewModel.capturarUbicacionGps() },
+                                onPermisoGpsDenegado = { grimorioViewModel.registrarPermisoGpsDenegado() },
+                                onPrecargarGps = { lat, lon -> grimorioViewModel.precargarCoordenadas(lat, lon) },
+                                onRegistrarEscaneoOcr = {
+                                    suscripcionViewModel.registrarEscaneoOcr(context)
+                                },
+                                onAbrirPaywall = { contextoPaywall ->
+                                    suscripcionViewModel.abrirPaywall(contextoPaywall)
+                                },
+                                onGuardar = { id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion, docNombre, docTipo, docRuta, progActual, progTotal ->
+                                    grimorioViewModel.guardarCronica(
+                                        idExistente = id,
+                                        titulo = titulo,
+                                        asignatura = asignatura,
+                                        notas = notas,
+                                        nombreSantuario = santuario,
+                                        libro = libro,
+                                        latitud = lat,
+                                        longitud = lon,
+                                        fechaCreacionOriginal = fechaCreacion,
+                                        documentoNombre = docNombre,
+                                        documentoTipo = docTipo,
+                                        documentoRutaLocal = docRuta,
+                                        progresoLecturaActual = progActual,
+                                        progresoLecturaTotal = progTotal
+                                    )
+                                },
+                                onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
+                                onVolver = { navController.popBackStack() },
+                                onCambiarSoloLeibles = { grimorioViewModel.cambiarFiltroSoloLeibles(it) }
+                            )
+                        }
+
+                        composable(
+                            route = Rutas.GRIMORIO_EDITAR,
+                            arguments = listOf(navArgument("cronicaId") { type = NavType.StringType })
+                        ) { backStackEntry ->
+                            val cronicaId = backStackEntry.arguments?.getString("cronicaId").orEmpty()
+                            LaunchedEffect(Unit) {
+                                suscripcionViewModel.refrescarCuotaOcr(context)
+                            }
+                            GrimorioFormularioScreen(
+                                uiState = grimorioState,
+                                uidUsuario = authState.uid,
+                                cronicaAEditar = grimorioViewModel.obtenerCronicaPorId(cronicaId),
+                                asignaturasCursando = asignaturasState.nombresCursando,
+                                onBuscarLibros = { grimorioViewModel.buscarLibros(it) },
+                                onReintentarBusqueda = { grimorioViewModel.reintentarBusquedaLibros() },
+                                onCapturarGps = { grimorioViewModel.capturarUbicacionGps() },
+                                onPermisoGpsDenegado = { grimorioViewModel.registrarPermisoGpsDenegado() },
+                                onPrecargarGps = { lat, lon -> grimorioViewModel.precargarCoordenadas(lat, lon) },
+                                onRegistrarEscaneoOcr = {
+                                    suscripcionViewModel.registrarEscaneoOcr(context)
+                                },
+                                onAbrirPaywall = { contextoPaywall ->
+                                    suscripcionViewModel.abrirPaywall(contextoPaywall)
+                                },
+                                onGuardar = { id, titulo, asignatura, notas, santuario, libro, lat, lon, fechaCreacion, docNombre, docTipo, docRuta, progActual, progTotal ->
+                                    grimorioViewModel.guardarCronica(
+                                        idExistente = id,
+                                        titulo = titulo,
+                                        asignatura = asignatura,
+                                        notas = notas,
+                                        nombreSantuario = santuario,
+                                        libro = libro,
+                                        latitud = lat,
+                                        longitud = lon,
+                                        fechaCreacionOriginal = fechaCreacion,
+                                        documentoNombre = docNombre,
+                                        documentoTipo = docTipo,
+                                        documentoRutaLocal = docRuta,
+                                        progresoLecturaActual = progActual,
+                                        progresoLecturaTotal = progTotal
+                                    )
+                                },
+                                onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
+                                onVolver = { navController.popBackStack() },
+                                onCambiarSoloLeibles = { grimorioViewModel.cambiarFiltroSoloLeibles(it) }
+                            )
+                        }
+
+                        composable(
+                            route = RUTA_LECTOR_GRIMORIO,
+                            arguments = listOf(navArgument("cronicaId") { type = NavType.StringType })
+                        ) { backStackEntry ->
+                            val cronicaId = backStackEntry.arguments?.getString("cronicaId").orEmpty()
+                            val cronica = grimorioState.cronicas.find { it.id == cronicaId }
+                            LectorGrimorioScreen(
+                                cronica = cronica,
+                                onActualizarProgreso = { id, actual, total ->
+                                    grimorioViewModel.actualizarProgresoLectura(id, actual, total)
+                                },
+                                onVolver = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Rutas.LISTADO) {
+                            ListadoScreen(
+                                uiState = uiState,
+                                onBuscarCambio = { appViewModel.actualizarBusqueda(it) },
+                                onFiltroSeleccionado = { appViewModel.seleccionarFiltro(it) },
+                                onSeleccionarMision = { navController.navigate(Rutas.crearRutaDetalle(it)) },
+                                onIrAFormulario = { navController.navigate(Rutas.FORMULARIO_NUEVO) },
+                                onIrAAsignaturas = { navController.navigate(Rutas.ASIGNATURAS) },
+                                onVolver = { navegarPestanaPrincipal(Rutas.INICIO) }
+                            )
+                        }
+
+                        composable(Rutas.CALENDARIO) {
+                            CalendarioScreen(
+                                uiState = uiState,
+                                onSeleccionarMision = { navController.navigate(Rutas.crearRutaDetalle(it)) },
+                                onCrearMisionEnFecha = { navController.navigate(Rutas.crearRutaFormularioConFecha(it)) },
+                                onVolver = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Rutas.FORMULARIO_NUEVO) {
+                            FormularioScreen(
+                                misionAEditar = null,
+                                fechaPreseleccionada = null,
+                                asignaturasCursando = asignaturasState.nombresCursando,
+                                onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
+                                    appViewModel.guardarMision(null, titulo, asignatura, dificultad, descripcion, fecha)
+                                    navController.popBackStack()
+                                },
+                                onVolver = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(
+                            route = Rutas.FORMULARIO_CON_FECHA,
+                            arguments = listOf(navArgument("fecha") { type = NavType.StringType })
+                        ) { backStackEntry ->
+                            FormularioScreen(
+                                misionAEditar = null,
+                                fechaPreseleccionada = backStackEntry.arguments?.getString("fecha"),
+                                asignaturasCursando = asignaturasState.nombresCursando,
+                                onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
+                                    appViewModel.guardarMision(null, titulo, asignatura, dificultad, descripcion, fecha)
+                                    navController.popBackStack()
+                                },
+                                onVolver = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(
+                            route = Rutas.FORMULARIO_EDITAR,
+                            arguments = listOf(navArgument("itemId") { type = NavType.IntType })
+                        ) { backStackEntry ->
+                            val itemId = backStackEntry.arguments?.getInt("itemId") ?: 0
+                            val misionExistente = appViewModel.obtenerMisionLocal(itemId)
+                            FormularioScreen(
+                                misionAEditar = misionExistente,
+                                fechaPreseleccionada = null,
+                                asignaturasCursando = asignaturasState.nombresCursando,
+                                onGuardarMision = { titulo, asignatura, dificultad, descripcion, fecha ->
+                                    appViewModel.guardarMision(
+                                        misionExistente?.id, titulo, asignatura, dificultad, descripcion, fecha,
+                                        misionExistente?.completada ?: false
+                                    )
+                                    navController.popBackStack()
+                                },
+                                onVolver = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(
+                            route = Rutas.DETALLE,
+                            arguments = listOf(navArgument("itemId") { type = NavType.IntType })
+                        ) { backStackEntry ->
+                            val itemId = backStackEntry.arguments?.getInt("itemId") ?: 0
+                            val mision = uiState.misiones.find { it.id == itemId }
+
+                            LaunchedEffect(uiState.animacionLlaveActiva) {
+                                if (uiState.animacionLlaveActiva) {
+                                    appViewModel.cerrarAnimacionLlave()
+                                }
+                            }
+
+                            DetalleScreen(
+                                itemId = itemId,
+                                mision = mision,
+                                xpDisponibleUsuario = uiState.xpTotal,
+                                onVictoriaJefe = { misionGanada, apuesta ->
+                                    if (!misionGanada.completada) {
+                                        tableroViewModel.registrarRecompensaMision(misionGanada.dificultad, misionGanada.titulo)
                                     }
-                                )
+                                    appViewModel.registrarVictoriaJefe(misionGanada, apuesta)
+                                },
+                                onPresumirEnGremio = { misionGanada ->
+                                    gremioViewModel.publicarHazanaAutomatica(
+                                        claveUnica = "mision_jefe_${misionGanada.id}",
+                                        tipo = TipoHazana.JEFE_MISION,
+                                        titulo = "Derrotó al jefe de \"${misionGanada.titulo}\"",
+                                        detalle = "${misionGanada.asignatura} · Dificultad ${misionGanada.dificultad}"
+                                    )
+                                },
+                                onApuestaPerdida = { appViewModel.penalizarApuestaPerdida(it) },
+                                onCompletarSinBatalla = { misionCompletada ->
+                                    if (!misionCompletada.completada) {
+                                        tableroViewModel.registrarRecompensaMision(misionCompletada.dificultad, misionCompletada.titulo)
+                                    }
+                                    appViewModel.completarSinBatalla(misionCompletada)
+                                },
+                                onReabrirMision = { appViewModel.reabrirMision(it) },
+                                onEditarMision = { navController.navigate(Rutas.crearRutaEditar(it)) },
+                                onEliminarMision = {
+                                    appViewModel.eliminarMision(it)
+                                    navController.popBackStack()
+                                },
+                                onVolver = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Rutas.PERFIL) {
+                            PerfilScreen(
+                                uiState = uiState,
+                                authState = authState,
+                                preferencias = preferencias,
+                                estadoSuscripcion = suscripcionState,
+                                onIrALorePro = { navController.navigate(Rutas.LORE_PRO) },
+                                onCambiarModoNocturno = { preferenciasViewModel.cambiarModoNocturno(it) },
+                                onCambiarAltoContraste = { preferenciasViewModel.cambiarAltoContraste(it) },
+                                onCambiarReducirAnimaciones = { preferenciasViewModel.cambiarReducirAnimaciones(it) },
+                                onCambiarSonidosActivos = preferenciasViewModel::cambiarSonidosActivos,
+                                onCambiarVibracionActiva = preferenciasViewModel::cambiarVibracionActiva,
+                                onCambiarEscalaTexto = { preferenciasViewModel.cambiarEscalaTexto(it) },
+                                onCambiarIdioma = { preferenciasViewModel.cambiarIdioma(it) },
+                                onRestablecerPreferencias = { preferenciasViewModel.restablecerTodo() },
+                                onActualizarFotoPerfil = { authViewModel.actualizarFotoPerfil(context, it, eliminarFoto = false) },
+                                onEliminarFotoPerfil = { authViewModel.actualizarFotoPerfil(context, null, eliminarFoto = true) },
+                                onActualizarDatosPerfil = { datos, foto, eliminarFoto ->
+                                    authViewModel.actualizarPerfilExistente(context, datos, foto, eliminarFoto)
+                                },
+                                onActualizarPrivacidad = { authViewModel.actualizarPrivacidad(it) },
+                                onAbrirCofre = { appViewModel.abrirCofre() },
+                                onComprarOfertaTienda = { oferta ->
+                                    val sonido = if (oferta.tituloDesbloqueado != null) EfectoSonidoLore.VICTORIA else EfectoSonidoLore.CLIC_BOTON
+                                    feedback.feedbackEvento(sonido, PatronHapticoLore.EXITO)
+                                    appViewModel.comprarOfertaTienda(oferta)
+                                },
+                                onIrAGremio = { navegarPestanaPrincipal(RUTA_GREMIO) },
+                                onAbrirTutorial = { appViewModel.abrirTutorialManual() },
+                                onEliminarCuenta = { contrasena, googleIdToken ->
+                                    FcmTokenManager.chatAbiertoConUid = ""
+                                    AlertaRachaScheduler.cancelar(context)
+                                    enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
+                                    suscripcionViewModel.cerrarPaywall()
+                                    authViewModel.eliminarCuenta(
+                                        context = context,
+                                        contrasena = contrasena,
+                                        googleIdToken = googleIdToken,
+                                        onLimpiarDatosLocales = { uidEliminado ->
+                                            NotificacionesLoreScheduler.cancelarRecordatorios(context)
+                                            LoreWidgetStateStore.guardarYActualizarWidget(
+                                                context,
+                                                EstadoWidgetLore(autenticado = false)
+                                            )
+                                            appViewModel.eliminarDatosLocalesUsuario(uidEliminado)
+                                        }
+                                    )
+                                },
+                                onErrorGoogleEliminar = { authViewModel.mostrarErrorGoogle(it) },
+                                onLimpiarErrorAuth = { authViewModel.limpiarError() },
+                                onLimpiarMensaje = {
+                                    appViewModel.limpiarMensajeRecompensa()
+                                    authViewModel.limpiarMensajePerfil()
+                                },
+                                onCambiarNombreUsuario = { authViewModel.cambiarNombreUsuario(it) },
+                                onVerificarUsuario = { authViewModel.verificarDisponibilidadUsuario(it) },
+                                onResetearDisponibilidad = { authViewModel.resetearDisponibilidadUsuario() },
+                                onCerrarSesion = cerrarSesionSeguro,
+                                onVolver = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Rutas.RECOMPENSAS) {
+                            RecompensasScreen(uiState = uiState, onVolver = { navController.popBackStack() })
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AnimatedVisibility(
+                    visible = authState.estaAutenticado && !authState.requiereVerificarCorreo && uiState.notificacionNivel != null,
+                    enter = if (reducirAnimaciones) EnterTransition.None else slideInVertically { -it } + fadeIn(),
+                    exit = if (reducirAnimaciones) ExitTransition.None else slideOutVertically { -it } + fadeOut()
+                ) {
+                    uiState.notificacionNivel?.let { nivelAlcanzado ->
+                        NotificacionNivelBanner(nivel = nivelAlcanzado, onCerrar = { appViewModel.descartarNotificacionNivel() })
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = authState.estaAutenticado && !authState.requiereVerificarCorreo && uiState.notificacionLogro != null,
+                    enter = if (reducirAnimaciones) EnterTransition.None else slideInVertically { -it } + fadeIn(),
+                    exit = if (reducirAnimaciones) ExitTransition.None else slideOutVertically { -it } + fadeOut()
+                ) {
+                    uiState.notificacionLogro?.let { logro ->
+                        NotificacionTrofeoBanner(
+                            logro = logro,
+                            onAbrirRecompensas = {
+                                appViewModel.descartarNotificacionLogro()
+                                navController.navigate(Rutas.RECOMPENSAS)
                             },
-                            onErrorGoogleEliminar = { authViewModel.mostrarErrorGoogle(it) },
-                            onLimpiarErrorAuth = { authViewModel.limpiarError() },
-                            onLimpiarMensaje = {
-                                appViewModel.limpiarMensajeRecompensa()
-                                authViewModel.limpiarMensajePerfil()
-                            },
-                            onCambiarNombreUsuario = { authViewModel.cambiarNombreUsuario(it) },
-                            onVerificarUsuario = { authViewModel.verificarDisponibilidadUsuario(it) },
-                            onResetearDisponibilidad = { authViewModel.resetearDisponibilidadUsuario() },
-                            onCerrarSesion = cerrarSesionSeguro,
-                            onVolver = { navController.popBackStack() }
+                            onCerrar = { appViewModel.descartarNotificacionLogro() }
                         )
                     }
+                }
+            }
 
-                    composable(Rutas.RECOMPENSAS) {
-                        RecompensasScreen(uiState = uiState, onVolver = { navController.popBackStack() })
+            val mostrarTutorialAuto = authState.estaAutenticado &&
+                    !authState.requiereCompletarPerfil &&
+                    !authState.requiereVerificarCorreo &&
+                    rutaActual == Rutas.INICIO &&
+                    uiState.progresoCargado &&
+                    !uiState.tutorialVisto
+
+            if (mostrarTutorialAuto || uiState.tutorialAbiertoManualmente) {
+                TutorialInteractivoDialog(
+                    yaCompletado = uiState.tutorialCompletado,
+                    reducirAnimaciones = reducirAnimaciones,
+                    onSaltar = { appViewModel.saltarTutorial() },
+                    onCompletar = {
+                        appViewModel.completarTutorial {
+                            tableroViewModel.otorgarDadoBienvenidaTutorial()
+                        }
                     }
-                }
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AnimatedVisibility(
-                visible = authState.estaAutenticado && !authState.requiereVerificarCorreo && uiState.notificacionNivel != null,
-                enter = if (reducirAnimaciones) EnterTransition.None else slideInVertically { -it } + fadeIn(),
-                exit = if (reducirAnimaciones) ExitTransition.None else slideOutVertically { -it } + fadeOut()
-            ) {
-                uiState.notificacionNivel?.let { nivelAlcanzado ->
-                    NotificacionNivelBanner(nivel = nivelAlcanzado, onCerrar = { appViewModel.descartarNotificacionNivel() })
-                }
+                )
             }
 
-            AnimatedVisibility(
-                visible = authState.estaAutenticado && !authState.requiereVerificarCorreo && uiState.notificacionLogro != null,
-                enter = if (reducirAnimaciones) EnterTransition.None else slideInVertically { -it } + fadeIn(),
-                exit = if (reducirAnimaciones) ExitTransition.None else slideOutVertically { -it } + fadeOut()
-            ) {
-                uiState.notificacionLogro?.let { logro ->
-                    NotificacionTrofeoBanner(
-                        logro = logro,
-                        onAbrirRecompensas = {
-                            appViewModel.descartarNotificacionLogro()
-                            navController.navigate(Rutas.RECOMPENSAS)
-                        },
-                        onCerrar = { appViewModel.descartarNotificacionLogro() }
-                    )
-                }
+            if (uiState.animacionLlaveActiva && rutaActual != Rutas.DETALLE) {
+                DialogoAnimacionLlave(reducirAnimaciones = reducirAnimaciones, onCerrar = { appViewModel.cerrarAnimacionLlave() })
             }
-        }
 
-        val mostrarTutorialAuto = authState.estaAutenticado &&
-                !authState.requiereCompletarPerfil &&
-                !authState.requiereVerificarCorreo &&
-                rutaActual == Rutas.INICIO &&
-                uiState.progresoCargado &&
-                !uiState.tutorialVisto
+            if (uiState.resultadoCofreAnimado != null) {
+                DialogoAnimacionCofre(
+                    mensajeRecompensa = uiState.resultadoCofreAnimado ?: "",
+                    reducirAnimaciones = reducirAnimaciones,
+                    onCerrar = { appViewModel.cerrarAnimacionCofre() }
+                )
+            }
 
-        if (mostrarTutorialAuto || uiState.tutorialAbiertoManualmente) {
-            TutorialInteractivoDialog(
-                yaCompletado = uiState.tutorialCompletado,
-                reducirAnimaciones = reducirAnimaciones,
-                onSaltar = { appViewModel.saltarTutorial() },
-                onCompletar = {
-                    appViewModel.completarTutorial {
-                        tableroViewModel.otorgarDadoBienvenidaTutorial()
+            suscripcionState.contextoPaywallActivo?.let { contextoPaywall ->
+                PaywallProSheet(
+                    contexto = contextoPaywall,
+                    estado = suscripcionState,
+                    onSuscribirse = { activity, plan ->
+                        suscripcionViewModel.iniciarCompra(activity, plan)
+                    },
+                    onRestaurarCompras = {
+                        suscripcionViewModel.restaurarCompras()
+                    },
+                    onVerPantallaCompleta = {
+                        navController.navigate(Rutas.LORE_PRO)
+                    },
+                    onAlternarSimulacionDebug = { activar ->
+                        suscripcionViewModel.alternarSimulacionProDebug(context, activar)
+                    },
+                    onCerrar = {
+                        suscripcionViewModel.cerrarPaywall()
                     }
-                }
-            )
-        }
-
-        if (uiState.animacionLlaveActiva && rutaActual != Rutas.DETALLE) {
-            DialogoAnimacionLlave(reducirAnimaciones = reducirAnimaciones, onCerrar = { appViewModel.cerrarAnimacionLlave() })
-        }
-
-        if (uiState.resultadoCofreAnimado != null) {
-            DialogoAnimacionCofre(
-                mensajeRecompensa = uiState.resultadoCofreAnimado ?: "",
-                reducirAnimaciones = reducirAnimaciones,
-                onCerrar = { appViewModel.cerrarAnimacionCofre() }
-            )
+                )
+            }
         }
     }
 }
