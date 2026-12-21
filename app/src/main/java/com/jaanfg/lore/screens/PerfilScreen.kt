@@ -34,6 +34,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,6 +66,7 @@ import com.jaanfg.lore.model.CatalogoTiendaGremio
 import com.jaanfg.lore.model.DatosPrivadosUsuario
 import com.jaanfg.lore.model.DatosRegistroLore
 import com.jaanfg.lore.model.EscalaTextoLore
+import com.jaanfg.lore.model.EstadoSuscripcionLore
 import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.model.OfertaTiendaGremio
 import com.jaanfg.lore.model.PreferenciasLore
@@ -94,6 +98,8 @@ fun PerfilScreen(
     uiState: AppUiState,
     authState: AuthUiState,
     preferencias: PreferenciasLore,
+    estadoSuscripcion: EstadoSuscripcionLore = EstadoSuscripcionLore(),
+    onIrALorePro: () -> Unit = {},
     onCambiarModoNocturno: (Boolean) -> Unit,
     onCambiarAltoContraste: (Boolean) -> Unit,
     onCambiarReducirAnimaciones: (Boolean) -> Unit,
@@ -491,6 +497,19 @@ fun PerfilScreen(
                         )
 
                         FilaAccionAjuste(
+                            icono = Icons.Rounded.WorkspacePremium,
+                            titulo = loreTexto("Suscripción Lore Pro", "Lore Pro Subscription"),
+                            colorIcono = colores.acentoOro,
+                            badge = if (estadoSuscripcion.esPro) "PRO" else loreTexto("Ver planes", "Plans"),
+                            onClick = {
+                                mostrarSheetAjustes = false
+                                onIrALorePro()
+                            }
+                        )
+
+                        HorizontalDivider(color = colores.borde)
+
+                        FilaAccionAjuste(
                             icono = LoreIcons.Perfil,
                             titulo = loreTexto("Cambiar @usuario", "Change @username"),
                             colorIcono = colores.primario,
@@ -664,13 +683,44 @@ fun PerfilScreen(
                             }
 
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = privados.nombreSaludo,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = colores.sobrePrimarioHero,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = privados.nombreSaludo,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = colores.sobrePrimarioHero,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (estadoSuscripcion.esPro) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = colores.acentoOro
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.WorkspacePremium,
+                                                    contentDescription = "Lore Pro",
+                                                    tint = colores.sobreAcentoOro,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Text(
+                                                    text = "PRO",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = colores.sobreAcentoOro
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -772,6 +822,12 @@ fun PerfilScreen(
                     TarjetaRecurso(loreTexto("Monedas", "Coins"), "${uiState.monedas}", LoreIcons.Moneda, colores.acentoOro, reducirAnimaciones, Modifier.weight(1f))
                     TarjetaRecurso(loreTexto("Escudos", "Shields"), "${uiState.escudosRacha}", LoreIcons.Gremio, colores.primario, reducirAnimaciones, Modifier.weight(1f))
                 }
+
+                // Tarjeta de Membresía Lore Pro (estado actual o invitación a planes)
+                TarjetaMembresiaLorePro(
+                    estado = estadoSuscripcion,
+                    onClick = onIrALorePro
+                )
 
                 AnimatedVisibility(
                     visible = mensajeAvisoActual != null,
@@ -1018,6 +1074,109 @@ fun PerfilScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TarjetaMembresiaLorePro(
+    estado: EstadoSuscripcionLore,
+    onClick: () -> Unit
+) {
+    val colores = LocalLoreColors.current
+    val bordeDestacado = colores.bordeDestacadoDp.dp
+    val nombrePlan = estado.planActivo?.let { loreTexto(it.tituloEs, it.tituloEn) }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (estado.esPro) colores.acentoOroSuave else colores.superficie
+        ),
+        border = BorderStroke(
+            width = bordeDestacado,
+            color = if (estado.esPro) colores.acentoOro else colores.acentoOro.copy(alpha = 0.7f)
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (estado.esPro) 2.dp else 1.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (estado.esPro) colores.acentoOro else colores.acentoOroSuave,
+                border = BorderStroke(1.dp, colores.acentoOro)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WorkspacePremium,
+                    contentDescription = "Lore Pro",
+                    tint = if (estado.esPro) colores.sobreAcentoOro else colores.acentoOro,
+                    modifier = Modifier.padding(8.dp).size(22.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = if (estado.esPro) {
+                        if (!nombrePlan.isNullOrBlank()) {
+                            loreTexto("Lore Pro Activo · $nombrePlan", "Lore Pro Active · $nombrePlan")
+                        } else {
+                            loreTexto("Lore Pro Activo", "Lore Pro Active")
+                        }
+                    } else {
+                        loreTexto("Mejora a Lore Pro", "Upgrade to Lore Pro")
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = colores.textoPrincipal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (estado.esPro) {
+                        loreTexto(
+                            "Oráculo IA ilimitado · +25% XP y monedas activos",
+                            "Unlimited AI Oracle · +25% XP & coins active"
+                        )
+                    } else {
+                        loreTexto(
+                            "Oráculo IA ilimitado, +25% XP/monedas y emblema dorado",
+                            "Unlimited AI Oracle, +25% XP/coins & golden emblem"
+                        )
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colores.textoSecundario,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(9.dp),
+                color = if (estado.esPro) colores.primarioHero else colores.acentoOro
+            ) {
+                Text(
+                    text = if (estado.esPro) {
+                        loreTexto("Gestionar", "Manage")
+                    } else {
+                        loreTexto("Ver planes", "Plans")
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (estado.esPro) colores.sobrePrimarioHero else colores.sobreAcentoOro,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
             }
         }
     }

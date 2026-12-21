@@ -71,6 +71,7 @@ import com.jaanfg.lore.viewmodel.OraculoViewModel
 import com.jaanfg.lore.viewmodel.PreferenciasViewModel
 import com.jaanfg.lore.viewmodel.RangoTrofeo
 import com.jaanfg.lore.viewmodel.ReinoSaberViewModel
+import com.jaanfg.lore.viewmodel.SuscripcionViewModel
 import com.jaanfg.lore.viewmodel.TableroViewModel
 import com.jaanfg.lore.widget.EstadoWidgetLore
 import com.jaanfg.lore.widget.LoreWidgetStateStore
@@ -102,7 +103,8 @@ fun AppNavigation(
     asignaturasViewModel: AsignaturasViewModel = viewModel(),
     oraculoViewModel: OraculoViewModel = viewModel(),
     reinoSaberViewModel: ReinoSaberViewModel = viewModel(),
-    enfoqueAvanzadoViewModel: EnfoqueAvanzadoViewModel = viewModel()
+    enfoqueAvanzadoViewModel: EnfoqueAvanzadoViewModel = viewModel(),
+    suscripcionViewModel: SuscripcionViewModel = viewModel()
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -118,6 +120,7 @@ fun AppNavigation(
     val oraculoState by oraculoViewModel.uiState.collectAsState()
     val reinoState by reinoSaberViewModel.uiState.collectAsState()
     val enfoqueAvanzadoState by enfoqueAvanzadoViewModel.uiState.collectAsState()
+    val suscripcionState by suscripcionViewModel.uiState.collectAsState()
     val preferencias by preferenciasViewModel.preferencias.collectAsState()
     val reducirAnimaciones = preferencias.reducirAnimaciones
     val feedback = LocalLoreFeedback.current
@@ -198,7 +201,13 @@ fun AppNavigation(
         tableroViewModel.establecerUsuario(authState.uid)
         asignaturasViewModel.establecerUsuario(authState.uid)
         reinoSaberViewModel.establecerUsuario(context, authState.uid)
+        suscripcionViewModel.inicializar(context, authState.uid)
         authViewModel.cargarFotoLocalGuardada(context, authState.uid)
+    }
+
+    LaunchedEffect(suscripcionState.esPro) {
+        oraculoViewModel.actualizarEstadoPro(suscripcionState.esPro)
+        appViewModel.actualizarEstadoPro(suscripcionState.esPro)
     }
 
     LaunchedEffect(
@@ -546,6 +555,25 @@ fun AppNavigation(
                         )
                     }
 
+                    composable(Rutas.LORE_PRO) {
+                        LoreProScreen(
+                            estado = suscripcionState,
+                            onSuscribirse = { activity, plan ->
+                                suscripcionViewModel.iniciarCompra(activity, plan)
+                            },
+                            onRestaurarCompras = {
+                                suscripcionViewModel.restaurarCompras()
+                            },
+                            onAlternarSimulacionDebug = { activar ->
+                                suscripcionViewModel.alternarSimulacionProDebug(context, activar)
+                            },
+                            onLimpiarMensajes = {
+                                suscripcionViewModel.limpiarMensajes()
+                            },
+                            onVolver = { navController.popBackStack() }
+                        )
+                    }
+
                     composable(Rutas.REINO_SABER) {
                         val ramoDestacado = remember(uiState.misiones) {
                             uiState.misiones
@@ -758,6 +786,7 @@ fun AppNavigation(
                                 }
                             },
                             onReiniciarCombate = { oraculoViewModel.reiniciarCombate() },
+                            onIrALorePro = { navController.navigate(Rutas.LORE_PRO) },
                             onLimpiarMensajes = { oraculoViewModel.limpiarMensajes() },
                             onVolver = { navController.popBackStack() }
                         )
@@ -1118,6 +1147,8 @@ fun AppNavigation(
                             uiState = uiState,
                             authState = authState,
                             preferencias = preferencias,
+                            estadoSuscripcion = suscripcionState,
+                            onIrALorePro = { navController.navigate(Rutas.LORE_PRO) },
                             onCambiarModoNocturno = { preferenciasViewModel.cambiarModoNocturno(it) },
                             onCambiarAltoContraste = { preferenciasViewModel.cambiarAltoContraste(it) },
                             onCambiarReducirAnimaciones = { preferenciasViewModel.cambiarReducirAnimaciones(it) },

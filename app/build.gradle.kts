@@ -53,7 +53,7 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
-    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation("androidx.navigation:navigation-compose:2.10.2")
@@ -95,7 +95,7 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
 
-    // Extracción de texto desde PDFs (Syllabus -> Misiones)
+    // Extracción de texto desde PDF (Syllabus -> Misiones)
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
     // Google ML Kit: Escáner de Documentos + Reconocimiento de Texto OCR on-device
@@ -105,4 +105,7 @@ dependencies {
     // Widgets interactivos de pantalla de inicio (Jetpack Glance)
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.glance:glance-material3:1.1.1")
+
+    // Suscripciones y compras integradas (Google Play Billing v7+)
+    implementation("com.android.billingclient:billing-ktx:7.1.1")
 }

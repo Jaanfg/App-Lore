@@ -19,6 +19,7 @@ import java.time.LocalDate
 
 data class OraculoUiState(
     val configuracion: ConfiguracionOraculo = ConfiguracionOraculo(),
+    val esUsuarioPro: Boolean = false,
     val consultasUsadasHoy: Int = 0,
     val limiteDiarioGratis: Int = 3,
 
@@ -46,7 +47,8 @@ data class OraculoUiState(
         get() = (limiteDiarioGratis - consultasUsadasHoy).coerceAtLeast(0)
 
     val puedeConsultarHoy: Boolean
-        get() = configuracion.proveedor == ProveedorOraculo.OLLAMA_LOCAL ||
+        get() = esUsuarioPro ||
+                configuracion.proveedor == ProveedorOraculo.OLLAMA_LOCAL ||
                 configuracion.proveedor == ProveedorOraculo.SOLO_LOCAL ||
                 consultasRestantesHoy > 0
 }
@@ -69,6 +71,11 @@ class OraculoViewModel(
     val uiState: StateFlow<OraculoUiState> = _uiState.asStateFlow()
 
     private var configuracionCargada = false
+
+    fun actualizarEstadoPro(esPro: Boolean) {
+        if (_uiState.value.esUsuarioPro == esPro) return
+        _uiState.update { it.copy(esUsuarioPro = esPro) }
+    }
 
     fun cargarPreferenciasSiFalta(context: Context) {
         if (configuracionCargada) return
@@ -116,7 +123,7 @@ class OraculoViewModel(
     }
 
     private fun registrarUsoCuotaSiCorresponde(context: Context, usoRemotoCloud: Boolean) {
-        if (!usoRemotoCloud) return
+        if (!usoRemotoCloud || _uiState.value.esUsuarioPro) return
         val hoy = LocalDate.now().toString()
         val prefs = context.applicationContext.getSharedPreferences(PREFS_ORACULO, Context.MODE_PRIVATE)
         val fechaGuardada = prefs.getString(KEY_FECHA_CUOTA, "").orEmpty()
@@ -141,7 +148,7 @@ class OraculoViewModel(
         if (!actual.puedeConsultarHoy) {
             _uiState.update {
                 it.copy(
-                    mensajeError = "Alcanzaste tus ${actual.limiteDiarioGratis} consultas diarias del Oráculo. Se recargan mañana o puedes usar el modo local."
+                    mensajeError = "Alcanzaste tus ${actual.limiteDiarioGratis} consultas diarias gratis. Mejora a Lore Pro para acceso ilimitado o vuelve mañana."
                 )
             }
             return
@@ -161,7 +168,8 @@ class OraculoViewModel(
                 config = actual.configuracion
             )
 
-            val fueRemotoCloud = actual.configuracion.proveedor == ProveedorOraculo.CLOUD_PROXY &&
+            val fueRemotoCloud = !actual.esUsuarioPro &&
+                    actual.configuracion.proveedor == ProveedorOraculo.CLOUD_PROXY &&
                     !resultado.usoRespaldoLocal
             registrarUsoCuotaSiCorresponde(context, fueRemotoCloud)
 
@@ -216,7 +224,7 @@ class OraculoViewModel(
         if (!actual.puedeConsultarHoy) {
             _uiState.update {
                 it.copy(
-                    mensajeError = "Alcanzaste tus ${actual.limiteDiarioGratis} consultas diarias del Oráculo. Se recargan mañana."
+                    mensajeError = "Alcanzaste tus ${actual.limiteDiarioGratis} consultas diarias gratis. Mejora a Lore Pro para combatir sin límites."
                 )
             }
             return
@@ -240,7 +248,8 @@ class OraculoViewModel(
                 config = actual.configuracion
             )
 
-            val fueRemotoCloud = actual.configuracion.proveedor == ProveedorOraculo.CLOUD_PROXY &&
+            val fueRemotoCloud = !actual.esUsuarioPro &&
+                    actual.configuracion.proveedor == ProveedorOraculo.CLOUD_PROXY &&
                     !resultado.usoRespaldoLocal
             registrarUsoCuotaSiCorresponde(context, fueRemotoCloud)
 

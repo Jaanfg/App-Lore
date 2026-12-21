@@ -84,12 +84,17 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
     private var userIdActual: String = ""
     private var observacionJob: Job? = null
+    private var esUsuarioPro: Boolean = false
 
     private val idsLogrosNotificados = mutableSetOf<Int>()
     private val colaNotificacionesLogros = ArrayDeque<LogroTrofeo>()
     private var primeraCargaAcademica = true
     private var primeraCargaTablero = true
     private var nivelAnteriorRegistrado: Int? = null
+
+    fun actualizarEstadoPro(esPro: Boolean) {
+        esUsuarioPro = esPro
+    }
 
     private fun ProgresoUsuario.esVacioPorDefecto(): Boolean {
         val tituloLimpio = tituloHeroe.trim()
@@ -194,6 +199,7 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         }
         if (uid == userIdActual) {
             userIdActual = ""
+            esUsuarioPro = false
             idsLogrosNotificados.clear()
             colaNotificacionesLogros.clear()
             primeraCargaAcademica = true
@@ -602,8 +608,9 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
     fun registrarRecompensaCombateOraculo(aciertos: Int) {
         if (userIdActual.isBlank() || aciertos <= 0) return
-        val xpGanada = aciertos * 35
-        val monedasGanadas = aciertos * 12
+        val multiplicadorPro = if (esUsuarioPro) 1.25f else 1f
+        val xpGanada = (aciertos * 35 * multiplicadorPro).toInt()
+        val monedasGanadas = (aciertos * 12 * multiplicadorPro).toInt()
         viewModelScope.launch {
             progresoMutex.withLock {
                 val progreso = repository.obtenerProgresoActual(userIdActual)
@@ -621,14 +628,16 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         if (userIdActual.isBlank()) return
         val xpBase = (minutos * 4).coerceIn(30, 220)
         val monedasBase = (minutos * 2).coerceIn(15, 100)
-        val multiplicador = if (fuePartyRaid) 1.5f else 1f
-        val xpFinal = (xpBase * multiplicador).roundToInt()
-        val monedasFinal = (monedasBase * multiplicador).roundToInt()
+        val multiplicadorRaid = if (fuePartyRaid) 1.5f else 1f
+        val multiplicadorPro = if (esUsuarioPro) 1.25f else 1f
+        val xpFinal = (xpBase * multiplicadorRaid * multiplicadorPro).roundToInt()
+        val monedasFinal = (monedasBase * multiplicadorRaid * multiplicadorPro).roundToInt()
 
+        val etiquetaPro = if (esUsuarioPro) " · +25% Lore Pro" else ""
         val mensaje = if (fuePartyRaid) {
-            "Party Raid completada (+50% bono): +$xpFinal XP y +$monedasFinal monedas."
+            "Party Raid completada (+50% bono$etiquetaPro): +$xpFinal XP y +$monedasFinal monedas."
         } else {
-            "Sesión de Enfoque en Vivo completada: +$xpFinal XP y +$monedasFinal monedas."
+            "Sesión de Enfoque en Vivo completada$etiquetaPro: +$xpFinal XP y +$monedasFinal monedas."
         }
 
         viewModelScope.launch {
@@ -694,12 +703,14 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
 
     fun registrarVictoriaJefe(mision: Item, apuestaXp: Int) {
         if (userIdActual.isBlank() || mision.completada) return
-        val monedasGanadas = when {
+        val monedasBase = when {
             mision.dificultad.contains("Oro", ignoreCase = true) -> 100
             mision.dificultad.contains("Plata", ignoreCase = true) -> 60
             else -> 30
         }
-        val xpFinal = mision.recompensaXp + apuestaXp
+        val multiplicadorPro = if (esUsuarioPro) 1.25f else 1f
+        val monedasGanadas = (monedasBase * multiplicadorPro).roundToInt()
+        val xpFinal = (mision.recompensaXp * multiplicadorPro).roundToInt() + apuestaXp
 
         viewModelScope.launch {
             repository.actualizarMision(

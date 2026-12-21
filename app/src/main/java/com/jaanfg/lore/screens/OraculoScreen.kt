@@ -11,6 +11,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -52,6 +54,7 @@ fun OraculoScreen(
     onResponderPregunta: (Int) -> Unit,
     onAvanzarPregunta: () -> Unit,
     onReiniciarCombate: () -> Unit,
+    onIrALorePro: () -> Unit = {},
     onLimpiarMensajes: () -> Unit,
     onVolver: () -> Unit
 ) {
@@ -128,71 +131,103 @@ fun OraculoScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Cabecera de estado del motor + cuota diaria
+                // Cabecera de estado del motor + cuota diaria / Lore Pro ilimitado
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = colores.primarioHero),
                     border = BorderStroke(bordeDestacado, colores.acentoOro)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = colores.acentoOro.copy(alpha = 0.22f),
-                            border = BorderStroke(1.dp, colores.acentoOro)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = LoreIcons.MagiaIa,
-                                contentDescription = null,
-                                tint = colores.acentoOro,
-                                modifier = Modifier.padding(8.dp).size(20.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = loreTexto(
-                                    uiState.configuracion.proveedor.tituloEs,
-                                    uiState.configuracion.proveedor.tituloEn
-                                ),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colores.sobrePrimarioHero,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val subEstado = if (uiState.configuracion.proveedor == ProveedorOraculo.CLOUD_PROXY) {
-                                loreTexto(
-                                    "Consultas hoy: ${uiState.consultasRestantesHoy}/${uiState.limiteDiarioGratis} · Se recargan cada día",
-                                    "Daily queries left: ${uiState.consultasRestantesHoy}/${uiState.limiteDiarioGratis}"
-                                )
-                            } else {
-                                loreTexto(
-                                    "Sin límite diario (ejecución directa)",
-                                    "Unlimited daily usage (direct mode)"
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = colores.acentoOro.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, colores.acentoOro)
+                            ) {
+                                Icon(
+                                    imageVector = if (uiState.esUsuarioPro) Icons.Rounded.WorkspacePremium else LoreIcons.MagiaIa,
+                                    contentDescription = null,
+                                    tint = colores.acentoOro,
+                                    modifier = Modifier.padding(8.dp).size(20.dp)
                                 )
                             }
-                            Text(
-                                text = subEstado,
-                                style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                                color = colores.acentoOro
-                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = loreTexto(
+                                        uiState.configuracion.proveedor.tituloEs,
+                                        uiState.configuracion.proveedor.tituloEn
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colores.sobrePrimarioHero,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val subEstado = when {
+                                    uiState.esUsuarioPro -> loreTexto(
+                                        "Lore Pro · Consultas ilimitadas",
+                                        "Lore Pro · Unlimited queries"
+                                    )
+                                    uiState.configuracion.proveedor == ProveedorOraculo.CLOUD_PROXY -> loreTexto(
+                                        "Consultas hoy: ${uiState.consultasRestantesHoy}/${uiState.limiteDiarioGratis} · Se recargan cada día",
+                                        "Daily queries left: ${uiState.consultasRestantesHoy}/${uiState.limiteDiarioGratis}"
+                                    )
+                                    else -> loreTexto(
+                                        "Sin límite diario (ejecución directa)",
+                                        "Unlimited daily usage (direct mode)"
+                                    )
+                                }
+                                Text(
+                                    text = subEstado,
+                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                    color = colores.acentoOro
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { mostrarConfiguracion = true },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.8f)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = loreTexto("Motor", "Engine"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colores.sobrePrimarioHero
+                                )
+                            }
                         }
-                        OutlinedButton(
-                            onClick = { mostrarConfiguracion = true },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.8f)),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+
+                        if (!uiState.esUsuarioPro &&
+                            uiState.configuracion.proveedor == ProveedorOraculo.CLOUD_PROXY &&
+                            uiState.consultasRestantesHoy == 0
                         ) {
-                            Text(
-                                text = loreTexto("Motor", "Engine"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colores.sobrePrimarioHero
-                            )
+                            Button(
+                                onClick = onIrALorePro,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colores.acentoOro,
+                                    contentColor = colores.sobreAcentoOro
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.WorkspacePremium, null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = loreTexto("Desbloquear Oráculo Ilimitado (Lore Pro)", "Unlock Unlimited Oracle (Lore Pro)"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -343,7 +378,6 @@ private fun SeccionMisionesOraculo(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Tarjeta de contexto detectado (Carrera, Asignaturas, Entregas y GPS)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
@@ -561,8 +595,9 @@ private fun SeccionCombatePreguntasOraculo(
 
         uiState.combateTerminado -> {
             val total = uiState.preguntasCombate.size.coerceAtLeast(1)
-            val xpGanada = uiState.aciertosCombate * 35
-            val monedasGanadas = uiState.aciertosCombate * 12
+            val bono = if (uiState.esUsuarioPro) 1.25f else 1f
+            val xpGanada = (uiState.aciertosCombate * 35 * bono).toInt()
+            val monedasGanadas = (uiState.aciertosCombate * 12 * bono).toInt()
 
             Column(
                 modifier = modifier
