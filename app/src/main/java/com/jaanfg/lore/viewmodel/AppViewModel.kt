@@ -772,16 +772,22 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
         }
     }
 
-    fun reclamarBotinJefeMundial() {
+    fun reclamarBotinJefeMundial(tituloTemporada: String = "") {
         if (userIdActual.isBlank()) return
-        val mensaje = "Botín del Jefe Mundial: +250 XP y +150 monedas."
+        val tituloLimpio = tituloTemporada.trim()
+        val mensaje = if (tituloLimpio.isNotBlank()) {
+            "Botín del Jefe Mundial: +250 XP, +150 monedas y título \"$tituloLimpio\"."
+        } else {
+            "Botín del Jefe Mundial: +250 XP y +150 monedas."
+        }
         viewModelScope.launch {
             progresoMutex.withLock {
                 val progreso = repository.obtenerProgresoActual(userIdActual)
                 repository.guardarProgreso(
                     progreso.copy(
                         xpExtra = progreso.xpExtra + 250,
-                        monedas = progreso.monedas + 150
+                        monedas = progreso.monedas + 150,
+                        tituloHeroe = if (tituloLimpio.isNotBlank()) tituloLimpio else progreso.tituloHeroe
                     )
                 )
             }
@@ -789,6 +795,36 @@ class AppViewModel(private val repository: AppRepository) : ViewModel() {
                 it.copy(
                     mensajeRecompensa = mensaje,
                     resultadoCofreAnimado = mensaje
+                )
+            }
+        }
+    }
+    fun registrarRecompensaCooperativa(
+        xp: Int,
+        monedas: Int = 0,
+        tituloEvento: String = ""
+    ) {
+        if (userIdActual.isBlank()) return
+        val xpLimpio = xp.coerceAtLeast(0)
+        val monedasLimpias = monedas.coerceAtLeast(0)
+        val prefijo = if (tituloEvento.isNotBlank()) "$tituloEvento: " else "Recompensa cooperativa: "
+        val detalleMonedas = if (monedasLimpias > 0) " y +$monedasLimpias monedas" else ""
+        val mensaje = "$prefijo+$xpLimpio XP$detalleMonedas."
+
+        viewModelScope.launch {
+            progresoMutex.withLock {
+                val progreso = repository.obtenerProgresoActual(userIdActual)
+                repository.guardarProgreso(
+                    progreso.copy(
+                        xpExtra = progreso.xpExtra + xpLimpio,
+                        monedas = progreso.monedas + monedasLimpias
+                    )
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    mensajeRecompensa = mensaje,
+                    resultadoCofreAnimado = if (monedasLimpias > 0) mensaje else it.resultadoCofreAnimado
                 )
             }
         }

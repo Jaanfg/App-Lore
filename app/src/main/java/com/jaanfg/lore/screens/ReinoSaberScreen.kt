@@ -79,6 +79,7 @@ fun ReinoSaberScreen(
     asignaturasCursando: List<String> = emptyList(),
     uidPropio: String,
     datosWrapped: DatosLoreWrapped,
+    pestanaInicialEnVivo: Boolean = false,
     onEnviarToqueRacha: (ParticipanteLiga) -> Unit,
     onAtacarJefeMundial: () -> Unit,
     onReclamarBotinJefe: () -> Unit,
@@ -109,19 +110,21 @@ fun ReinoSaberScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val ambienteActivo by SonidoAmbientalPlayer.ambienteActivo.collectAsState()
 
-    var pestanaActiva by remember { mutableStateOf(PestanaReinoSaber.LIGA) }
+    var pestanaActiva by remember(pestanaInicialEnVivo) {
+        mutableStateOf(
+            if (pestanaInicialEnVivo) PestanaReinoSaber.EN_VIVO else PestanaReinoSaber.LIGA
+        )
+    }
     var asignaturaSeleccionada by remember(asignaturasCursando) {
         mutableStateOf(asignaturasCursando.firstOrNull().orEmpty())
     }
 
-    // Si pierde el estado Pro (ej. desactivar simulador Debug), detiene audio ambiental Pro
     LaunchedEffect(esPro) {
         if (!esPro && ambienteActivo != AmbienteEstudioLore.SILENCIO) {
             SonidoAmbientalPlayer.detener()
         }
     }
 
-    // Refresca permisos DND y estado de NFC al volver desde Ajustes de Android
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -132,7 +135,6 @@ fun ReinoSaberScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Activa NfcAdapter.enableReaderMode solo mientras el usuario espera acercar su Llave o teléfono amigo
     val onEventoNfcActual by rememberUpdatedState(onEventoNfcDetectado)
     val asignaturaActual by rememberUpdatedState(asignaturaSeleccionada)
     DisposableEffect(enfoqueState.lectorNfcActivo, context) {
@@ -199,7 +201,6 @@ fun ReinoSaberScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Selector de 4 pestañas: Liga · Jefe · En Vivo · Wrapped
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(13.dp),
@@ -403,7 +404,6 @@ private fun SeccionEnfoqueVivoYNfc(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Live Updates en Pantalla de Bloqueo + Escudo Real (DND)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
@@ -546,7 +546,6 @@ private fun SeccionEnfoqueVivoYNfc(
                         }
                     }
 
-                    // Interruptor Modo Escudo Real (No Molestar · Exclusivo Lore Pro)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -618,7 +617,6 @@ private fun SeccionEnfoqueVivoYNfc(
                         }
                     }
 
-                    // Interruptor Presencia en Vivo (Body Doubling)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -694,7 +692,7 @@ private fun SeccionEnfoqueVivoYNfc(
             }
         }
 
-        // 1B. Sonidos Ambientales de Estudio (Lluvia / Biblioteca · Exclusivo Lore Pro)
+        // Sonidos Ambientales de Estudio (Lluvia / Biblioteca · Exclusivo Lore Pro)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -801,7 +799,7 @@ private fun SeccionEnfoqueVivoYNfc(
             }
         }
 
-        // 2. Presencia en Vivo (Body Doubling)
+        // Presencia en Vivo (Body Doubling)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -883,7 +881,7 @@ private fun SeccionEnfoqueVivoYNfc(
             }
         }
 
-        // 3. Capa NFC Opcional (Llave de Mazmorra + Party Raid HCE)
+        // Capa NFC Opcional
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -1028,7 +1026,6 @@ private fun SeccionEnfoqueVivoYNfc(
                             }
                         }
 
-                        // Interruptor HCE: Anfitrión Party Raid
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -1106,16 +1103,32 @@ private fun SeccionLigaSemanal(
                         modifier = Modifier.padding(10.dp).size(24.dp)
                     )
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = loreTexto(uiState.divisionActual.tituloEs, uiState.divisionActual.tituloEn),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colores.sobrePrimarioHero
-                    )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = loreTexto(uiState.divisionActual.tituloEs, uiState.divisionActual.tituloEn),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colores.sobrePrimarioHero
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = colorDivision.copy(alpha = 0.22f)
+                        ) {
+                            Text(
+                                text = uiState.claveSemanaLiga,
+                                style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                color = colorDivision,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     Text(
                         text = loreTexto(
-                            "Compite con tus amigos del Gremio y envía un Toque de Racha para motivarlos.",
-                            "Compete with your Guild friends and send a Streak Nudge to keep them going."
+                            "Ranking estricto por XP ganada de lunes a domingo. Cada lunes reinicia el marcador.",
+                            "Strict ranking by XP earned Monday to Sunday. Resets every Monday."
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = colores.sobrePrimarioHero.copy(alpha = 0.85f)
@@ -1187,11 +1200,12 @@ private fun SeccionLigaSemanal(
                             )
                             Text(
                                 text = loreTexto(
-                                    "Nv. ${participante.nivel} · ${participante.xpTotal} XP · 🔥 ${participante.rachaDias}d",
-                                    "Lv. ${participante.nivel} · ${participante.xpTotal} XP · 🔥 ${participante.rachaDias}d"
+                                    "${participante.xpSemanal} XP sem · Nv. ${participante.nivel} · 🔥 ${participante.rachaDias}d",
+                                    "${participante.xpSemanal} wk XP · Lv. ${participante.nivel} · 🔥 ${participante.rachaDias}d"
                                 ),
                                 style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                                color = colores.textoSecundario
+                                fontWeight = FontWeight.SemiBold,
+                                color = colores.primario
                             )
                         }
 
@@ -1250,7 +1264,13 @@ private fun SeccionJefeMundial(
     val colores = LocalLoreColors.current
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
+    val context = LocalContext.current
+    val esDebug = remember(context) {
+        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
     val jefe = uiState.jefeMundial
+    val ventana = uiState.ventanaJefe
+    val puedeAtacarPorHorario = ventana.activo || esDebug
     val miDano = jefe.danoPorUsuario[uidPropio] ?: 0
     val yaReclamo = uidPropio in jefe.recompensasReclamadasUids
 
@@ -1284,14 +1304,14 @@ private fun SeccionJefeMundial(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = (if (jefe.derrotado) colores.exito else colores.error).copy(alpha = 0.25f),
-                        border = BorderStroke(1.dp, if (jefe.derrotado) colores.exito else colores.error)
+                        color = (if (jefe.derrotado) colores.exito else if (ventana.activo) colores.error else colores.acentoOro).copy(alpha = 0.25f),
+                        border = BorderStroke(1.dp, if (jefe.derrotado) colores.exito else if (ventana.activo) colores.error else colores.acentoOro)
                     ) {
                         Text(
-                            text = if (jefe.derrotado) {
-                                loreTexto("DERROTADO", "DEFEATED")
-                            } else {
-                                loreTexto("EVENTO COOPERATIVO", "CO-OP WORLD BOSS")
+                            text = when {
+                                jefe.derrotado -> loreTexto("DERROTADO", "DEFEATED")
+                                ventana.activo -> loreTexto("ACTIVO · VIE–DOM", "LIVE · FRI–SUN")
+                                else -> loreTexto("VIERNES A DOMINGO", "FRIDAY TO SUNDAY")
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
@@ -1313,10 +1333,44 @@ private fun SeccionJefeMundial(
                     color = colores.sobrePrimarioHero
                 )
                 Text(
-                    text = jefe.titulo,
+                    text = loreTexto(ventana.mensajeEstadoEs, ventana.mensajeEstadoEn),
                     style = MaterialTheme.typography.bodySmall,
-                    color = colores.sobrePrimarioHero.copy(alpha = 0.85f)
+                    color = colores.sobrePrimarioHero.copy(alpha = 0.88f)
                 )
+
+                // Título irrepetible de temporada
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = colores.acentoOro.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.7f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WorkspacePremium,
+                            contentDescription = null,
+                            tint = colores.acentoOro,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = loreTexto("TÍTULO IRREPETIBLE DE TEMPORADA", "EXCLUSIVE SEASON TITLE"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colores.acentoOro,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = loreTexto(ventana.tituloTemporadaEs, ventana.tituloTemporadaEn),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colores.sobrePrimarioHero
+                            )
+                        }
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1365,15 +1419,15 @@ private fun SeccionJefeMundial(
                             Icon(LoreIcons.Cofre, null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = loreTexto("Reclamar botín (+250 XP · +150 mon)", "Claim loot (+250 XP · +150 coins)"),
-                                style = MaterialTheme.typography.labelLarge.conNumerosTabulares()
+                                text = loreTexto("Reclamar botín + Título exclusivo", "Claim loot + Exclusive Title"),
+                                style = MaterialTheme.typography.labelLarge
                             )
                         }
                     }
 
                     jefe.derrotado && yaReclamo -> {
                         AvisoEstadoLore(
-                            mensaje = loreTexto("Botín semanal reclamado. ¡Gran trabajo en equipo!", "Weekly loot claimed. Great teamwork!"),
+                            mensaje = loreTexto("Botín y título de temporada reclamados. ¡Gran trabajo en equipo!", "Season loot & title claimed. Great teamwork!"),
                             esError = false
                         )
                     }
@@ -1381,7 +1435,7 @@ private fun SeccionJefeMundial(
                     !jefe.derrotado -> {
                         Button(
                             onClick = onAtacar,
-                            enabled = !uiState.atacandoJefe && uiState.ataquesRestantesHoy > 0,
+                            enabled = !uiState.atacandoJefe && uiState.ataquesRestantesHoy > 0 && puedeAtacarPorHorario,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colores.error,
@@ -1395,13 +1449,21 @@ private fun SeccionJefeMundial(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(loreTexto("Atacando...", "Attacking..."), style = MaterialTheme.typography.labelLarge)
                             } else {
-                                Icon(LoreIcons.EspadaRaid, null, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    imageVector = if (puedeAtacarPorHorario) LoreIcons.EspadaRaid else Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (uiState.ataquesRestantesHoy > 0) {
-                                        loreTexto("Lanzar ataque cooperativo", "Launch co-op attack")
-                                    } else {
-                                        loreTexto("Ataques diarios agotados", "No daily attacks left")
+                                    text = when {
+                                        !ventana.activo && !esDebug -> loreTexto(
+                                            "Abre el viernes (en ${ventana.horasRestantes}h)",
+                                            "Opens Friday (in ${ventana.horasRestantes}h)"
+                                        )
+                                        uiState.ataquesRestantesHoy <= 0 -> loreTexto("Ataques diarios agotados", "No daily attacks left")
+                                        !ventana.activo && esDebug -> loreTexto("Atacar Jefe (Prueba Debug)", "Attack Boss (Debug Test)")
+                                        else -> loreTexto("Lanzar ataque cooperativo", "Launch co-op attack")
                                     },
                                     style = MaterialTheme.typography.labelLarge
                                 )
@@ -1412,7 +1474,6 @@ private fun SeccionJefeMundial(
             }
         }
 
-        // Ranking de daño al Jefe Mundial
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -1496,7 +1557,6 @@ private fun SeccionLoreWrapped(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Vista previa dinámica con los colores de la paleta elegida
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1588,7 +1648,6 @@ private fun SeccionLoreWrapped(
             }
         }
 
-        // Selector de paletas Pro + disparador PaywallProSheet
         SelectorPaletaWrappedCard(
             paletaSeleccionada = paletaSeleccionada,
             onSeleccionarPaleta = onSeleccionarPaleta,

@@ -19,6 +19,14 @@ enum class DivisionLiga(
             xpTotal >= 500 -> PLATA
             else -> BRONCE
         }
+
+        fun desdeXpSemanal(xpSemanal: Int): DivisionLiga = when {
+            xpSemanal >= 1500 -> LEYENDA
+            xpSemanal >= 900 -> OBSIDIANA
+            xpSemanal >= 500 -> ORO
+            xpSemanal >= 200 -> PLATA
+            else -> BRONCE
+        }
     }
 }
 
@@ -32,7 +40,8 @@ data class ParticipanteLiga(
     val xpTotal: Int,
     val rachaDias: Int,
     val esUsuarioPropio: Boolean,
-    val toqueEnviadoHoy: Boolean = false
+    val toqueEnviadoHoy: Boolean = false,
+    val xpSemanal: Int = 0
 )
 
 data class JefeMundialEstado(

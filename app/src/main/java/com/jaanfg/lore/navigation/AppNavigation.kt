@@ -53,6 +53,7 @@ import com.jaanfg.lore.audio.EfectoSonidoLore
 import com.jaanfg.lore.audio.LocalLoreFeedback
 import com.jaanfg.lore.audio.PatronHapticoLore
 import com.jaanfg.lore.audio.SonidoAmbientalPlayer
+import com.jaanfg.lore.components.CompaneroBodyDoublingUi
 import com.jaanfg.lore.components.PaywallProSheet
 import com.jaanfg.lore.components.RescateRachaDialog
 import com.jaanfg.lore.components.TutorialInteractivoDialog
@@ -70,10 +71,13 @@ import com.jaanfg.lore.notifications.NotificacionesLoreScheduler
 import com.jaanfg.lore.screens.*
 import com.jaanfg.lore.ui.theme.*
 import com.jaanfg.lore.util.CofreDomingoHelper
+import com.jaanfg.lore.util.OcrEscanerHelper.encontrarActivity
 import com.jaanfg.lore.util.RescateRachaHelper
+import com.jaanfg.lore.util.TemporadaSemanalHelper
 import com.jaanfg.lore.viewmodel.AppViewModel
 import com.jaanfg.lore.viewmodel.AsignaturasViewModel
 import com.jaanfg.lore.viewmodel.AuthViewModel
+import com.jaanfg.lore.viewmodel.CooperativoGremioViewModel
 import com.jaanfg.lore.viewmodel.EnfoqueAvanzadoViewModel
 import com.jaanfg.lore.viewmodel.GremioViewModel
 import com.jaanfg.lore.viewmodel.GrimorioViewModel
@@ -112,6 +116,7 @@ fun AppNavigation(
     tableroViewModel: TableroViewModel,
     preferenciasViewModel: PreferenciasViewModel,
     gremioViewModel: GremioViewModel = viewModel(),
+    cooperativoViewModel: CooperativoGremioViewModel = viewModel(),
     asignaturasViewModel: AsignaturasViewModel = viewModel(),
     oraculoViewModel: OraculoViewModel = viewModel(),
     reinoSaberViewModel: ReinoSaberViewModel = viewModel(),
@@ -128,6 +133,7 @@ fun AppNavigation(
     val grimorioState by grimorioViewModel.uiState.collectAsState()
     val tableroState by tableroViewModel.uiState.collectAsState()
     val gremioState by gremioViewModel.uiState.collectAsState()
+    val cooperativoState by cooperativoViewModel.uiState.collectAsState()
     val asignaturasState by asignaturasViewModel.uiState.collectAsState()
     val oraculoState by oraculoViewModel.uiState.collectAsState()
     val reinoState by reinoSaberViewModel.uiState.collectAsState()
@@ -142,6 +148,11 @@ fun AppNavigation(
     var yaRescatoRachaHoy by remember(authState.uid) { mutableStateOf(false) }
     var rescateDescartadoSesion by remember(authState.uid) { mutableStateOf(false) }
     var habiaSidoProEnSesion by remember(authState.uid) { mutableStateOf(false) }
+    var abrirReinoEnVivoDesdeWidget by remember { mutableStateOf(false) }
+
+    val xpSemanalPropia = remember(uiState.misiones) {
+        TemporadaSemanalHelper.calcularXpSemanal(uiState.misiones)
+    }
 
     val estadoCofreDomingo = remember(
         authState.uid,
@@ -244,6 +255,26 @@ fun AppNavigation(
         }
     }
 
+    // Acceso directo desde el botón "Enfoque / Salvar" del Widget Glance v2
+    LaunchedEffect(
+        authState.estaAutenticado,
+        authState.requiereCompletarPerfil,
+        authState.requiereVerificarCorreo
+    ) {
+        if (authState.estaAutenticado &&
+            !authState.requiereCompletarPerfil &&
+            !authState.requiereVerificarCorreo
+        ) {
+            val destinoWidget = LoreWidgetStateStore.consumirDestinoPendiente(context.encontrarActivity())
+            if (destinoWidget == LoreWidgetStateStore.DESTINO_ENFOQUE) {
+                abrirReinoEnVivoDesdeWidget = true
+                navController.navigate(Rutas.REINO_SABER) {
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
     LaunchedEffect(suscripcionState.esPro) {
         oraculoViewModel.actualizarEstadoPro(suscripcionState.esPro)
         appViewModel.actualizarEstadoPro(suscripcionState.esPro)
@@ -266,7 +297,6 @@ fun AppNavigation(
         val tieneCosmeticoPro = preferencias.temaVisual.soloPro || preferencias.marcoAvatar.soloPro
         if (!tieneCosmeticoPro) return@LaunchedEffect
 
-        // En arranque en frío espera a que DataStore cargue la caché de Lore Pro antes de revertir
         if (!habiaSidoProEnSesion) {
             delay(850L)
         }
@@ -307,6 +337,37 @@ fun AppNavigation(
                     .collection("usuarios_publicos")
                     .document(authState.uid)
                     .set(mapOf("marcoAvatarClave" to marcoPublico), SetOptions.merge())
+            }
+        }
+    }
+
+    // Sincronización de XP semanal (lunes a domingo) en usuarios_publicos/{uid} para Liga Semanal
+    LaunchedEffect(
+        authState.uid,
+        authState.estaAutenticado,
+        authState.perfilCargado,
+        authState.requiereCompletarPerfil,
+        authState.requiereVerificarCorreo,
+        xpSemanalPropia
+    ) {
+        if (authState.estaAutenticado &&
+            authState.perfilCargado &&
+            !authState.requiereCompletarPerfil &&
+            !authState.requiereVerificarCorreo &&
+            authState.uid.isNotBlank()
+        ) {
+            val claveSemana = TemporadaSemanalHelper.claveSemanaActual()
+            runCatching {
+                FirebaseFirestore.getInstance()
+                    .collection("usuarios_publicos")
+                    .document(authState.uid)
+                    .set(
+                        mapOf(
+                            "xpSemanal" to xpSemanalPropia,
+                            "semanaXpClave" to claveSemana
+                        ),
+                        SetOptions.merge()
+                    )
             }
         }
     }
@@ -369,6 +430,7 @@ fun AppNavigation(
         authState.datosPrivados.iniciales,
         uiState.nivelActual,
         uiState.xpTotal,
+        xpSemanalPropia,
         uiState.rachaDias,
         authState.amigos
     ) {
@@ -383,7 +445,8 @@ fun AppNavigation(
                 nivelPropio = uiState.nivelActual,
                 xpPropia = uiState.xpTotal,
                 rachaPropia = uiState.rachaDias,
-                amigos = authState.amigos
+                amigos = authState.amigos,
+                xpSemanalPropia = xpSemanalPropia
             )
         }
     }
@@ -396,6 +459,7 @@ fun AppNavigation(
         uiState.rachaAseguradaHoy,
         uiState.nivelActual,
         uiState.xpTotal,
+        xpSemanalPropia,
         uiState.totalPendientes,
         uiState.misiones,
         estadoCofreDomingo
@@ -411,6 +475,7 @@ fun AppNavigation(
                 rachaAseguradaHoy = uiState.rachaAseguradaHoy,
                 nivelActual = uiState.nivelActual,
                 xpTotal = uiState.xpTotal,
+                xpSemanal = xpSemanalPropia,
                 pendientes = uiState.totalPendientes,
                 proximaMisionTitulo = proximaMision?.titulo.orEmpty(),
                 proximaMisionFecha = proximaMision?.fechaEntrega.orEmpty(),
@@ -447,6 +512,11 @@ fun AppNavigation(
             nombreVisible = authState.perfilPublico.etiquetaPrincipal,
             nombreUsuario = authState.perfilPublico.nombreUsuario,
             fotoUrl = authState.perfilPublico.fotoUrl,
+            amigosUids = authState.perfilPublico.amigosUids
+        )
+        cooperativoViewModel.establecerContextoUsuario(
+            uid = authState.uid,
+            nombreVisible = authState.perfilPublico.etiquetaPrincipal,
             amigosUids = authState.perfilPublico.amigosUids
         )
     }
@@ -659,7 +729,10 @@ fun AppNavigation(
                                 onIrARecompensas = { navController.navigate(Rutas.RECOMPENSAS) },
                                 onIrAAsignaturas = { navController.navigate(Rutas.ASIGNATURAS) },
                                 onIrAOraculo = { navController.navigate(Rutas.ORACULO) },
-                                onIrAReinoSaber = { navController.navigate(Rutas.REINO_SABER) },
+                                onIrAReinoSaber = {
+                                    abrirReinoEnVivoDesdeWidget = false
+                                    navController.navigate(Rutas.REINO_SABER)
+                                },
                                 onAbrirMision = { navController.navigate(Rutas.crearRutaDetalle(it)) },
                                 onAbrirLectura = { navController.navigate(crearRutaLectorGrimorio(it)) },
                                 onCrearMision = { navController.navigate(Rutas.FORMULARIO_NUEVO) }
@@ -755,6 +828,7 @@ fun AppNavigation(
                                 asignaturasCursando = asignaturasState.nombresCursando,
                                 uidPropio = authState.uid,
                                 datosWrapped = datosWrapped,
+                                pestanaInicialEnVivo = abrirReinoEnVivoDesdeWidget,
                                 onEnviarToqueRacha = { amigo ->
                                     reinoSaberViewModel.enviarToqueRacha(
                                         context = context,
@@ -771,8 +845,9 @@ fun AppNavigation(
                                     )
                                 },
                                 onReclamarBotinJefe = {
+                                    val tituloTemporada = reinoState.ventanaJefe.tituloTemporadaEs
                                     reinoSaberViewModel.reclamarBotinJefeMundial {
-                                        appViewModel.reclamarBotinJefeMundial()
+                                        appViewModel.reclamarBotinJefeMundial(tituloTemporada)
                                     }
                                 },
                                 onCompartirWrapped = {
@@ -830,7 +905,10 @@ fun AppNavigation(
                                     reinoSaberViewModel.limpiarMensajes()
                                     enfoqueAvanzadoViewModel.limpiarMensajes()
                                 },
-                                onVolver = { navController.popBackStack() }
+                                onVolver = {
+                                    abrirReinoEnVivoDesdeWidget = false
+                                    navController.popBackStack()
+                                }
                             )
                         }
 
@@ -948,6 +1026,18 @@ fun AppNavigation(
                         }
 
                         composable(RUTA_GREMIO) {
+                            val companerosEnVivoUi = remember(enfoqueAvanzadoState.companerosEnVivo) {
+                                enfoqueAvanzadoState.companerosEnVivo.mapIndexed { idx, persona ->
+                                    CompaneroBodyDoublingUi(
+                                        uid = "live_$idx",
+                                        nombreVisible = persona.nombreVisible,
+                                        iniciales = persona.iniciales,
+                                        asignatura = persona.asignatura,
+                                        tituloBloque = persona.tituloBloque
+                                    )
+                                }
+                            }
+
                             GremioScreen(
                                 gremioState = gremioState,
                                 authState = authState,
@@ -1004,6 +1094,7 @@ fun AppNavigation(
                                 },
                                 onLimpiarMensajes = {
                                     gremioViewModel.limpiarMensajesEstado()
+                                    cooperativoViewModel.limpiarMensajes()
                                     authViewModel.limpiarMensajePerfil()
                                     authViewModel.limpiarError()
                                 },
@@ -1012,6 +1103,55 @@ fun AppNavigation(
                                 onEquiparMarcoAvatar = { preferenciasViewModel.cambiarMarcoAvatar(it) },
                                 onAbrirPaywall = { contextoPaywall ->
                                     suscripcionViewModel.abrirPaywall(contextoPaywall)
+                                },
+                                companerosEnVivo = companerosEnVivoUi,
+                                raidsCooperativas = cooperativoState.raids,
+                                misionesGrupales = cooperativoState.misionesGrupales,
+                                asignaturasSugeridas = asignaturasState.nombresCursando,
+                                mensajeCooperativoFeedback = cooperativoState.mensajeFeedback,
+                                mensajeCooperativoError = cooperativoState.mensajeError,
+                                onUnirmeAlBloque = { companero ->
+                                    enfoqueAvanzadoViewModel.iniciarBloqueVivo(
+                                        context = context,
+                                        titulo = "Enfoque junto a ${companero.nombreVisible}",
+                                        asignatura = companero.asignatura,
+                                        duracionSegundos = 25 * 60
+                                    )
+                                    abrirReinoEnVivoDesdeWidget = true
+                                    navController.navigate(Rutas.REINO_SABER) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                onCrearRaid = { titulo, asignatura ->
+                                    cooperativoViewModel.crearRaid(titulo, asignatura)
+                                },
+                                onAtacarRaid = { raid ->
+                                    cooperativoViewModel.atacarRaid(
+                                        raid = raid,
+                                        nivelJugador = uiState.nivelActual,
+                                        rachaDias = uiState.rachaDias
+                                    )
+                                },
+                                onReclamarBotinRaid = { raid ->
+                                    cooperativoViewModel.reclamarBotinRaid(raid) { xp, monedas, tituloRaid ->
+                                        appViewModel.registrarRecompensaCooperativa(
+                                            xp = xp,
+                                            monedas = monedas,
+                                            tituloEvento = "Botín de Raid \"$tituloRaid\""
+                                        )
+                                    }
+                                },
+                                onCrearMisionGrupal = { titulo, descripcion, asignatura ->
+                                    cooperativoViewModel.crearMisionGrupal(titulo, descripcion, asignatura)
+                                },
+                                onCompletarMisionGrupal = { mision ->
+                                    cooperativoViewModel.completarMisionGrupal(mision) { xp, tituloMision ->
+                                        appViewModel.registrarRecompensaCooperativa(
+                                            xp = xp,
+                                            monedas = 0,
+                                            tituloEvento = "Misión grupal \"$tituloMision\""
+                                        )
+                                    }
                                 }
                             )
                         }
@@ -1279,9 +1419,24 @@ fun AppNavigation(
                             val itemId = backStackEntry.arguments?.getInt("itemId") ?: 0
                             val mision = uiState.misiones.find { it.id == itemId }
 
+                            LaunchedEffect(Unit) {
+                                oraculoViewModel.cargarPreferenciasSiFalta(context)
+                            }
+
                             LaunchedEffect(uiState.animacionLlaveActiva) {
                                 if (uiState.animacionLlaveActiva) {
                                     appViewModel.cerrarAnimacionLlave()
+                                }
+                            }
+
+                            val preguntasBatalla = remember(oraculoState.preguntasCombate) {
+                                oraculoState.preguntasCombate.take(3).map { p ->
+                                    PreguntaBatallaUi(
+                                        enunciado = p.pregunta,
+                                        opciones = p.opciones,
+                                        indiceCorrecto = p.indiceCorrecto,
+                                        explicacion = p.explicacion
+                                    )
                                 }
                             }
 
@@ -1315,6 +1470,26 @@ fun AppNavigation(
                                 onEliminarMision = {
                                     appViewModel.eliminarMision(it)
                                     navController.popBackStack()
+                                },
+                                cronicasDisponibles = grimorioState.cronicas,
+                                preguntasIa = preguntasBatalla,
+                                generandoPreguntasIa = oraculoState.generandoPreguntas,
+                                puedeConsultarOraculo = oraculoState.puedeConsultarHoy,
+                                consultasOraculoRestantes = oraculoState.consultasRestantesHoy,
+                                avisoOraculo = oraculoState.avisoFuente,
+                                errorOraculo = oraculoState.mensajeError,
+                                onSolicitarPreguntasIa = { cronica ->
+                                    oraculoViewModel.iniciarCombatePreguntas(context, cronica)
+                                },
+                                onFinalizarQuizJefe = { aciertos, _ ->
+                                    appViewModel.registrarRecompensaCombateOraculo(aciertos)
+                                },
+                                onLimpiarQuizJefe = {
+                                    oraculoViewModel.reiniciarCombate()
+                                    oraculoViewModel.limpiarMensajes()
+                                },
+                                onAbrirPaywall = { contextoPaywall ->
+                                    suscripcionViewModel.abrirPaywall(contextoPaywall)
                                 },
                                 onVolver = { navController.popBackStack() }
                             )

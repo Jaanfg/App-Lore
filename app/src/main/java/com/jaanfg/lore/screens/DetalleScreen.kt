@@ -30,12 +30,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -65,12 +74,22 @@ import com.jaanfg.lore.audio.EfectoSonidoLore
 import com.jaanfg.lore.audio.LocalLoreFeedback
 import com.jaanfg.lore.audio.PatronHapticoLore
 import com.jaanfg.lore.data.Item
+import com.jaanfg.lore.model.ContextoPaywallPro
+import com.jaanfg.lore.model.CronicaGrimorio
 import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.ui.theme.*
+import com.jaanfg.lore.util.NotificacionBatallaJefeHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
+
+data class PreguntaBatallaUi(
+    val enunciado: String,
+    val opciones: List<String>,
+    val indiceCorrecto: Int,
+    val explicacion: String = ""
+)
 
 private enum class ArquetipoJefe(val etiquetaEs: String, val etiquetaEn: String) {
     CABALLERO("Caballero Oscuro", "Dark Knight"),
@@ -272,9 +291,21 @@ fun DetalleScreen(
     onEditarMision: (Int) -> Unit,
     onEliminarMision: (Item) -> Unit,
     onPresumirEnGremio: (Item) -> Unit = {},
+    cronicasDisponibles: List<CronicaGrimorio> = emptyList(),
+    preguntasIa: List<PreguntaBatallaUi> = emptyList(),
+    generandoPreguntasIa: Boolean = false,
+    puedeConsultarOraculo: Boolean = true,
+    consultasOraculoRestantes: Int = 3,
+    avisoOraculo: String? = null,
+    errorOraculo: String? = null,
+    onSolicitarPreguntasIa: (CronicaGrimorio) -> Unit = {},
+    onFinalizarQuizJefe: (aciertos: Int, total: Int) -> Unit = { _, _ -> },
+    onLimpiarQuizJefe: () -> Unit = {},
+    onAbrirPaywall: (ContextoPaywallPro) -> Unit = {},
     onVolver: () -> Unit
 ) {
     val colores = LocalLoreColors.current
+    val esPro = LocalLorePlan.current.esPro
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
@@ -292,6 +323,48 @@ fun DetalleScreen(
     var mostrarDialogoEliminar by remember { mutableStateOf(false) }
     var datosVictoriaSheet by remember { mutableStateOf<DatosVictoriaJefe?>(null) }
     var presumidoEnGremio by remember(mision?.id) { mutableStateOf(false) }
+
+    // Live Updates en pantalla de bloqueo + Modo Escudo Real (DND)
+    var mostrarLiveLockscreen by remember { mutableStateOf(true) }
+    var usarEscudoRealDnd by remember { mutableStateOf(false) }
+    var permisoDndConcedido by remember { mutableStateOf(NotificacionBatallaJefeHelper.tienePermisoDnd(context)) }
+    var filtroDndPrevio by remember { mutableStateOf<Int?>(null) }
+
+    val mostrarLiveActual by rememberUpdatedState(mostrarLiveLockscreen)
+
+    // Combate de 3 preguntas IA desde apuntes / PDF del Grimorio
+    val cronicasOrdenadas = remember(cronicasDisponibles, mision?.asignatura) {
+        val ramo = mision?.asignatura?.trim().orEmpty()
+        cronicasDisponibles.sortedWith(
+            compareByDescending<CronicaGrimorio> {
+                ramo.isNotBlank() && it.asignatura.trim().equals(ramo, ignoreCase = true)
+            }.thenByDescending { it.tieneDocumentoAdjunto }
+                .thenBy { it.titulo.lowercase() }
+        )
+    }
+    var cronicaSeleccionadaId by remember(cronicasOrdenadas) {
+        mutableStateOf(cronicasOrdenadas.firstOrNull()?.id.orEmpty())
+    }
+    val cronicaSeleccionada = remember(cronicasOrdenadas, cronicaSeleccionadaId) {
+        cronicasOrdenadas.firstOrNull { it.id == cronicaSeleccionadaId } ?: cronicasOrdenadas.firstOrNull()
+    }
+
+    var quizAbierto by remember(mision?.id) { mutableStateOf(false) }
+    var indiceQuiz by remember { mutableIntStateOf(0) }
+    var opcionQuizSeleccionada by remember { mutableStateOf<Int?>(null) }
+    var aciertosQuiz by remember { mutableIntStateOf(0) }
+    var quizTerminado by remember { mutableStateOf(false) }
+    var contadorGolpesVisual by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(preguntasIa) {
+        if (preguntasIa.isNotEmpty()) {
+            quizAbierto = true
+            indiceQuiz = 0
+            opcionQuizSeleccionada = null
+            aciertosQuiz = 0
+            quizTerminado = false
+        }
+    }
 
     val jefe = remember(mision?.id, mision?.dificultad) { obtenerJefeParaMision(mision) }
     val colorRangoJefe = when {
@@ -353,6 +426,7 @@ fun DetalleScreen(
     val jefeActual by rememberUpdatedState(jefe)
     val onVictoriaActual by rememberUpdatedState(onVictoriaJefe)
     val onApuestaPerdidaActual by rememberUpdatedState(onApuestaPerdida)
+    val onLimpiarQuizActual by rememberUpdatedState(onLimpiarQuizJefe)
 
     val sacudidaArenaX = remember { Animatable(0f) }
     val golpeBossX = remember { Animatable(0f) }
@@ -392,6 +466,46 @@ fun DetalleScreen(
         label = "escalaBtnBatalla"
     )
 
+    val restaurarEscudoSiActivo: () -> Unit = {
+        val previo = filtroDndPrevio
+        if (previo != null) {
+            NotificacionBatallaJefeHelper.restaurarEscudoReal(context, previo)
+            filtroDndPrevio = null
+        }
+    }
+
+    val dispararVictoriaUnificada: (Item) -> Unit = { misionGanada ->
+        if (!misionGanada.completada && datosVictoriaSheet == null) {
+            batallaActiva = false
+            hpActual = 0
+            segundosRestantes = 0
+            restaurarEscudoSiActivo()
+            val nombreJefeActual = if (esInglesActual) jefeActual.nombreEn else jefeActual.nombreEs
+            if (mostrarLiveActual) {
+                NotificacionBatallaJefeHelper.notificarVictoria(
+                    context = context,
+                    itemId = misionGanada.id,
+                    nombreJefe = nombreJefeActual,
+                    tituloMision = misionGanada.titulo,
+                    esIngles = esInglesActual
+                )
+            } else {
+                NotificacionBatallaJefeHelper.cancelar(context, misionGanada.id)
+            }
+            feedbackActual.reproducirSonido(EfectoSonidoLore.VICTORIA)
+            feedbackActual.vibrarFinTemporizador()
+            datosVictoriaSheet = DatosVictoriaJefe(
+                mision = misionGanada,
+                nombreJefe = nombreJefeActual,
+                xpBase = misionGanada.recompensaXp,
+                bonoApuestaXp = apuestaActual * 2,
+                monedas = monedasBotinActual,
+                dados = dadosBotinActual
+            )
+            onVictoriaActual(misionGanada, apuestaActual)
+        }
+    }
+
     // Mantiene la pantalla encendida solo durante la batalla activa
     DisposableEffect(view, batallaActiva) {
         view.keepScreenOn = batallaActiva
@@ -400,7 +514,16 @@ fun DetalleScreen(
         }
     }
 
-    // Animación de impacto cada vez que el héroe golpea al jefe
+    // Limpieza garantizada al salir de la pantalla
+    DisposableEffect(itemId) {
+        onDispose {
+            restaurarEscudoSiActivo()
+            NotificacionBatallaJefeHelper.cancelar(context, itemId)
+            onLimpiarQuizActual()
+        }
+    }
+
+    // Animación de impacto cada vez que el héroe golpea al jefe (cronómetro o pregunta IA)
     LaunchedEffect(eventoGolpe?.id, reducirAnimaciones) {
         val golpe = eventoGolpe ?: return@LaunchedEffect
         if (reducirAnimaciones) {
@@ -447,9 +570,19 @@ fun DetalleScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && batallaActiva) {
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permisoDndConcedido = NotificacionBatallaJefeHelper.tienePermisoDnd(context)
+            } else if (event == Lifecycle.Event.ON_PAUSE && batallaActiva) {
+                // Si el estudiante apagó la pantalla para concentrarse con Live Updates activo, no se penaliza
+                val pantallaApagada = !NotificacionBatallaJefeHelper.estaPantallaEncendida(context)
+                if (pantallaApagada && mostrarLiveActual) {
+                    return@LifecycleEventObserver
+                }
+
                 batallaActiva = false
                 comboActual = 0
+                restaurarEscudoSiActivo()
+                NotificacionBatallaJefeHelper.cancelar(context, itemId)
                 feedbackActual.feedbackEvento(EfectoSonidoLore.DERROTA, PatronHapticoLore.ERROR)
 
                 val maxHp = hpMaximoActual
@@ -483,30 +616,62 @@ fun DetalleScreen(
         }
     }
 
-    // Motor de combate: inflige daño continuo, dispara golpes visuales y abre la hoja única de Victoria
+    // Motor de combate: inflige daño continuo, actualiza Live Updates y dispara victoria al llegar a 0
     LaunchedEffect(batallaActiva) {
+        if (batallaActiva && mostrarLiveActual) {
+            misionActual?.let { m ->
+                NotificacionBatallaJefeHelper.actualizarHpJefe(
+                    context = context,
+                    itemId = m.id,
+                    nombreJefe = if (esInglesActual) jefeActual.nombreEn else jefeActual.nombreEs,
+                    tituloMision = m.titulo,
+                    hpActual = hpActual,
+                    hpMaximo = hpMaximoActual,
+                    segundosRestantes = segundosRestantes,
+                    escudoRealActivo = filtroDndPrevio != null,
+                    esIngles = esInglesActual
+                )
+            }
+        }
+
         var ticks = 0
-        var contadorGolpes = 0
         val cadenciaGolpe = if (duracionActual <= 30) 2 else 4
         var hpAntesDelBloque = hpActual
 
-        while (batallaActiva && segundosRestantes > 0) {
+        while (batallaActiva && segundosRestantes > 0 && hpActual > 0) {
             delay(1000L)
+            if (!batallaActiva) break
             ticks++
-            segundosRestantes--
+            segundosRestantes = (segundosRestantes - 1).coerceAtLeast(0)
             val nuevoHp = ((segundosRestantes.toFloat() / duracionActual.toFloat()) * hpMaximoActual)
                 .toInt()
                 .coerceAtLeast(0)
             hpActual = nuevoHp
 
+            if (mostrarLiveActual) {
+                misionActual?.let { m ->
+                    NotificacionBatallaJefeHelper.actualizarHpJefe(
+                        context = context,
+                        itemId = m.id,
+                        nombreJefe = if (esInglesActual) jefeActual.nombreEn else jefeActual.nombreEs,
+                        tituloMision = m.titulo,
+                        hpActual = nuevoHp,
+                        hpMaximo = hpMaximoActual,
+                        segundosRestantes = segundosRestantes,
+                        escudoRealActivo = filtroDndPrevio != null,
+                        esIngles = esInglesActual
+                    )
+                }
+            }
+
             if (ticks % cadenciaGolpe == 0 || nuevoHp == 0) {
                 val danoMostrado = (hpAntesDelBloque - nuevoHp).coerceAtLeast(1)
                 hpAntesDelBloque = nuevoHp
-                contadorGolpes++
+                contadorGolpesVisual++
                 comboActual++
-                val esCritico = contadorGolpes % 3 == 0 || nuevoHp == 0
+                val esCritico = contadorGolpesVisual % 3 == 0 || nuevoHp == 0
                 eventoGolpe = EventoGolpeVisual(
-                    id = contadorGolpes,
+                    id = contadorGolpesVisual,
                     dano = danoMostrado,
                     esCritico = esCritico
                 )
@@ -517,21 +682,8 @@ fun DetalleScreen(
         }
 
         val misionEnCurso = misionActual
-        if (batallaActiva && segundosRestantes == 0 && misionEnCurso != null && !misionEnCurso.completada) {
-            batallaActiva = false
-            hpActual = 0
-            feedbackActual.reproducirSonido(EfectoSonidoLore.VICTORIA)
-            feedbackActual.vibrarFinTemporizador()
-            val nombreJefeActual = if (esInglesActual) jefeActual.nombreEn else jefeActual.nombreEs
-            datosVictoriaSheet = DatosVictoriaJefe(
-                mision = misionEnCurso,
-                nombreJefe = nombreJefeActual,
-                xpBase = misionEnCurso.recompensaXp,
-                bonoApuestaXp = apuestaActual * 2,
-                monedas = monedasBotinActual,
-                dados = dadosBotinActual
-            )
-            onVictoriaActual(misionEnCurso, apuestaActual)
+        if (batallaActiva && (segundosRestantes == 0 || hpActual == 0) && misionEnCurso != null && !misionEnCurso.completada) {
+            dispararVictoriaUnificada(misionEnCurso)
         }
     }
 
@@ -560,6 +712,8 @@ fun DetalleScreen(
                 Button(
                     onClick = {
                         mostrarDialogoEliminar = false
+                        restaurarEscudoSiActivo()
+                        NotificacionBatallaJefeHelper.cancelar(context, mision.id)
                         feedback.vibrar(PatronHapticoLore.ERROR)
                         onEliminarMision(mision)
                     },
@@ -582,7 +736,7 @@ fun DetalleScreen(
         )
     }
 
-    // Hoja única de Victoria (reemplaza el diálogo redundante de llave y permite presumir en El Gremio)
+    // Hoja única de Victoria
     datosVictoriaSheet?.let { victoria ->
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
@@ -641,7 +795,6 @@ fun DetalleScreen(
                     )
                 }
 
-                // Resumen unificado del botín obtenido
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -790,15 +943,8 @@ fun DetalleScreen(
                                         containerColor = colores.superficieElevada
                                     ) {
                                         DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = loreTexto("Editar misión", "Edit quest"),
-                                                    color = colores.textoPrincipal
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(LoreIcons.Editar, null, tint = colores.primario)
-                                            },
+                                            text = { Text(loreTexto("Editar misión", "Edit quest"), color = colores.textoPrincipal) },
+                                            leadingIcon = { Icon(LoreIcons.Editar, null, tint = colores.primario) },
                                             onClick = {
                                                 menuOpcionesAbierto = false
                                                 onEditarMision(mision.id)
@@ -807,15 +953,8 @@ fun DetalleScreen(
 
                                         if (!mision.completada) {
                                             DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = loreTexto("Completar sin batalla", "Complete without battle"),
-                                                        color = colores.textoPrincipal
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(LoreIcons.Completado, null, tint = colores.exito)
-                                                },
+                                                text = { Text(loreTexto("Completar sin batalla", "Complete without battle"), color = colores.textoPrincipal) },
+                                                leadingIcon = { Icon(LoreIcons.Completado, null, tint = colores.exito) },
                                                 onClick = {
                                                     menuOpcionesAbierto = false
                                                     feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.EXITO, 0.7f)
@@ -824,15 +963,8 @@ fun DetalleScreen(
                                             )
                                         } else {
                                             DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = loreTexto("Reabrir misión", "Reopen quest"),
-                                                        color = colores.textoPrincipal
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(LoreIcons.Reintentar, null, tint = colores.primario)
-                                                },
+                                                text = { Text(loreTexto("Reabrir misión", "Reopen quest"), color = colores.textoPrincipal) },
+                                                leadingIcon = { Icon(LoreIcons.Reintentar, null, tint = colores.primario) },
                                                 onClick = {
                                                     menuOpcionesAbierto = false
                                                     presumidoEnGremio = false
@@ -844,15 +976,8 @@ fun DetalleScreen(
                                         HorizontalDivider(color = colores.borde)
 
                                         DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = loreTexto("Eliminar misión", "Delete quest"),
-                                                    color = colores.error
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(LoreIcons.Eliminar, null, tint = colores.error)
-                                            },
+                                            text = { Text(loreTexto("Eliminar misión", "Delete quest"), color = colores.error) },
+                                            leadingIcon = { Icon(LoreIcons.Eliminar, null, tint = colores.error) },
                                             onClick = {
                                                 menuOpcionesAbierto = false
                                                 mostrarDialogoEliminar = true
@@ -982,306 +1107,553 @@ fun DetalleScreen(
                         label = "estadoMisionDetalle"
                     ) { estaCompletada ->
                         if (!estaCompletada) {
-                            // Arena RPG contra el Jefe del Bestiario
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .offset(x = sacudidaArenaX.value.dp),
-                                shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                                border = BorderStroke(if (batallaActiva) bordeDestacado else bordeSutil, colorBordeArena),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                // 1. Arena RPG contra el Jefe del Bestiario
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .offset(x = sacudidaArenaX.value.dp),
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
+                                    border = BorderStroke(if (batallaActiva) bordeDestacado else bordeSutil, colorBordeArena),
+                                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
                                 ) {
-                                    EscenarioJefeBestiario(
-                                        jefe = jefe,
-                                        colorRango = colorRangoJefe,
-                                        faseJefe = faseJefe,
-                                        batallaActiva = batallaActiva,
-                                        comboActual = comboActual,
-                                        reducirAnimaciones = reducirAnimaciones,
-                                        desplazamientoGolpeX = golpeBossX.value,
-                                        intensidadDestello = destelloImpacto.value,
-                                        eventoGolpe = eventoGolpe,
-                                        progresoDanoFlotante = progresoDanoFlotante.value
-                                    )
-
-                                    // Barra de vida y crónica de combate
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = when (faseJefe) {
-                                                    3 -> loreTexto("HP del Jefe · Al borde", "Boss HP · Critical")
-                                                    2 -> loreTexto("HP del Jefe · Furioso", "Boss HP · Enraged")
-                                                    else -> loreTexto("HP del Jefe", "Boss HP")
-                                                },
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = colores.error
-                                            )
-                                            Text(
-                                                text = "$hpActual / $hpMaximo HP",
-                                                style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
-                                                color = colores.textoPrincipal
-                                            )
-                                        }
-
-                                        BarraProgresoLore(
-                                            progreso = progresoHpAnimado,
-                                            alto = 13.dp,
-                                            colorIndicador = if (faseJefe == 3) colores.acentoOro else colores.error,
-                                            colorRiel = colores.errorSuave
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        EscenarioJefeBestiario(
+                                            jefe = jefe,
+                                            colorRango = colorRangoJefe,
+                                            faseJefe = faseJefe,
+                                            batallaActiva = batallaActiva,
+                                            comboActual = comboActual,
+                                            reducirAnimaciones = reducirAnimaciones,
+                                            desplazamientoGolpeX = golpeBossX.value,
+                                            intensidadDestello = destelloImpacto.value,
+                                            eventoGolpe = eventoGolpe,
+                                            progresoDanoFlotante = progresoDanoFlotante.value
                                         )
 
-                                        val fraseJefe = when (faseJefe) {
-                                            3 -> loreTexto(jefe.fraseCriticaEs, jefe.fraseCriticaEn)
-                                            2 -> loreTexto(jefe.fraseFuriosoEs, jefe.fraseFuriosoEn)
-                                            else -> loreTexto(jefe.fraseInicioEs, jefe.fraseInicioEn)
-                                        }
-                                        Text(
-                                            text = fraseJefe,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colores.textoSecundario
-                                        )
-                                    }
-
-                                    // Cronómetro de enfoque + Botín
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = colores.superficieSutil,
-                                        border = BorderStroke(bordeSutil, colores.borde)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column {
-                                                Text(
-                                                    text = if (batallaActiva) {
-                                                        loreTexto("Tiempo de enfoque activo", "Active focus time")
-                                                    } else {
-                                                        loreTexto("Tiempo de combate", "Battle duration")
-                                                    },
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = colores.textoSecundario
-                                                )
-                                                val minutos = segundosRestantes / 60
-                                                val segs = segundosRestantes % 60
-                                                Text(
-                                                    text = String.format(Locale.getDefault(), "%02d:%02d", minutos, segs),
-                                                    style = MaterialTheme.typography.headlineMedium.conNumerosTabulares(),
-                                                    color = if (batallaActiva) colores.acentoOro else colores.primario
-                                                )
-                                            }
-
-                                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                Text(
-                                                    text = loreTexto("Botín por victoria", "Victory loot"),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = colores.textoSecundario
-                                                )
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Icon(LoreIcons.Llave, null, tint = colores.acentoOro, modifier = Modifier.size(14.dp))
-                                                        Text("1", style = MaterialTheme.typography.labelMedium.conNumerosTabulares(), color = colores.textoPrincipal)
-                                                    }
-                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Icon(LoreIcons.Moneda, null, tint = colores.acentoOro, modifier = Modifier.size(14.dp))
-                                                        Text("+$monedasBotin", style = MaterialTheme.typography.labelMedium.conNumerosTabulares(), color = colores.textoPrincipal)
-                                                    }
-                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Icon(LoreIcons.Xp, null, tint = colores.primario, modifier = Modifier.size(14.dp))
-                                                        Text("+${mision.recompensaXp}", style = MaterialTheme.typography.labelMedium.conNumerosTabulares(), color = colores.textoPrincipal)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // Selectores de duración y apuesta (se colapsan al iniciar la batalla)
-                                    AnimatedVisibility(
-                                        visible = !batallaActiva,
-                                        enter = if (reducirAnimaciones) EnterTransition.None else fadeIn(tween(200)) + expandVertically(tween(220)),
-                                        exit = if (reducirAnimaciones) ExitTransition.None else fadeOut(tween(160)) + shrinkVertically(tween(180))
-                                    ) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            Text(
-                                                text = loreTexto("Duración de la sesión:", "Session duration:"),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = colores.textoPrincipal
-                                            )
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                opcionesDuracion.forEach { (tituloCorto, subtitulo, segundos) ->
-                                                    val seleccionada = duracionSeleccionadaSeg == segundos
-                                                    TarjetaSelectorArena(
-                                                        titulo = tituloCorto,
-                                                        subtitulo = subtitulo,
-                                                        seleccionada = seleccionada,
-                                                        habilitada = true,
-                                                        colorSeleccion = colores.primarioHero,
-                                                        colorTextoSeleccion = colores.sobrePrimarioHero,
-                                                        colorBordeSeleccion = colores.acentoOro,
-                                                        onClick = {
-                                                            duracionSeleccionadaSeg = segundos
-                                                            segundosRestantes = segundos
-                                                            hpActual = hpMaximo
-                                                            comboActual = 0
-                                                            eventoGolpe = null
-                                                            mensajeContraataque = null
-                                                            feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.55f)
-                                                        },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                }
-                                            }
-
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Icon(LoreIcons.Xp, null, tint = colores.acentoOro, modifier = Modifier.size(17.dp))
                                                 Text(
-                                                    text = loreTexto(
-                                                        "Apuesta de Honor (gana el doble o piérdelo al salir):",
-                                                        "Honor Wager (win double or lose it if you leave):"
-                                                    ),
-                                                    style = MaterialTheme.typography.labelMedium,
+                                                    text = when (faseJefe) {
+                                                        3 -> loreTexto("HP del Jefe · Al borde", "Boss HP · Critical")
+                                                        2 -> loreTexto("HP del Jefe · Furioso", "Boss HP · Enraged")
+                                                        else -> loreTexto("HP del Jefe", "Boss HP")
+                                                    },
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = colores.error
+                                                )
+                                                Text(
+                                                    text = "$hpActual / $hpMaximo HP",
+                                                    style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
                                                     color = colores.textoPrincipal
                                                 )
                                             }
 
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                OpcionesApuesta.forEach { monto ->
-                                                    val puedeApostar = monto == 0 || xpDisponibleUsuario >= monto
-                                                    val seleccionada = apuestaSeleccionada == monto
-                                                    TarjetaSelectorArena(
-                                                        titulo = if (monto == 0) loreTexto("Ninguna", "None") else "$monto XP",
-                                                        subtitulo = if (monto == 0) loreTexto("Sin riesgo", "No risk") else "+${monto * 2} XP",
-                                                        seleccionada = seleccionada,
-                                                        habilitada = puedeApostar,
-                                                        colorSeleccion = colores.acentoOro,
-                                                        colorTextoSeleccion = colores.sobreAcentoOro,
-                                                        colorBordeSeleccion = colores.primario,
-                                                        onClick = {
-                                                            apuestaSeleccionada = monto
-                                                            feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.55f)
-                                                        },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                }
+                                            BarraProgresoLore(
+                                                progreso = progresoHpAnimado,
+                                                alto = 13.dp,
+                                                colorIndicador = if (faseJefe == 3) colores.acentoOro else colores.error,
+                                                colorRiel = colores.errorSuave
+                                            )
+
+                                            val fraseJefe = when (faseJefe) {
+                                                3 -> loreTexto(jefe.fraseCriticaEs, jefe.fraseCriticaEn)
+                                                2 -> loreTexto(jefe.fraseFuriosoEs, jefe.fraseFuriosoEn)
+                                                else -> loreTexto(jefe.fraseInicioEs, jefe.fraseInicioEn)
                                             }
-
-                                            if (xpDisponibleUsuario < 50) {
-                                                Text(
-                                                    text = loreTexto(
-                                                        "Tienes $xpDisponibleUsuario XP. Completa una misión para desbloquear apuestas de 50 o 100 XP.",
-                                                        "You have $xpDisponibleUsuario XP. Complete a quest to unlock 50 or 100 XP wagers."
-                                                    ),
-                                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                                                    color = colores.textoSecundario
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    AnimatedVisibility(
-                                        visible = mensajeContraataque != null,
-                                        enter = if (reducirAnimaciones) EnterTransition.None else fadeIn(tween(200)) + expandVertically(tween(220)),
-                                        exit = if (reducirAnimaciones) ExitTransition.None else fadeOut(tween(160)) + shrinkVertically(tween(180))
-                                    ) {
-                                        AvisoEstadoLore(
-                                            mensaje = mensajeContraataque ?: ultimoMensajeContraataque,
-                                            esError = true
-                                        )
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Button(
-                                            onClick = {
-                                                val vaAIniciar = !batallaActiva
-                                                mensajeContraataque = null
-                                                batallaActiva = vaAIniciar
-                                                if (!vaAIniciar) comboActual = 0
-                                                if (vaAIniciar) {
-                                                    feedback.feedbackEvento(EfectoSonidoLore.GOLPE_JEFE, PatronHapticoLore.IMPACTO, 0.7f)
-                                                } else {
-                                                    feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
-                                                }
-                                            },
-                                            interactionSource = interaccionBatalla,
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (batallaActiva) colores.acentoOro else colores.primarioHero,
-                                                contentColor = if (batallaActiva) colores.sobreAcentoOro else colores.sobrePrimarioHero
-                                            ),
-                                            border = BorderStroke(
-                                                bordeDestacado,
-                                                if (batallaActiva) colores.primario else colores.acentoOro
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(50.dp)
-                                                .scale(escalaBtnBatalla)
-                                        ) {
-                                            Icon(if (batallaActiva) LoreIcons.Pausar else LoreIcons.EspadaRaid, null)
-                                            Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = if (batallaActiva) {
-                                                    loreTexto("Pausar Batalla", "Pause Battle")
-                                                } else {
-                                                    loreTexto("Iniciar Batalla", "Start Battle")
-                                                },
-                                                style = MaterialTheme.typography.labelLarge
+                                                text = fraseJefe,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colores.textoSecundario
                                             )
                                         }
 
-                                        OutlinedButton(
-                                            onClick = {
-                                                batallaActiva = false
-                                                comboActual = 0
-                                                eventoGolpe = null
-                                                mensajeContraataque = null
-                                                segundosRestantes = duracionSeleccionadaSeg
-                                                hpActual = hpMaximo
-                                                feedback.vibrar(PatronHapticoLore.LIGERO)
-                                            },
-                                            shape = RoundedCornerShape(12.dp),
-                                            border = BorderStroke(bordeSutil, colores.borde),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                containerColor = colores.superficieSutil,
-                                                contentColor = colores.primario
-                                            ),
-                                            modifier = Modifier.height(50.dp)
+                                        // Cronómetro de enfoque + Botín
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = colores.superficieSutil,
+                                            border = BorderStroke(bordeSutil, colores.borde)
                                         ) {
-                                            Icon(LoreIcons.Reintentar, loreTexto("Reiniciar", "Reset"))
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column {
+                                                    Text(
+                                                        text = if (batallaActiva) {
+                                                            loreTexto("Tiempo de enfoque activo", "Active focus time")
+                                                        } else {
+                                                            loreTexto("Tiempo de combate", "Battle duration")
+                                                        },
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = colores.textoSecundario
+                                                    )
+                                                    val minutos = segundosRestantes / 60
+                                                    val segs = segundosRestantes % 60
+                                                    Text(
+                                                        text = String.format(Locale.getDefault(), "%02d:%02d", minutos, segs),
+                                                        style = MaterialTheme.typography.headlineMedium.conNumerosTabulares(),
+                                                        color = if (batallaActiva) colores.acentoOro else colores.primario
+                                                    )
+                                                }
+
+                                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Text(
+                                                        text = loreTexto("Botín por victoria", "Victory loot"),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = colores.textoSecundario
+                                                    )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                            Icon(LoreIcons.Llave, null, tint = colores.acentoOro, modifier = Modifier.size(14.dp))
+                                                            Text("1", style = MaterialTheme.typography.labelMedium.conNumerosTabulares(), color = colores.textoPrincipal)
+                                                        }
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                            Icon(LoreIcons.Moneda, null, tint = colores.acentoOro, modifier = Modifier.size(14.dp))
+                                                            Text("+$monedasBotin", style = MaterialTheme.typography.labelMedium.conNumerosTabulares(), color = colores.textoPrincipal)
+                                                        }
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                            Icon(LoreIcons.Xp, null, tint = colores.primario, modifier = Modifier.size(14.dp))
+                                                            Text("+${mision.recompensaXp}", style = MaterialTheme.typography.labelMedium.conNumerosTabulares(), color = colores.textoPrincipal)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Controles previos a la batalla: Duración, Apuesta, Live Lockscreen y Escudo Real (DND)
+                                        AnimatedVisibility(
+                                            visible = !batallaActiva,
+                                            enter = if (reducirAnimaciones) EnterTransition.None else fadeIn(tween(200)) + expandVertically(tween(220)),
+                                            exit = if (reducirAnimaciones) ExitTransition.None else fadeOut(tween(160)) + shrinkVertically(tween(180))
+                                        ) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Text(
+                                                    text = loreTexto("Duración de la sesión:", "Session duration:"),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = colores.textoPrincipal
+                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    opcionesDuracion.forEach { (tituloCorto, subtitulo, segundos) ->
+                                                        val seleccionada = duracionSeleccionadaSeg == segundos
+                                                        TarjetaSelectorArena(
+                                                            titulo = tituloCorto,
+                                                            subtitulo = subtitulo,
+                                                            seleccionada = seleccionada,
+                                                            habilitada = true,
+                                                            colorSeleccion = colores.primarioHero,
+                                                            colorTextoSeleccion = colores.sobrePrimarioHero,
+                                                            colorBordeSeleccion = colores.acentoOro,
+                                                            onClick = {
+                                                                duracionSeleccionadaSeg = segundos
+                                                                segundosRestantes = segundos
+                                                                hpActual = hpMaximo
+                                                                comboActual = 0
+                                                                eventoGolpe = null
+                                                                mensajeContraataque = null
+                                                                feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.55f)
+                                                            },
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                }
+
+                                                // Live Updates en pantalla de bloqueo + Escudo Real (DND)
+                                                Surface(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = colores.superficieSutil,
+                                                    border = BorderStroke(bordeSutil, colores.borde)
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.NotificationsActive,
+                                                                contentDescription = null,
+                                                                tint = colores.primario,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = loreTexto("HP en pantalla de bloqueo", "Lockscreen Boss HP"),
+                                                                    style = MaterialTheme.typography.labelLarge,
+                                                                    color = colores.textoPrincipal
+                                                                )
+                                                                Text(
+                                                                    text = loreTexto(
+                                                                        "Muestra el HP vivo aunque apagues la pantalla.",
+                                                                        "Shows live HP even with your screen off."
+                                                                    ),
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = colores.textoSecundario
+                                                                )
+                                                            }
+                                                            Switch(
+                                                                checked = mostrarLiveLockscreen,
+                                                                onCheckedChange = { mostrarLiveLockscreen = it }
+                                                            )
+                                                        }
+
+                                                        HorizontalDivider(
+                                                            thickness = bordeSutil,
+                                                            color = colores.borde.copy(alpha = 0.6f),
+                                                            modifier = Modifier.padding(vertical = 4.dp)
+                                                        )
+
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = if (esPro) Icons.Rounded.DoNotDisturbOn else Icons.Rounded.WorkspacePremium,
+                                                                contentDescription = null,
+                                                                tint = if (esPro) colores.primario else colores.acentoOro,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Row(
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        text = loreTexto("Modo Escudo Real", "Royal Shield (DND)"),
+                                                                        style = MaterialTheme.typography.labelLarge,
+                                                                        color = colores.textoPrincipal
+                                                                    )
+                                                                    if (!esPro) {
+                                                                        Surface(
+                                                                            shape = RoundedCornerShape(5.dp),
+                                                                            color = colores.acentoOro
+                                                                        ) {
+                                                                            Text(
+                                                                                text = "PRO",
+                                                                                style = MaterialTheme.typography.labelSmall,
+                                                                                fontWeight = FontWeight.ExtraBold,
+                                                                                color = colores.sobreAcentoOro,
+                                                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+                                                                Text(
+                                                                    text = when {
+                                                                        !esPro -> loreTexto(
+                                                                            "Silencia alertas durante la batalla (Lore Pro).",
+                                                                            "Silences alerts during battle (Lore Pro)."
+                                                                        )
+                                                                        permisoDndConcedido -> loreTexto(
+                                                                            "Activa No Molestar y restaura al finalizar.",
+                                                                            "Enables Do Not Disturb and restores after."
+                                                                        )
+                                                                        else -> loreTexto(
+                                                                            "Pulsa el interruptor para dar permiso en Ajustes.",
+                                                                            "Toggle to grant Do Not Disturb access."
+                                                                        )
+                                                                    },
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = colores.textoSecundario
+                                                                )
+                                                            }
+                                                            Switch(
+                                                                checked = esPro && usarEscudoRealDnd && permisoDndConcedido,
+                                                                onCheckedChange = { activar ->
+                                                                    if (!esPro && activar) {
+                                                                        onAbrirPaywall(ContextoPaywallPro.MODO_ESCUDO)
+                                                                    } else if (activar && !permisoDndConcedido) {
+                                                                        NotificacionBatallaJefeHelper.abrirAjustesPermisoDnd(context)
+                                                                    } else {
+                                                                        usarEscudoRealDnd = activar
+                                                                    }
+                                                                }
+                                                            )
+                                                        }
+
+                                                        if (esPro && !permisoDndConcedido) {
+                                                            TextButton(
+                                                                onClick = { NotificacionBatallaJefeHelper.abrirAjustesPermisoDnd(context) },
+                                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                                            ) {
+                                                                Icon(Icons.Rounded.Settings, null, tint = colores.primario, modifier = Modifier.size(14.dp))
+                                                                Spacer(modifier = Modifier.width(4.dp))
+                                                                Text(
+                                                                    text = loreTexto("Abrir permiso No Molestar", "Open DND Settings"),
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = colores.primario
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(LoreIcons.Xp, null, tint = colores.acentoOro, modifier = Modifier.size(17.dp))
+                                                    Text(
+                                                        text = loreTexto(
+                                                            "Apuesta de Honor (gana el doble o piérdelo al salir):",
+                                                            "Honor Wager (win double or lose it if you leave):"
+                                                        ),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = colores.textoPrincipal
+                                                    )
+                                                }
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    OpcionesApuesta.forEach { monto ->
+                                                        val puedeApostar = monto == 0 || xpDisponibleUsuario >= monto
+                                                        val seleccionada = apuestaSeleccionada == monto
+                                                        TarjetaSelectorArena(
+                                                            titulo = if (monto == 0) loreTexto("Ninguna", "None") else "$monto XP",
+                                                            subtitulo = if (monto == 0) loreTexto("Sin riesgo", "No risk") else "+${monto * 2} XP",
+                                                            seleccionada = seleccionada,
+                                                            habilitada = puedeApostar,
+                                                            colorSeleccion = colores.acentoOro,
+                                                            colorTextoSeleccion = colores.sobreAcentoOro,
+                                                            colorBordeSeleccion = colores.primario,
+                                                            onClick = {
+                                                                apuestaSeleccionada = monto
+                                                                feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.55f)
+                                                            },
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                }
+
+                                                if (xpDisponibleUsuario < 50) {
+                                                    Text(
+                                                        text = loreTexto(
+                                                            "Tienes $xpDisponibleUsuario XP. Completa una misión para desbloquear apuestas de 50 o 100 XP.",
+                                                            "You have $xpDisponibleUsuario XP. Complete a quest to unlock 50 or 100 XP wagers."
+                                                        ),
+                                                        style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                                        color = colores.textoSecundario
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Indicador compacto cuando Escudo Real está activo en plena batalla
+                                        if (batallaActiva && filtroDndPrevio != null) {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = colores.acentoOroSuave,
+                                                border = BorderStroke(1.dp, colores.acentoOro),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.DoNotDisturbOn, null, tint = colores.acentoOro, modifier = Modifier.size(16.dp))
+                                                    Text(
+                                                        text = loreTexto(
+                                                            "Escudo Real activo · Alertas silenciadas hasta pausar o ganar.",
+                                                            "Royal Shield active · Alerts silenced until pause or victory."
+                                                        ),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = colores.textoPrincipal
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        AnimatedVisibility(
+                                            visible = mensajeContraataque != null,
+                                            enter = if (reducirAnimaciones) EnterTransition.None else fadeIn(tween(200)) + expandVertically(tween(220)),
+                                            exit = if (reducirAnimaciones) ExitTransition.None else fadeOut(tween(160)) + shrinkVertically(tween(180))
+                                        ) {
+                                            AvisoEstadoLore(
+                                                mensaje = mensajeContraataque ?: ultimoMensajeContraataque,
+                                                esError = true
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Button(
+                                                onClick = {
+                                                    val vaAIniciar = !batallaActiva
+                                                    mensajeContraataque = null
+                                                    if (vaAIniciar) {
+                                                        if (esPro && usarEscudoRealDnd && NotificacionBatallaJefeHelper.tienePermisoDnd(context)) {
+                                                            filtroDndPrevio = NotificacionBatallaJefeHelper.activarEscudoReal(context)
+                                                        }
+                                                        batallaActiva = true
+                                                        feedback.feedbackEvento(EfectoSonidoLore.GOLPE_JEFE, PatronHapticoLore.IMPACTO, 0.7f)
+                                                    } else {
+                                                        batallaActiva = false
+                                                        comboActual = 0
+                                                        restaurarEscudoSiActivo()
+                                                        NotificacionBatallaJefeHelper.cancelar(context, mision.id)
+                                                        feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
+                                                    }
+                                                },
+                                                interactionSource = interaccionBatalla,
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (batallaActiva) colores.acentoOro else colores.primarioHero,
+                                                    contentColor = if (batallaActiva) colores.sobreAcentoOro else colores.sobrePrimarioHero
+                                                ),
+                                                border = BorderStroke(
+                                                    bordeDestacado,
+                                                    if (batallaActiva) colores.primario else colores.acentoOro
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(50.dp)
+                                                    .scale(escalaBtnBatalla)
+                                            ) {
+                                                Icon(if (batallaActiva) LoreIcons.Pausar else LoreIcons.EspadaRaid, null)
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (batallaActiva) {
+                                                        loreTexto("Pausar Batalla", "Pause Battle")
+                                                    } else {
+                                                        loreTexto("Iniciar Batalla", "Start Battle")
+                                                    },
+                                                    style = MaterialTheme.typography.labelLarge
+                                                )
+                                            }
+
+                                            OutlinedButton(
+                                                onClick = {
+                                                    batallaActiva = false
+                                                    comboActual = 0
+                                                    eventoGolpe = null
+                                                    mensajeContraataque = null
+                                                    restaurarEscudoSiActivo()
+                                                    NotificacionBatallaJefeHelper.cancelar(context, mision.id)
+                                                    segundosRestantes = duracionSeleccionadaSeg
+                                                    hpActual = hpMaximo
+                                                    feedback.vibrar(PatronHapticoLore.LIGERO)
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(bordeSutil, colores.borde),
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    containerColor = colores.superficieSutil,
+                                                    contentColor = colores.primario
+                                                ),
+                                                modifier = Modifier.height(50.dp)
+                                            ) {
+                                                Icon(LoreIcons.Reintentar, loreTexto("Reiniciar", "Reset"))
+                                            }
                                         }
                                     }
                                 }
+
+                                // 2. Combate de 3 Preguntas IA unificado desde apuntes / PDF del Grimorio
+                                TarjetaCombatePreguntasIaJefe(
+                                    cronicas = cronicasOrdenadas,
+                                    cronicaSeleccionada = cronicaSeleccionada,
+                                    preguntas = preguntasIa,
+                                    quizAbierto = quizAbierto,
+                                    quizTerminado = quizTerminado,
+                                    indicePregunta = indiceQuiz,
+                                    opcionSeleccionada = opcionQuizSeleccionada,
+                                    aciertos = aciertosQuiz,
+                                    generando = generandoPreguntasIa,
+                                    esPro = esPro,
+                                    puedeConsultar = puedeConsultarOraculo,
+                                    consultasRestantes = consultasOraculoRestantes,
+                                    avisoFuente = avisoOraculo,
+                                    errorFuente = errorOraculo,
+                                    onSeleccionarCronica = { cronicaSeleccionadaId = it.id },
+                                    onDesafiarConIa = { cronica ->
+                                        if (!puedeConsultarOraculo) {
+                                            onAbrirPaywall(ContextoPaywallPro.LIMITE_ORACULO_IA)
+                                        } else {
+                                            feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.IMPACTO, 0.7f)
+                                            onSolicitarPreguntasIa(cronica)
+                                        }
+                                    },
+                                    onResponderOpcion = { idxOpcion ->
+                                        val p = preguntasIa.getOrNull(indiceQuiz) ?: return@TarjetaCombatePreguntasIaJefe
+                                        if (opcionQuizSeleccionada != null) return@TarjetaCombatePreguntasIaJefe
+                                        opcionQuizSeleccionada = idxOpcion
+                                        if (idxOpcion == p.indiceCorrecto) {
+                                            aciertosQuiz++
+                                            comboActual++
+                                            val totalPreg = preguntasIa.size.coerceAtLeast(1)
+                                            val danoBase = (hpMaximo + totalPreg - 1) / totalPreg
+                                            val danoAplicado = if (aciertosQuiz >= totalPreg) hpActual else danoBase.coerceAtMost(hpActual)
+                                            val nuevoHp = (hpActual - danoAplicado).coerceAtLeast(0)
+                                            hpActual = nuevoHp
+                                            segundosRestantes = if (nuevoHp == 0) 0 else {
+                                                ((nuevoHp.toFloat() / hpMaximo.toFloat()) * duracionSeleccionadaSeg)
+                                                    .toInt()
+                                                    .coerceAtLeast(1)
+                                            }
+                                            contadorGolpesVisual++
+                                            eventoGolpe = EventoGolpeVisual(
+                                                id = contadorGolpesVisual,
+                                                dano = danoAplicado.coerceAtLeast(1),
+                                                esCritico = true
+                                            )
+                                            feedback.feedbackEvento(EfectoSonidoLore.GOLPE_JEFE, PatronHapticoLore.IMPACTO)
+                                        } else {
+                                            comboActual = 0
+                                            feedback.feedbackEvento(EfectoSonidoLore.DERROTA, PatronHapticoLore.ERROR, 0.55f)
+                                        }
+                                    },
+                                    onAvanzar = {
+                                        if (indiceQuiz + 1 < preguntasIa.size) {
+                                            indiceQuiz++
+                                            opcionQuizSeleccionada = null
+                                        } else {
+                                            quizTerminado = true
+                                            onFinalizarQuizJefe(aciertosQuiz, preguntasIa.size)
+                                            if (hpActual == 0 && !mision.completada) {
+                                                dispararVictoriaUnificada(mision)
+                                            }
+                                        }
+                                    },
+                                    onReintentarQuiz = {
+                                        quizAbierto = false
+                                        quizTerminado = false
+                                        indiceQuiz = 0
+                                        opcionQuizSeleccionada = null
+                                        aciertosQuiz = 0
+                                        onLimpiarQuizJefe()
+                                    }
+                                )
                             }
                         } else {
-                            // Vista compacta de misión completada (reabrir queda en el menú ⋮)
+                            // Vista compacta de misión completada
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = colores.exitoSuave),
                                 border = BorderStroke(bordeDestacado, colores.exito),
@@ -1392,6 +1764,371 @@ fun DetalleScreen(
 }
 
 @Composable
+private fun TarjetaCombatePreguntasIaJefe(
+    cronicas: List<CronicaGrimorio>,
+    cronicaSeleccionada: CronicaGrimorio?,
+    preguntas: List<PreguntaBatallaUi>,
+    quizAbierto: Boolean,
+    quizTerminado: Boolean,
+    indicePregunta: Int,
+    opcionSeleccionada: Int?,
+    aciertos: Int,
+    generando: Boolean,
+    esPro: Boolean,
+    puedeConsultar: Boolean,
+    consultasRestantes: Int,
+    avisoFuente: String?,
+    errorFuente: String?,
+    onSeleccionarCronica: (CronicaGrimorio) -> Unit,
+    onDesafiarConIa: (CronicaGrimorio) -> Unit,
+    onResponderOpcion: (Int) -> Unit,
+    onAvanzar: () -> Unit,
+    onReintentarQuiz: () -> Unit
+) {
+    val colores = LocalLoreColors.current
+    val bordeSutil = colores.bordeSutilDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = colores.superficie),
+        border = BorderStroke(
+            width = if (quizAbierto && !quizTerminado) bordeDestacado else bordeSutil,
+            color = if (quizAbierto && !quizTerminado) colores.acentoOro else colores.borde
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(LoreIcons.MagiaIa, null, tint = colores.primario, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = loreTexto("Asalto de Preguntas IA", "AI Quiz Assault"),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colores.textoPrincipal
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = if (esPro) colores.acentoOroSuave else colores.primarioSuave
+                ) {
+                    Text(
+                        text = if (esPro) {
+                            loreTexto("PRO · ILIMITADO", "PRO · UNLIMITED")
+                        } else {
+                            loreTexto("Hoy: $consultasRestantes", "Left: $consultasRestantes")
+                        },
+                        style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                        fontWeight = FontWeight.Bold,
+                        color = if (esPro) colores.textoPrincipal else colores.primario,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            if (errorFuente != null) {
+                AvisoEstadoLore(mensaje = errorFuente, esError = true)
+            }
+
+            when {
+                generando -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(color = colores.primario, strokeWidth = 2.5.dp)
+                        Text(
+                            text = loreTexto("El Oráculo está leyendo tus apuntes...", "The Oracle is reading your notes..."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colores.textoSecundario
+                        )
+                    }
+                }
+
+                quizAbierto && !quizTerminado && preguntas.isNotEmpty() -> {
+                    val actual = preguntas.getOrNull(indicePregunta)
+                    if (actual != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = loreTexto(
+                                    "Pregunta ${indicePregunta + 1} de ${preguntas.size}",
+                                    "Question ${indicePregunta + 1} of ${preguntas.size}"
+                                ),
+                                style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
+                                color = colores.primario
+                            )
+                            Text(
+                                text = loreTexto("Aciertos: $aciertos", "Hits: $aciertos"),
+                                style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
+                                color = colores.exito
+                            )
+                        }
+
+                        BarraProgresoLore(
+                            progreso = ((indicePregunta + 1).toFloat() / preguntas.size.toFloat()).coerceIn(0f, 1f),
+                            alto = 6.dp,
+                            colorIndicador = colores.acentoOro,
+                            colorRiel = colores.primarioSuave
+                        )
+
+                        Text(
+                            text = actual.enunciado,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colores.textoPrincipal
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            actual.opciones.forEachIndexed { idx, opcion ->
+                                val yaRespondio = opcionSeleccionada != null
+                                val esCorrecta = idx == actual.indiceCorrecto
+                                val esElegida = idx == opcionSeleccionada
+
+                                val fondo = when {
+                                    yaRespondio && esCorrecta -> colores.exitoSuave
+                                    yaRespondio && esElegida && !esCorrecta -> colores.errorSuave
+                                    else -> colores.superficieSutil
+                                }
+                                val borde = when {
+                                    yaRespondio && esCorrecta -> colores.exito
+                                    yaRespondio && esElegida && !esCorrecta -> colores.error
+                                    else -> colores.borde
+                                }
+
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable(enabled = !yaRespondio) { onResponderOpcion(idx) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = fondo,
+                                    border = BorderStroke(if (yaRespondio && (esCorrecta || esElegida)) 1.5.dp else 1.dp, borde)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = opcion,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colores.textoPrincipal,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (yaRespondio && esCorrecta) {
+                                            Icon(Icons.Rounded.CheckCircle, null, tint = colores.exito, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (opcionSeleccionada != null) {
+                            if (actual.explicacion.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = colores.primarioSuave,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = actual.explicacion,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colores.textoPrincipal,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+
+                            Button(
+                                onClick = onAvanzar,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colores.primarioHero,
+                                    contentColor = colores.sobrePrimarioHero
+                                ),
+                                border = BorderStroke(1.dp, colores.acentoOro),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (indicePregunta + 1 < preguntas.size) {
+                                        loreTexto("Siguiente pregunta", "Next question")
+                                    } else {
+                                        loreTexto("Finalizar asalto", "Finish assault")
+                                    },
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
+                }
+
+                quizTerminado -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (aciertos >= preguntas.size && preguntas.isNotEmpty()) colores.exitoSuave else colores.primarioSuave,
+                        border = BorderStroke(1.dp, if (aciertos >= preguntas.size && preguntas.isNotEmpty()) colores.exito else colores.primario),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = loreTexto(
+                                    "Resultado: $aciertos / ${preguntas.size} aciertos",
+                                    "Score: $aciertos / ${preguntas.size} correct"
+                                ),
+                                style = MaterialTheme.typography.titleSmall.conNumerosTabulares(),
+                                color = colores.textoPrincipal
+                            )
+                            Text(
+                                text = if (aciertos >= preguntas.size && preguntas.isNotEmpty()) {
+                                    loreTexto(
+                                        "¡Dominio perfecto! Derribaste al jefe demostrando lo que sabes.",
+                                        "Perfect mastery! You defeated the boss with knowledge."
+                                    )
+                                } else {
+                                    loreTexto(
+                                        "El daño quedó registrado en el HP del jefe. Termina el resto con enfoque o vuelve a desafiarlo.",
+                                        "Damage applied to boss HP. Finish the rest with focus or try again."
+                                    )
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colores.textoSecundario
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onReintentarQuiz,
+                        shape = RoundedCornerShape(11.dp),
+                        border = BorderStroke(1.dp, colores.primario),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(LoreIcons.Reintentar, null, tint = colores.primario, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(loreTexto("Elegir otro apunte", "Pick another note"), color = colores.primario)
+                    }
+                }
+
+                else -> {
+                    Text(
+                        text = loreTexto(
+                            "Derrota al jefe demostrando dominio: 3 preguntas IA desde tus apuntes o PDF. Cada acierto descuenta 1/3 del HP.",
+                            "Defeat the boss with mastery: 3 AI questions from your notes or PDF. Each hit drains 1/3 Boss HP."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colores.textoSecundario
+                    )
+
+                    if (cronicas.isEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = colores.superficieSutil,
+                            border = BorderStroke(bordeSutil, colores.borde),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = loreTexto(
+                                    "Agrega una crónica o PDF en tu Grimorio para activar el Combate de Preguntas IA.",
+                                    "Add a note or PDF in your Grimoire to unlock AI Quiz Assault."
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colores.textoSecundario,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    } else {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(cronicas.take(8), key = { it.id }) { cronica ->
+                                val seleccionada = cronica.id == cronicaSeleccionada?.id
+                                val etiqueta = cronica.titulo.ifBlank { cronica.documentoNombre }.take(22)
+                                FilterChip(
+                                    selected = seleccionada,
+                                    onClick = { onSeleccionarCronica(cronica) },
+                                    label = {
+                                        Text(
+                                            text = if (cronica.tieneDocumentoAdjunto) "PDF · $etiqueta" else etiqueta,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = colores.superficieSutil,
+                                        labelColor = colores.textoPrincipal,
+                                        selectedContainerColor = colores.primarioHero,
+                                        selectedLabelColor = colores.sobrePrimarioHero
+                                    )
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = { cronicaSeleccionada?.let(onDesafiarConIa) },
+                            enabled = cronicaSeleccionada != null,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (puedeConsultar) colores.acentoOro else colores.primarioHero,
+                                contentColor = if (puedeConsultar) colores.sobreAcentoOro else colores.sobrePrimarioHero
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (puedeConsultar) Icons.Rounded.AutoAwesome else Icons.Rounded.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (puedeConsultar) {
+                                    loreTexto("Desafiar con 3 preguntas IA", "Challenge with 3 AI questions")
+                                } else {
+                                    loreTexto("Desbloquear Oráculo Ilimitado (Pro)", "Unlock Unlimited Oracle (Pro)")
+                                },
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+
+                    if (!avisoFuente.isNullOrBlank()) {
+                        Text(
+                            text = avisoFuente,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colores.textoSecundario
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ChipBotinVictoria(
     icono: ImageVector,
     valor: String,
@@ -1494,7 +2231,6 @@ private fun EscenarioJefeBestiario(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Cabecera limpia: solo arquetipo (y combo cuando está activo), sin badge duplicado
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1535,7 +2271,6 @@ private fun EscenarioJefeBestiario(
                 }
             }
 
-            // Personaje visible del bestiario + número de daño flotante
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -46,14 +47,18 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.jaanfg.lore.audio.EfectoSonidoLore
 import com.jaanfg.lore.audio.LocalLoreFeedback
 import com.jaanfg.lore.audio.PatronHapticoLore
+import com.jaanfg.lore.components.CompaneroBodyDoublingUi
 import com.jaanfg.lore.components.DialogoPreviaMarcoPro
 import com.jaanfg.lore.components.MarcoAvatarPro
+import com.jaanfg.lore.components.SeccionCooperativoGremio
 import com.jaanfg.lore.model.ContextoPaywallPro
 import com.jaanfg.lore.model.HazanaGremio
 import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.model.MarcoAvatarLore
 import com.jaanfg.lore.model.MensajeChatGremio
+import com.jaanfg.lore.model.MisionGrupalIaGremio
 import com.jaanfg.lore.model.PerfilPublicoUsuario
+import com.jaanfg.lore.model.RaidCooperativaGremio
 import com.jaanfg.lore.model.ResumenChatGremio
 import com.jaanfg.lore.model.SolicitudAmistad
 import com.jaanfg.lore.model.TipoHazana
@@ -70,6 +75,7 @@ import java.util.Locale
 
 private enum class PestanaGremio {
     TABLON,
+    COOPERATIVO,
     CHATS,
     AMIGOS
 }
@@ -145,7 +151,19 @@ fun GremioScreen(
     onVolver: () -> Unit,
     marcoPropio: MarcoAvatarLore = MarcoAvatarLore.CLASICO,
     onEquiparMarcoAvatar: (MarcoAvatarLore) -> Unit = {},
-    onAbrirPaywall: (ContextoPaywallPro) -> Unit = {}
+    onAbrirPaywall: (ContextoPaywallPro) -> Unit = {},
+    companerosEnVivo: List<CompaneroBodyDoublingUi> = emptyList(),
+    raidsCooperativas: List<RaidCooperativaGremio> = emptyList(),
+    misionesGrupales: List<MisionGrupalIaGremio> = emptyList(),
+    asignaturasSugeridas: List<String> = emptyList(),
+    mensajeCooperativoFeedback: String? = null,
+    mensajeCooperativoError: String? = null,
+    onUnirmeAlBloque: (CompaneroBodyDoublingUi) -> Unit = {},
+    onCrearRaid: (titulo: String, asignatura: String) -> Unit = { _, _ -> },
+    onAtacarRaid: (RaidCooperativaGremio) -> Unit = {},
+    onReclamarBotinRaid: (RaidCooperativaGremio) -> Unit = {},
+    onCrearMisionGrupal: (titulo: String, descripcion: String, asignatura: String) -> Unit = { _, _, _ -> },
+    onCompletarMisionGrupal: (MisionGrupalIaGremio) -> Unit = {}
 ) {
     val colores = LocalLoreColors.current
     val esPro = LocalLorePlan.current.esPro
@@ -162,7 +180,6 @@ fun GremioScreen(
     var amigoAEliminar by remember { mutableStateOf<Pair<String, String>?>(null) }
     var previaMarcoAmigo by remember { mutableStateOf<Pair<MarcoAvatarLore, String>?>(null) }
 
-    // Caché ligera en memoria de marcos Pro públicos de amigos/autores visibles
     val marcosPorUid = remember { mutableStateMapOf<String, MarcoAvatarLore>() }
     val uidsParaConsultar = remember(
         authState.amigos,
@@ -201,10 +218,9 @@ fun GremioScreen(
         return marcosPorUid[uid] ?: MarcoAvatarLore.CLASICO
     }
 
-    val mensajeInfo = gremioState.mensajeFeedback ?: authState.mensajePerfil
-    val mensajeError = gremioState.mensajeError ?: authState.mensajeError
+    val mensajeInfo = mensajeCooperativoFeedback ?: gremioState.mensajeFeedback ?: authState.mensajePerfil
+    val mensajeError = mensajeCooperativoError ?: gremioState.mensajeError ?: authState.mensajeError
 
-    // Vista previa de Contagio Social sobre tu propio avatar
     previaMarcoAmigo?.let { (marcoAmigo, nombreAmigo) ->
         DialogoPreviaMarcoPro(
             marco = marcoAmigo,
@@ -506,6 +522,23 @@ fun GremioScreen(
                         )
                     }
 
+                    PestanaGremio.COOPERATIVO -> {
+                        SeccionCooperativoGremio(
+                            uidPropio = authState.uid,
+                            companerosEnVivo = companerosEnVivo,
+                            raids = raidsCooperativas,
+                            misionesGrupales = misionesGrupales,
+                            asignaturasSugeridas = asignaturasSugeridas,
+                            onUnirmeAlBloque = onUnirmeAlBloque,
+                            onCrearRaid = onCrearRaid,
+                            onAtacarRaid = onAtacarRaid,
+                            onReclamarBotinRaid = onReclamarBotinRaid,
+                            onCrearMisionGrupal = onCrearMisionGrupal,
+                            onCompletarMisionGrupal = onCompletarMisionGrupal,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
                     PestanaGremio.CHATS -> {
                         ContenidoChatsGremio(
                             uidPropio = authState.uid,
@@ -581,7 +614,7 @@ private fun SelectorPestanasGremio(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             BotonPestanaGremio(
                 titulo = loreTexto("Tablón", "Board"),
@@ -589,6 +622,14 @@ private fun SelectorPestanasGremio(
                 contadorBadge = 0,
                 activa = pestanaActiva == PestanaGremio.TABLON,
                 onClick = { onSeleccionar(PestanaGremio.TABLON) },
+                modifier = Modifier.weight(1f)
+            )
+            BotonPestanaGremio(
+                titulo = loreTexto("Equipo", "Co-op"),
+                icono = Icons.Rounded.Groups,
+                contadorBadge = 0,
+                activa = pestanaActiva == PestanaGremio.COOPERATIVO,
+                onClick = { onSeleccionar(PestanaGremio.COOPERATIVO) },
                 modifier = Modifier.weight(1f)
             )
             BotonPestanaGremio(
@@ -632,7 +673,7 @@ private fun BotonPestanaGremio(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 10.dp),
+                .padding(horizontal = 4.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -640,18 +681,20 @@ private fun BotonPestanaGremio(
                 imageVector = icono,
                 contentDescription = null,
                 tint = if (activa) colores.acentoOro else colores.textoSecundario,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(15.dp)
             )
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(3.dp))
             Text(
                 text = titulo,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (activa) FontWeight.Bold else FontWeight.Medium,
                 color = if (activa) colores.sobrePrimarioHero else colores.textoPrincipal,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
             if (contadorBadge > 0) {
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(3.dp))
                 CirculoContadorRojo(cantidad = contadorBadge)
             }
         }
@@ -1313,7 +1356,7 @@ private fun ContenidoAmigosGremio(
             }
         }
 
-        // Solicitudes recibidas (solo visible cuando hay pendientes)
+        // Solicitudes recibidas
         if (gremioState.solicitudesRecibidas.isNotEmpty()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -1406,7 +1449,7 @@ private fun ContenidoAmigosGremio(
             }
         }
 
-        // Radar de Campus por Proximidad GPS (con privacidad opcional)
+        // Radar de Campus por Proximidad GPS
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -2150,7 +2193,6 @@ private fun DialogoPerfilAmigoGremio(
                     }
                 }
 
-                // Contagio social: invitación a probar el marco Pro del amigo sobre tu avatar
                 if (marcoAmigo.soloPro) {
                     val colorMarco = Color(marcoAmigo.colorPrimarioHex)
                     Surface(
