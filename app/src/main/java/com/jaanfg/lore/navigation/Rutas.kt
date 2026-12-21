@@ -16,6 +16,7 @@ object Rutas {
     const val ORACULO = "oraculo"
     const val REINO_SABER = "reino_saber"
     const val LORE_PRO = "lore_pro"
+    const val MAPA_REINO = "mapa_reino"
 
     // Grimorio de Estudio
     const val GRIMORIO = "grimorio"
@@ -33,3 +34,4 @@ object Rutas {
 
     fun crearRutaEditarGrimorio(cronicaId: String): String = "grimorio_editar/$cronicaId"
 }
+// FIN DE Rutas.kt

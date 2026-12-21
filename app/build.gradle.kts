@@ -108,4 +108,6 @@ dependencies {
 
     // Suscripciones y compras integradas (Google Play Billing v7+)
     implementation("com.android.billingclient:billing-ktx:7.1.1")
+
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 }

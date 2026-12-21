@@ -86,7 +86,8 @@ fun GrimorioScreen(
     onPermisoUbicacionActualDenegado: () -> Unit = {},
     onLimpiarErrorUbicacionActual: () -> Unit = {},
     onGuardarLecturaLibre: (DocumentoImportadoGrimorio) -> Unit = {},
-    onVincularDocumentoACronica: (String, DocumentoImportadoGrimorio) -> Unit = { _, _ -> }
+    onVincularDocumentoACronica: (String, DocumentoImportadoGrimorio) -> Unit = { _, _ -> },
+    onAbrirMapaSantuarios: () -> Unit = {}
 ) {
     val colores = LocalLoreColors.current
     val bordeSutil = colores.bordeSutilDp.dp
@@ -434,6 +435,13 @@ fun GrimorioScreen(
                             )
                         },
                         actions = {
+                            IconButton(onClick = onAbrirMapaSantuarios) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Map,
+                                    contentDescription = loreTexto("Mapa de Santuarios", "Sanctuaries Map"),
+                                    tint = colores.primario
+                                )
+                            }
                             IconButton(
                                 onClick = {
                                     lanzadorImportarRapido.launch(

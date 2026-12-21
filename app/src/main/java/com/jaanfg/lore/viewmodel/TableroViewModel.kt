@@ -131,6 +131,21 @@ class TableroViewModel(
         }
         aplicarDadoBienvenida(actual.estado)
     }
+    fun otorgarDadosSelloCatedra(cantidad: Int, motivo: String) {
+        if (uidActual.isBlank() || cantidad <= 0) return
+        val actual = _uiState.value
+        val nuevoEstado = actual.estado.copy(
+            dadosDisponibles = actual.estado.dadosDisponibles + cantidad
+        )
+        val textoDados = if (cantidad == 1) "1 dado" else "$cantidad dados"
+        _uiState.update {
+            it.copy(
+                estado = nuevoEstado,
+                mensajeBanner = "$motivo: +$textoDados para el Tablero."
+            )
+        }
+        persistirEstadoEnNube(nuevoEstado)
+    }
 
     private fun aplicarDadoBienvenida(estadoBase: EstadoTablero) {
         val nuevoEstado = estadoBase.copy(

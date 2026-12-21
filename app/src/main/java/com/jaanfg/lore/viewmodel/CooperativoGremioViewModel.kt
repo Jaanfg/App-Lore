@@ -103,10 +103,13 @@ class CooperativoGremioViewModel(
     fun atacarRaid(
         raid: RaidCooperativaGremio,
         nivelJugador: Int,
-        rachaDias: Int
+        rachaDias: Int,
+        bonoMultiplicador: Float = 1f
     ) {
         if (uidActual.isBlank() || _uiState.value.procesandoAccion || raid.derrotada) return
-        val dano = (95 + (nivelJugador * 16) + (rachaDias * 10)).coerceIn(100, 380)
+        val danoBase = (95 + (nivelJugador * 16) + (rachaDias * 10)).coerceIn(100, 380)
+        val dano = (danoBase * bonoMultiplicador.coerceAtLeast(1f)).toInt()
+        val sufijoBono = if (bonoMultiplicador > 1f) " (Golpe Territorial +25%)" else ""
 
         viewModelScope.launch {
             _uiState.update { it.copy(procesandoAccion = true, mensajeError = null) }
@@ -118,9 +121,9 @@ class CooperativoGremioViewModel(
             ).fold(
                 onSuccess = { fueGolpeFinal ->
                     val msg = if (fueGolpeFinal) {
-                        "¡Golpe final de $dano HP! Derrotaron \"${raid.titulo}\". Reclama tu botín."
+                        "¡Golpe final de $dano HP$sufijoBono! Derrotaron \"${raid.titulo}\". Reclama tu botín."
                     } else {
-                        "¡Aportaste $dano HP de daño en \"${raid.titulo}\"!"
+                        "¡Aportaste $dano HP de daño$sufijoBono en \"${raid.titulo}\"!"
                     }
                     _uiState.update {
                         it.copy(procesandoAccion = false, mensajeFeedback = msg)

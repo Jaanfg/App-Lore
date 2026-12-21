@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -163,7 +164,9 @@ fun GremioScreen(
     onAtacarRaid: (RaidCooperativaGremio) -> Unit = {},
     onReclamarBotinRaid: (RaidCooperativaGremio) -> Unit = {},
     onCrearMisionGrupal: (titulo: String, descripcion: String, asignatura: String) -> Unit = { _, _, _ -> },
-    onCompletarMisionGrupal: (MisionGrupalIaGremio) -> Unit = {}
+    onCompletarMisionGrupal: (MisionGrupalIaGremio) -> Unit = {},
+    onAbrirMapaRadar: () -> Unit = {}
+
 ) {
     val colores = LocalLoreColors.current
     val esPro = LocalLorePlan.current.esPro
@@ -587,6 +590,7 @@ fun GremioScreen(
                             onEscanearCercanos = onEscanearCercanos,
                             onPermisoUbicacionRadarDenegado = onPermisoUbicacionRadarDenegado,
                             onLimpiarErrorRadar = onLimpiarErrorRadar,
+                            onAbrirMapaRadar = onAbrirMapaRadar,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1164,6 +1168,7 @@ private fun ContenidoAmigosGremio(
     onEscanearCercanos: (Boolean) -> Unit,
     onPermisoUbicacionRadarDenegado: () -> Unit,
     onLimpiarErrorRadar: () -> Unit,
+    onAbrirMapaRadar: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
@@ -1546,6 +1551,21 @@ private fun ContenidoAmigosGremio(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(loreTexto("Escanear aventureros cercanos", "Scan nearby adventurers"), style = MaterialTheme.typography.labelLarge)
                     }
+                }
+
+                OutlinedButton(
+                    onClick = onAbrirMapaRadar,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(bordeDestacado, colores.primario),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Map, null, tint = colores.primario, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = loreTexto("Abrir Radar en el Atlas Vivo", "Open Radar in Live Atlas"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colores.primario
+                    )
                 }
 
                 if (gremioState.errorRadarGps != null) {

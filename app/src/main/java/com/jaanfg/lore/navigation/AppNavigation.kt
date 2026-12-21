@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -58,9 +59,12 @@ import com.jaanfg.lore.components.PaywallProSheet
 import com.jaanfg.lore.components.RescateRachaDialog
 import com.jaanfg.lore.components.TutorialInteractivoDialog
 import com.jaanfg.lore.model.ContextoOraculoUsuario
+import com.jaanfg.lore.model.ContextoPaywallPro
 import com.jaanfg.lore.model.DatosLoreWrapped
 import com.jaanfg.lore.model.DivisionLiga
+import com.jaanfg.lore.model.FiltroMapaReino
 import com.jaanfg.lore.model.IdiomaLore
+import com.jaanfg.lore.model.MapaCampusHelper
 import com.jaanfg.lore.model.MarcoAvatarLore
 import com.jaanfg.lore.model.TemaVisualLore
 import com.jaanfg.lore.model.TipoHazana
@@ -82,6 +86,7 @@ import com.jaanfg.lore.viewmodel.EnfoqueAvanzadoViewModel
 import com.jaanfg.lore.viewmodel.GremioViewModel
 import com.jaanfg.lore.viewmodel.GrimorioViewModel
 import com.jaanfg.lore.viewmodel.LogroTrofeo
+import com.jaanfg.lore.viewmodel.MapaReinoViewModel
 import com.jaanfg.lore.viewmodel.OraculoViewModel
 import com.jaanfg.lore.viewmodel.PreferenciasViewModel
 import com.jaanfg.lore.viewmodel.RangoTrofeo
@@ -121,7 +126,8 @@ fun AppNavigation(
     oraculoViewModel: OraculoViewModel = viewModel(),
     reinoSaberViewModel: ReinoSaberViewModel = viewModel(),
     enfoqueAvanzadoViewModel: EnfoqueAvanzadoViewModel = viewModel(),
-    suscripcionViewModel: SuscripcionViewModel = viewModel()
+    suscripcionViewModel: SuscripcionViewModel = viewModel(),
+    mapaReinoViewModel: MapaReinoViewModel = viewModel()
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -139,6 +145,7 @@ fun AppNavigation(
     val reinoState by reinoSaberViewModel.uiState.collectAsState()
     val enfoqueAvanzadoState by enfoqueAvanzadoViewModel.uiState.collectAsState()
     val suscripcionState by suscripcionViewModel.uiState.collectAsState()
+    val mapaState by mapaReinoViewModel.uiState.collectAsState()
     val preferencias by preferenciasViewModel.preferencias.collectAsState()
     val reducirAnimaciones = preferencias.reducirAnimaciones
     val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
@@ -149,6 +156,8 @@ fun AppNavigation(
     var rescateDescartadoSesion by remember(authState.uid) { mutableStateOf(false) }
     var habiaSidoProEnSesion by remember(authState.uid) { mutableStateOf(false) }
     var abrirReinoEnVivoDesdeWidget by remember { mutableStateOf(false) }
+    var filtroInicialMapa by remember { mutableStateOf(FiltroMapaReino.TODOS) }
+    var bonoTerritorioSantuarioPendiente by remember(authState.uid) { mutableStateOf<String?>(null) }
 
     val xpSemanalPropia = remember(uiState.misiones) {
         TemporadaSemanalHelper.calcularXpSemanal(uiState.misiones)
@@ -202,6 +211,14 @@ fun AppNavigation(
         }
     }
 
+    val abrirAtlasVivo: (FiltroMapaReino) -> Unit = { filtro ->
+        filtroInicialMapa = filtro
+        mapaReinoViewModel.aplicarFiltroInicial(filtro)
+        navController.navigate(Rutas.MAPA_REINO) {
+            launchSingleTop = true
+        }
+    }
+
     val lanzadorPermisoNotificaciones = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { /* el sistema gestiona el permiso */ }
@@ -212,6 +229,7 @@ fun AppNavigation(
             FcmTokenManager.chatAbiertoConUid = ""
             AlertaRachaScheduler.cancelar(context)
             SonidoAmbientalPlayer.detener()
+            bonoTerritorioSantuarioPendiente = null
             enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
             suscripcionViewModel.cerrarPaywall()
             LoreWidgetStateStore.guardarYActualizarWidget(
@@ -238,6 +256,7 @@ fun AppNavigation(
         tableroViewModel.establecerUsuario(authState.uid)
         asignaturasViewModel.establecerUsuario(authState.uid)
         reinoSaberViewModel.establecerUsuario(context, authState.uid)
+        mapaReinoViewModel.establecerUsuario(context, authState.uid)
         suscripcionViewModel.inicializar(
             context = context,
             uid = authState.uid,
@@ -278,6 +297,7 @@ fun AppNavigation(
     LaunchedEffect(suscripcionState.esPro) {
         oraculoViewModel.actualizarEstadoPro(suscripcionState.esPro)
         appViewModel.actualizarEstadoPro(suscripcionState.esPro)
+        mapaReinoViewModel.desactivarCalorSiNoEsPro(suscripcionState.esPro)
         if (suscripcionState.esPro) {
             habiaSidoProEnSesion = true
         }
@@ -311,7 +331,7 @@ fun AppNavigation(
         }
     }
 
-    // Sincronización pública del marco de avatar Pro para visibilidad y contagio social en El Gremio
+    // Sincronización pública del marco de avatar Pro en El Gremio
     LaunchedEffect(
         authState.uid,
         authState.estaAutenticado,
@@ -341,7 +361,7 @@ fun AppNavigation(
         }
     }
 
-    // Sincronización de XP semanal (lunes a domingo) en usuarios_publicos/{uid} para Liga Semanal
+    // Sincronización de XP semanal (lunes a domingo) para Liga Semanal
     LaunchedEffect(
         authState.uid,
         authState.estaAutenticado,
@@ -399,6 +419,16 @@ fun AppNavigation(
             enfoqueAvanzadoViewModel.consumirRecompensaSiCompletado { minutos, fuePartyRaid ->
                 feedback.feedbackEvento(EfectoSonidoLore.VICTORIA, PatronHapticoLore.EXITO)
                 appViewModel.registrarRecompensaEnfoqueVivo(minutos, fuePartyRaid)
+                val santuarioBono = bonoTerritorioSantuarioPendiente
+                if (!santuarioBono.isNullOrBlank()) {
+                    bonoTerritorioSantuarioPendiente = null
+                    val xpExtra = ((minutos * 4) * 0.15f).toInt().coerceAtLeast(15)
+                    appViewModel.registrarRecompensaCooperativa(
+                        xp = xpExtra,
+                        monedas = 0,
+                        tituloEvento = "Bono Territorial ($santuarioBono +15% XP)"
+                    )
+                }
             }
         }
     }
@@ -739,6 +769,231 @@ fun AppNavigation(
                             )
                         }
 
+                        composable(Rutas.MAPA_REINO) {
+                            LaunchedEffect(filtroInicialMapa) {
+                                mapaReinoViewModel.aplicarFiltroInicial(filtroInicialMapa)
+                                mapaReinoViewModel.refrescarEstadoCatedra(context)
+                            }
+
+                            val esMapaOscuro = LocalLoreColors.current.superficie.luminance() < 0.4f
+
+                            val santuariosMapa = remember(
+                                grimorioState.cronicas,
+                                mapaState.latUsuario,
+                                mapaState.lonUsuario,
+                                mapaState.estadoCatedra.sede
+                            ) {
+                                MapaCampusHelper.construirPinesSantuarios(
+                                    cronicas = grimorioState.cronicas,
+                                    latUsuario = mapaState.latUsuario,
+                                    lonUsuario = mapaState.lonUsuario,
+                                    sedeClases = mapaState.estadoCatedra.sede
+                                )
+                            }
+
+                            val paresCercanos = remember(gremioState.usuariosCercanos) {
+                                gremioState.usuariosCercanos.map { it.perfil to it.distanciaMetros }
+                            }
+                            val mapaEstudiandoAhora = remember(enfoqueAvanzadoState.companerosEnVivo) {
+                                enfoqueAvanzadoState.companerosEnVivo.associate {
+                                    it.nombreVisible.trim().lowercase() to it.asignatura
+                                }
+                            }
+                            val aventurerosMapa = remember(paresCercanos, mapaEstudiandoAhora) {
+                                MapaCampusHelper.construirAurasCercanos(
+                                    cercanos = paresCercanos,
+                                    nombresEstudiandoAhora = mapaEstudiandoAhora
+                                )
+                            }
+
+                            MapaReinoScreen(
+                                uiState = mapaState,
+                                santuarios = santuariosMapa,
+                                aventureros = aventurerosMapa,
+                                raidsActivas = cooperativoState.raids,
+                                amigosUids = authState.perfilPublico.amigosUids,
+                                compartirProximidadRadar = authState.datosPrivados.privacidad.compartirProximidadCampus,
+                                escaneandoRadar = gremioState.escaneandoCercanos,
+                                esModoOscuro = esMapaOscuro,
+                                onCambiarFiltro = { mapaReinoViewModel.cambiarFiltro(it) },
+                                onAlternarCalorPro = {
+                                    mapaReinoViewModel.alternarMapaCalorPro(
+                                        esPro = suscripcionState.esPro,
+                                        onAbrirPaywall = { suscripcionViewModel.abrirPaywall(ContextoPaywallPro.MODO_ESCUDO) }
+                                    )
+                                },
+                                onSeleccionarElemento = { mapaReinoViewModel.seleccionarElemento(it) },
+                                onCerrarSeleccion = { mapaReinoViewModel.cerrarSeleccion() },
+                                onSolicitarUbicacion = {
+                                    mapaReinoViewModel.actualizarUbicacionActual(
+                                        context = context,
+                                        centrarCamara = true
+                                    ) { lat, lon ->
+                                        if (authState.datosPrivados.privacidad.compartirProximidadCampus) {
+                                            authViewModel.actualizarUbicacionAproximada(lat, lon)
+                                        }
+                                    }
+                                },
+                                onPermisoUbicacionDenegado = {
+                                    mapaReinoViewModel.registrarPermisoUbicacionDenegado()
+                                },
+                                onCambiarVisibilidadRadar = { activo ->
+                                    authViewModel.actualizarPrivacidad(
+                                        authState.datosPrivados.privacidad.copy(compartirProximidadCampus = activo)
+                                    )
+                                    if (activo) {
+                                        gremioViewModel.escanearAventurerosCercanos(
+                                            context = context,
+                                            compartirUbicacionPropia = true,
+                                            onUbicacionPropiaCapturada = { lat, lon ->
+                                                authViewModel.actualizarUbicacionAproximada(lat, lon)
+                                            }
+                                        )
+                                    }
+                                },
+                                onEscanearRadar = { compartirAhora ->
+                                    gremioViewModel.escanearAventurerosCercanos(
+                                        context = context,
+                                        compartirUbicacionPropia = compartirAhora,
+                                        onUbicacionPropiaCapturada = { lat, lon ->
+                                            authViewModel.actualizarUbicacionAproximada(lat, lon)
+                                        }
+                                    )
+                                },
+                                onGuardarSedeClases = { nombre, lat, lon, metaDias ->
+                                    mapaReinoViewModel.guardarSedeClases(
+                                        context = context,
+                                        nombre = nombre,
+                                        latitud = lat,
+                                        longitud = lon,
+                                        metaDiasSemana = metaDias
+                                    )
+                                },
+                                onSellarAsistenciaHoy = { permitirDebug ->
+                                    mapaReinoViewModel.sellarAsistenciaHoy(
+                                        context = context,
+                                        permitirModoDebug = permitirDebug
+                                    ) { res ->
+                                        feedback.feedbackEvento(EfectoSonidoLore.VICTORIA, PatronHapticoLore.EXITO)
+                                        if (res.xpGanada > 0 || res.monedasGanadas > 0) {
+                                            appViewModel.registrarRecompensaCooperativa(
+                                                xp = res.xpGanada,
+                                                monedas = res.monedasGanadas,
+                                                tituloEvento = if (res.activoFuegoTresDias) "Sello + Fuego 3 días" else "Sello de Cátedra"
+                                            )
+                                        }
+                                        if (res.dadosGanados > 0) {
+                                            tableroViewModel.otorgarDadosSelloCatedra(
+                                                cantidad = res.dadosGanados,
+                                                motivo = "Sello de Cátedra"
+                                            )
+                                        }
+                                    }
+                                },
+                                onReclamarBotinSemanal = {
+                                    mapaReinoViewModel.reclamarBotinSemanal(context) { res ->
+                                        feedback.feedbackEvento(EfectoSonidoLore.COFRE_ABRIR, PatronHapticoLore.EXITO)
+                                        if (res.xpGanada > 0 || res.monedasGanadas > 0) {
+                                            appViewModel.registrarRecompensaCooperativa(
+                                                xp = res.xpGanada,
+                                                monedas = res.monedasGanadas,
+                                                tituloEvento = "Semana Invicta en Campus"
+                                            )
+                                        }
+                                        if (res.llavesGanadas > 0) {
+                                            appViewModel.aplicarMovimientoTablero(0, res.llavesGanadas)
+                                        }
+                                        if (res.dadosGanados > 0) {
+                                            tableroViewModel.otorgarDadosSelloCatedra(
+                                                cantidad = res.dadosGanados,
+                                                motivo = "Semana Invicta en Campus"
+                                            )
+                                        }
+                                    }
+                                },
+                                onUsarJustificativoPro = {
+                                    mapaReinoViewModel.usarJustificativoPro(
+                                        context = context,
+                                        esPro = suscripcionState.esPro,
+                                        onAbrirPaywall = { suscripcionViewModel.abrirPaywall(ContextoPaywallPro.MODO_ESCUDO) }
+                                    )
+                                },
+                                onIniciarBloqueTerritorio = { pin ->
+                                    bonoTerritorioSantuarioPendiente = if (pin.usuarioEnTerritorio) pin.nombre else null
+                                    val titulo = if (pin.usuarioEnTerritorio) {
+                                        "Enfoque en ${pin.nombre} (+15% XP)"
+                                    } else {
+                                        "Enfoque en ${pin.nombre}"
+                                    }
+                                    enfoqueAvanzadoViewModel.iniciarBloqueVivo(
+                                        context = context,
+                                        titulo = titulo,
+                                        asignatura = pin.asignaturas.firstOrNull().orEmpty(),
+                                        duracionSegundos = 25 * 60
+                                    )
+                                    abrirReinoEnVivoDesdeWidget = true
+                                    navController.navigate(Rutas.REINO_SABER) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                onAtacarRaidTerritorio = { raid, santuario ->
+                                    val multiplicador = if (santuario.usuarioEnTerritorio) 1.25f else 1f
+                                    cooperativoViewModel.atacarRaid(
+                                        raid = raid,
+                                        nivelJugador = uiState.nivelActual,
+                                        rachaDias = uiState.rachaDias,
+                                        bonoMultiplicador = multiplicador
+                                    )
+                                    navegarPestanaPrincipal(RUTA_GREMIO)
+                                },
+                                onCrearRaidTerritorio = { titulo, asignatura, _ ->
+                                    cooperativoViewModel.crearRaid(titulo, asignatura)
+                                    navegarPestanaPrincipal(RUTA_GREMIO)
+                                },
+                                onAbrirUltimaCronica = { cronicaId ->
+                                    val cronica = grimorioState.cronicas.find { it.id == cronicaId }
+                                    if (cronica != null) {
+                                        if (cronica.tieneDocumentoAdjunto) {
+                                            navController.navigate(crearRutaLectorGrimorio(cronica.id))
+                                        } else {
+                                            navController.navigate(Rutas.crearRutaEditarGrimorio(cronica.id))
+                                        }
+                                    }
+                                },
+                                onUnirmeBloqueAventurero = { aura ->
+                                    bonoTerritorioSantuarioPendiente = null
+                                    enfoqueAvanzadoViewModel.iniciarBloqueVivo(
+                                        context = context,
+                                        titulo = "Enfoque junto a ${aura.perfil.etiquetaPrincipal}",
+                                        asignatura = aura.asignaturaEnVivo,
+                                        duracionSegundos = 25 * 60
+                                    )
+                                    abrirReinoEnVivoDesdeWidget = true
+                                    navController.navigate(Rutas.REINO_SABER) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                onAbrirPerfilAventurero = { uid ->
+                                    authViewModel.abrirPerfilAmigo(uid)
+                                    navegarPestanaPrincipal(RUTA_GREMIO)
+                                },
+                                onAbrirChatAventurero = { uid ->
+                                    gremioViewModel.abrirChatConAmigo(uid)
+                                    navController.navigate(crearRutaChatGremio(uid))
+                                },
+                                onPresumirSemanaInvicta = {
+                                    gremioViewModel.publicarHazanaAutomatica(
+                                        claveUnica = "catedra_${mapaState.estadoCatedra.claveSemana}",
+                                        tipo = TipoHazana.TROFEO,
+                                        titulo = "¡Semana Invicta en Campus (${mapaState.estadoCatedra.diasCumplidosSemana}/${mapaState.estadoCatedra.metaSemanal} días)!",
+                                        detalle = "Asistencia cumplida en ${mapaState.estadoCatedra.sede?.nombre ?: "Sede de Clases"}"
+                                    )
+                                },
+                                onLimpiarMensajes = { mapaReinoViewModel.limpiarMensajes() },
+                                onVolver = { navController.popBackStack() }
+                            )
+                        }
+
                         composable(Rutas.LORE_PRO) {
                             LoreProScreen(
                                 estado = suscripcionState,
@@ -881,6 +1136,7 @@ fun AppNavigation(
                                     )
                                 },
                                 onDetenerBloqueVivo = {
+                                    bonoTerritorioSantuarioPendiente = null
                                     enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
                                 },
                                 onIniciarVincularLlaveNfc = {
@@ -1111,6 +1367,7 @@ fun AppNavigation(
                                 mensajeCooperativoFeedback = cooperativoState.mensajeFeedback,
                                 mensajeCooperativoError = cooperativoState.mensajeError,
                                 onUnirmeAlBloque = { companero ->
+                                    bonoTerritorioSantuarioPendiente = null
                                     enfoqueAvanzadoViewModel.iniciarBloqueVivo(
                                         context = context,
                                         titulo = "Enfoque junto a ${companero.nombreVisible}",
@@ -1152,6 +1409,9 @@ fun AppNavigation(
                                             tituloEvento = "Misión grupal \"$tituloMision\""
                                         )
                                     }
+                                },
+                                onAbrirMapaRadar = {
+                                    abrirAtlasVivo(FiltroMapaReino.RADAR)
                                 }
                             )
                         }
@@ -1230,6 +1490,9 @@ fun AppNavigation(
                                 },
                                 onVincularDocumentoACronica = { cronicaId, doc ->
                                     grimorioViewModel.vincularDocumentoACronica(cronicaId, doc)
+                                },
+                                onAbrirMapaSantuarios = {
+                                    abrirAtlasVivo(FiltroMapaReino.SANTUARIOS)
                                 }
                             )
                         }
@@ -1534,6 +1797,7 @@ fun AppNavigation(
                                     FcmTokenManager.chatAbiertoConUid = ""
                                     AlertaRachaScheduler.cancelar(context)
                                     SonidoAmbientalPlayer.detener()
+                                    bonoTerritorioSantuarioPendiente = null
                                     enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
                                     suscripcionViewModel.cerrarPaywall()
                                     authViewModel.eliminarCuenta(
