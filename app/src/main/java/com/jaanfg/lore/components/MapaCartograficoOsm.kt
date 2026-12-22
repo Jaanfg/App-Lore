@@ -3,25 +3,23 @@ package com.jaanfg.lore.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.Drawable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -31,14 +29,52 @@ import com.jaanfg.lore.model.SantuarioMapaPin
 import com.jaanfg.lore.model.SedeClasesConfig
 import com.jaanfg.lore.model.SeleccionMapaReino
 import com.jaanfg.lore.ui.theme.LocalLoreColors
-import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.CustomZoomButtonsController
-import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.Polygon
-import java.io.File
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.HeatmapLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.Point
+import org.maplibre.geojson.Polygon
+import java.util.Locale
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+
+private const val STYLE_CLARO_VECTORIAL = "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json"
+private const val STYLE_OSCURO_VECTORIAL = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
+
+private const val SRC_ZONAS = "lore_src_zonas"
+private const val SRC_CALOR_PRO = "lore_src_calor_pro"
+private const val SRC_USUARIO = "lore_src_usuario"
+private const val SRC_SEDE = "lore_src_sede"
+private const val SRC_SANTUARIOS = "lore_src_santuarios"
+private const val SRC_AVENTUREROS = "lore_src_aventureros"
+
+private const val LAYER_ZONAS_FILL = "lore_layer_zonas_fill"
+private const val LAYER_ZONAS_LINE = "lore_layer_zonas_line"
+private const val LAYER_CALOR_PRO = "lore_layer_calor_pro"
+private const val LAYER_USUARIO_PIN = "lore_layer_usuario_pin"
+private const val LAYER_SEDE_PIN = "lore_layer_sede_pin"
+private const val LAYER_SANTUARIOS_PIN = "lore_layer_santuarios_pin"
+private const val LAYER_AVENTUREROS_PIN = "lore_layer_aventureros_pin"
+
+private const val ICON_MI_UBICACION = "lore_icon_usuario"
+private const val ICON_SEDE_NORMAL = "lore_icon_sede_normal"
+private const val ICON_SEDE_SEL = "lore_icon_sede_sel"
 
 @Composable
 fun MapaCartograficoOsm(
@@ -68,43 +104,116 @@ fun MapaCartograficoOsm(
     val onAventureroClick by rememberUpdatedState(onSeleccionarAventurero)
     val onSedeClick by rememberUpdatedState(onSeleccionarSede)
 
+    val santuariosActuales by rememberUpdatedState(santuarios)
+    val aventurerosActuales by rememberUpdatedState(aventureros)
+    val sedeActual by rememberUpdatedState(sedeClases)
+
     val colorPrimario = colores.primario.toArgb()
     val colorOro = colores.acentoOro.toArgb()
     val colorExito = colores.exito.toArgb()
     val colorSuperficie = colores.superficie.toArgb()
 
-    val mapView = remember(context) {
-        configurarOsmEnCache(context)
-        MapView(context).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
-            setMultiTouchControls(true)
-            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-            minZoomLevel = 4.5
-            maxZoomLevel = 19.5
-            isTilesScaledToDpi = true
+    val styleUrlObjetivo = if (esModoOscuro) STYLE_OSCURO_VECTORIAL else STYLE_CLARO_VECTORIAL
 
-            val latIni = objetivoCamara?.first
-                ?: latUsuario
-                ?: sedeClases?.latitud
-                ?: santuarios.firstOrNull()?.latitud
-                ?: MapaCampusHelper.LAT_DEFECTO
-            val lonIni = objetivoCamara?.second
-                ?: lonUsuario
-                ?: sedeClases?.longitud
-                ?: santuarios.firstOrNull()?.longitud
-                ?: MapaCampusHelper.LON_DEFECTO
-            controller.setZoom(zoomObjetivo)
-            controller.setCenter(GeoPoint(latIni, lonIni))
+    var mapaInstancia by remember { mutableStateOf<MapLibreMap?>(null) }
+    var styleListo by remember { mutableStateOf<Style?>(null) }
+    var styleUrlCargada by remember { mutableStateOf<String?>(null) }
+    var ultimaVersionCamara by remember { mutableIntStateOf(versionCamara) }
+
+    val mapView = remember(context) {
+        MapLibre.getInstance(context.applicationContext)
+        MapView(context).apply {
+            onCreate(null)
+            getMapAsync { map ->
+                map.uiSettings.apply {
+                    isCompassEnabled = false
+                    isLogoEnabled = false
+                    isAttributionEnabled = true
+                    isTiltGesturesEnabled = true
+                    isRotateGesturesEnabled = true
+                }
+                map.setMinZoomPreference(4.0)
+                map.setMaxZoomPreference(19.5)
+
+                val latIni = objetivoCamara?.first
+                    ?: latUsuario
+                    ?: sedeClases?.latitud
+                    ?: santuarios.firstOrNull()?.latitud
+                    ?: MapaCampusHelper.LAT_DEFECTO
+                val lonIni = objetivoCamara?.second
+                    ?: lonUsuario
+                    ?: sedeClases?.longitud
+                    ?: santuarios.firstOrNull()?.longitud
+                    ?: MapaCampusHelper.LON_DEFECTO
+
+                val camInicial = CameraPosition.Builder()
+                    .target(LatLng(latIni, lonIni))
+                    .zoom(zoomObjetivo.coerceIn(4.0, 19.0))
+                    .build()
+                map.moveCamera(CameraUpdateFactory.newCameraPosition(camInicial))
+
+                map.addOnMapClickListener { latLng ->
+                    val screenPt = map.projection.toScreenLocation(latLng)
+                    val radioToquePx = 26f * context.resources.displayMetrics.density
+                    val area = RectF(
+                        screenPt.x - radioToquePx,
+                        screenPt.y - radioToquePx,
+                        screenPt.x + radioToquePx,
+                        screenPt.y + radioToquePx
+                    )
+                    val tocados = map.queryRenderedFeatures(
+                        area,
+                        LAYER_SEDE_PIN,
+                        LAYER_SANTUARIOS_PIN,
+                        LAYER_AVENTUREROS_PIN
+                    )
+                    val primero = tocados.firstOrNull() ?: return@addOnMapClickListener false
+                    val tipo = primero.getStringProperty("tipo").orEmpty()
+                    val id = primero.getStringProperty("id").orEmpty()
+                    when (tipo) {
+                        "sede" -> {
+                            sedeActual?.let { onSedeClick(it) }
+                            true
+                        }
+                        "santuario" -> {
+                            val pin = santuariosActuales.firstOrNull { it.id == id }
+                            if (pin != null) {
+                                onSantuarioClick(pin)
+                                true
+                            } else false
+                        }
+                        "aventurero" -> {
+                            val aura = aventurerosActuales.firstOrNull { it.uid == id }
+                            if (aura != null) {
+                                onAventureroClick(aura)
+                                true
+                            } else false
+                        }
+                        else -> false
+                    }
+                }
+
+                mapaInstancia = map
+            }
         }
     }
 
-    var ultimaVersionCamara by remember { mutableIntStateOf(versionCamara) }
-
+    // Ciclo de vida seguro de MapView sincronizado con Compose
     DisposableEffect(lifecycleOwner, mapView) {
+        val estadoActual = lifecycleOwner.lifecycle.currentState
+        if (estadoActual.isAtLeast(Lifecycle.State.STARTED)) {
+            mapView.onStart()
+        }
+        if (estadoActual.isAtLeast(Lifecycle.State.RESUMED)) {
+            mapView.onResume()
+        }
+
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
                 Lifecycle.Event.ON_RESUME -> mapView.onResume()
                 Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
                 else -> Unit
             }
         }
@@ -112,230 +221,382 @@ fun MapaCartograficoOsm(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             mapView.onPause()
-            mapView.onDetach()
+            mapView.onStop()
+            mapView.onDestroy()
         }
+    }
+
+    // Carga o recarga de estilo vectorial (Claro <-> Nocturno)
+    LaunchedEffect(mapaInstancia, styleUrlObjetivo) {
+        val map = mapaInstancia ?: return@LaunchedEffect
+        if (styleUrlCargada == styleUrlObjetivo && styleListo != null) return@LaunchedEffect
+        styleListo = null
+        map.setStyle(Style.Builder().fromUri(styleUrlObjetivo)) { style ->
+            inicializarCapasVectoriales(style)
+            styleUrlCargada = styleUrlObjetivo
+            styleListo = style
+        }
+    }
+
+    // Animación de cámara cuando cambia versionCamara
+    LaunchedEffect(mapaInstancia, versionCamara, objetivoCamara, zoomObjetivo) {
+        val map = mapaInstancia ?: return@LaunchedEffect
+        if (versionCamara != ultimaVersionCamara && objetivoCamara != null) {
+            ultimaVersionCamara = versionCamara
+            val destino = CameraPosition.Builder()
+                .target(LatLng(objetivoCamara.first, objetivoCamara.second))
+                .zoom(zoomObjetivo.coerceIn(4.0, 19.0))
+                .build()
+            map.animateCamera(CameraUpdateFactory.newCameraPosition(destino), 620)
+        }
+    }
+
+    // Actualización reactiva de capas GeoJSON, Heatmap Pro y bitmaps de pines
+    LaunchedEffect(
+        styleListo,
+        santuarios,
+        aventureros,
+        sedeClases,
+        latUsuario,
+        lonUsuario,
+        mostrarSantuarios,
+        mostrarRadar,
+        mostrarCalorPro,
+        seleccionActual,
+        colorPrimario,
+        colorOro,
+        colorExito,
+        colorSuperficie
+    ) {
+        val style = styleListo ?: return@LaunchedEffect
+        if (!style.isFullyLoaded) return@LaunchedEffect
+
+        // 1. Zonas poligonales (Sede + Auras Radar + Territorios Santuarios)
+        val featuresZonas = mutableListOf<Feature>()
+
+        if (sedeClases != null && mostrarSantuarios) {
+            val seleccionada = seleccionActual is SeleccionMapaReino.Sede
+            val poly = crearPoligonoCirculo(
+                lat = sedeClases.latitud,
+                lon = sedeClases.longitud,
+                radioMetros = sedeClases.radioMetros.toDouble()
+            )
+            featuresZonas.add(
+                Feature.fromGeometry(poly).apply {
+                    addStringProperty("fillColor", "#E8B931")
+                    addNumberProperty("fillOpacity", if (seleccionada) 0.25 else 0.14)
+                    addStringProperty("strokeColor", "#E8B931")
+                    addNumberProperty("strokeWidth", if (seleccionada) 3.2 else 2.2)
+                }
+            )
+        }
+
+        if (mostrarRadar) {
+            aventureros.forEach { aura ->
+                val seleccionado = (seleccionActual as? SeleccionMapaReino.Aventurero)?.aura?.uid == aura.uid
+                val hex = if (aura.esProVisual) "#E8B931" else "#2E8B57"
+                val poly = crearPoligonoCirculo(aura.latitud, aura.longitud, 220.0)
+                featuresZonas.add(
+                    Feature.fromGeometry(poly).apply {
+                        addStringProperty("fillColor", hex)
+                        addNumberProperty("fillOpacity", if (seleccionado) 0.28 else 0.15)
+                        addStringProperty("strokeColor", hex)
+                        addNumberProperty("strokeWidth", if (seleccionado) 3.0 else 1.8)
+                    }
+                )
+            }
+        }
+
+        if (mostrarSantuarios) {
+            santuarios.forEach { pin ->
+                val seleccionado = (seleccionActual as? SeleccionMapaReino.Santuario)?.pin?.id == pin.id
+                if (pin.usuarioEnTerritorio || pin.esLiderProductividad || seleccionado) {
+                    val radio = if (pin.usuarioEnTerritorio) 250.0 else 145.0
+                    val hex = if (pin.usuarioEnTerritorio || pin.esLiderProductividad) "#E8B931" else "#6C4AE2"
+                    val poly = crearPoligonoCirculo(pin.latitud, pin.longitud, radio)
+                    featuresZonas.add(
+                        Feature.fromGeometry(poly).apply {
+                            addStringProperty("fillColor", hex)
+                            addNumberProperty("fillOpacity", if (seleccionado) 0.24 else 0.15)
+                            addStringProperty("strokeColor", hex)
+                            addNumberProperty("strokeWidth", if (seleccionado) 3.0 else 1.8)
+                        }
+                    )
+                }
+            }
+        }
+
+        style.getSourceAs<GeoJsonSource>(SRC_ZONAS)
+            ?.setGeoJson(FeatureCollection.fromFeatures(featuresZonas))
+
+        // 2. Mapa de Calor Pro nativo en GPU (HeatmapLayer)
+        val featuresCalor = if (mostrarCalorPro && mostrarSantuarios) {
+            santuarios.map { pin ->
+                val peso = (pin.puntosBastion.toDouble() / 6.0).coerceIn(0.35, 1.8)
+                Feature.fromGeometry(Point.fromLngLat(pin.longitud, pin.latitud)).apply {
+                    addNumberProperty("weight", peso)
+                }
+            }
+        } else {
+            emptyList()
+        }
+        style.getSourceAs<GeoJsonSource>(SRC_CALOR_PRO)
+            ?.setGeoJson(FeatureCollection.fromFeatures(featuresCalor))
+        style.getLayer(LAYER_CALOR_PRO)?.setProperties(
+            PropertyFactory.visibility(
+                if (mostrarCalorPro && mostrarSantuarios) Property.VISIBLE else Property.NONE
+            )
+        )
+
+        // 3. Mi ubicación actual
+        val featuresUsuario = if (latUsuario != null && lonUsuario != null) {
+            style.addImage(ICON_MI_UBICACION, crearBitmapMiUbicacion(context, colorPrimario, colorOro))
+            listOf(
+                Feature.fromGeometry(Point.fromLngLat(lonUsuario, latUsuario)).apply {
+                    addStringProperty("iconId", ICON_MI_UBICACION)
+                }
+            )
+        } else {
+            emptyList()
+        }
+        style.getSourceAs<GeoJsonSource>(SRC_USUARIO)
+            ?.setGeoJson(FeatureCollection.fromFeatures(featuresUsuario))
+
+        // 4. Pin de Sede de Clases
+        val featuresSede = if (sedeClases != null && mostrarSantuarios) {
+            val seleccionada = seleccionActual is SeleccionMapaReino.Sede
+            val iconId = if (seleccionada) ICON_SEDE_SEL else ICON_SEDE_NORMAL
+            style.addImage(
+                iconId,
+                crearBitmapSedeClases(
+                    context = context,
+                    seleccionada = seleccionada,
+                    colorOro = colorOro,
+                    colorPrimario = colorPrimario
+                )
+            )
+            listOf(
+                Feature.fromGeometry(Point.fromLngLat(sedeClases.longitud, sedeClases.latitud)).apply {
+                    addStringProperty("tipo", "sede")
+                    addStringProperty("id", sedeClases.nombre)
+                    addStringProperty("iconId", iconId)
+                }
+            )
+        } else {
+            emptyList()
+        }
+        style.getSourceAs<GeoJsonSource>(SRC_SEDE)
+            ?.setGeoJson(FeatureCollection.fromFeatures(featuresSede))
+
+        // 5. Pines de Santuarios (Bastiones)
+        val featuresSantuarios = if (mostrarSantuarios) {
+            santuarios.map { pin ->
+                val seleccionado = (seleccionActual as? SeleccionMapaReino.Santuario)?.pin?.id == pin.id
+                val iconId = "pin_s_${pin.id.hashCode()}_${pin.totalCronicas}_${pin.esLiderProductividad}_${pin.usuarioEnTerritorio}_$seleccionado"
+                style.addImage(
+                    iconId,
+                    crearBitmapSantuario(
+                        context = context,
+                        cantidad = pin.totalCronicas,
+                        esLider = pin.esLiderProductividad,
+                        enTerritorio = pin.usuarioEnTerritorio,
+                        seleccionado = seleccionado,
+                        colorPrimario = colorPrimario,
+                        colorOro = colorOro,
+                        colorFondoCentro = colorSuperficie
+                    )
+                )
+                Feature.fromGeometry(Point.fromLngLat(pin.longitud, pin.latitud)).apply {
+                    addStringProperty("tipo", "santuario")
+                    addStringProperty("id", pin.id)
+                    addStringProperty("iconId", iconId)
+                }
+            }
+        } else {
+            emptyList()
+        }
+        style.getSourceAs<GeoJsonSource>(SRC_SANTUARIOS)
+            ?.setGeoJson(FeatureCollection.fromFeatures(featuresSantuarios))
+
+        // 6. Tokens de Aventureros del Radar Vivo
+        val featuresAventureros = if (mostrarRadar) {
+            aventureros.map { aura ->
+                val seleccionado = (seleccionActual as? SeleccionMapaReino.Aventurero)?.aura?.uid == aura.uid
+                val iconId = "pin_a_${aura.uid.hashCode()}_${aura.esProVisual}_${aura.estudiandoAhora}_$seleccionado"
+                style.addImage(
+                    iconId,
+                    crearBitmapAventurero(
+                        context = context,
+                        iniciales = aura.perfil.iniciales,
+                        esPro = aura.esProVisual,
+                        estudiandoAhora = aura.estudiandoAhora,
+                        seleccionado = seleccionado,
+                        colorExito = colorExito,
+                        colorOro = colorOro
+                    )
+                )
+                Feature.fromGeometry(Point.fromLngLat(aura.longitud, aura.latitud)).apply {
+                    addStringProperty("tipo", "aventurero")
+                    addStringProperty("id", aura.uid)
+                    addStringProperty("iconId", iconId)
+                }
+            }
+        } else {
+            emptyList()
+        }
+        style.getSourceAs<GeoJsonSource>(SRC_AVENTUREROS)
+            ?.setGeoJson(FeatureCollection.fromFeatures(featuresAventureros))
     }
 
     AndroidView(
         factory = { mapView },
-        modifier = modifier,
-        update = { map ->
-            // 1. Estilizado cartográfico en GPU según tema de Lore
-            val filtro = if (esModoOscuro) {
-                crearFiltroObsidianaArcana()
-            } else {
-                crearFiltroPergaminoCartografico()
-            }
-            map.overlayManager.tilesOverlay.setColorFilter(filtro)
+        modifier = modifier
+    )
+}
 
-            // 2. Movimiento de cámara controlado únicamente cuando cambia versionCamara
-            if (versionCamara != ultimaVersionCamara && objetivoCamara != null) {
-                ultimaVersionCamara = versionCamara
-                map.controller.animateTo(
-                    GeoPoint(objetivoCamara.first, objetivoCamara.second),
-                    zoomObjetivo,
-                    620L
-                )
-            }
+private fun inicializarCapasVectoriales(style: Style) {
+    val vacio = FeatureCollection.fromFeatures(emptyList())
 
-            // 3. Reconstrucción de capas vectoriales
-            map.overlays.clear()
+    if (style.getSource(SRC_ZONAS) == null) style.addSource(GeoJsonSource(SRC_ZONAS, vacio))
+    if (style.getSource(SRC_CALOR_PRO) == null) style.addSource(GeoJsonSource(SRC_CALOR_PRO, vacio))
+    if (style.getSource(SRC_USUARIO) == null) style.addSource(GeoJsonSource(SRC_USUARIO, vacio))
+    if (style.getSource(SRC_SEDE) == null) style.addSource(GeoJsonSource(SRC_SEDE, vacio))
+    if (style.getSource(SRC_SANTUARIOS) == null) style.addSource(GeoJsonSource(SRC_SANTUARIOS, vacio))
+    if (style.getSource(SRC_AVENTUREROS) == null) style.addSource(GeoJsonSource(SRC_AVENTUREROS, vacio))
 
-            // Capa 1: Zona de Sede de Clases (radio 350 m para Sello de Cátedra)
-            if (sedeClases != null && mostrarSantuarios) {
-                val centroSede = GeoPoint(sedeClases.latitud, sedeClases.longitud)
-                val seleccionada = seleccionActual is SeleccionMapaReino.Sede
-                val zonaSede = Polygon(map).apply {
-                    points = Polygon.pointsAsCircle(centroSede, sedeClases.radioMetros.toDouble())
-                    fillPaint.color = Color(0xFFE8B931)
-                        .copy(alpha = if (seleccionada) 0.24f else 0.13f)
-                        .toArgb()
-                    outlinePaint.color = Color(0xFFE8B931)
-                        .copy(alpha = 0.85f)
-                        .toArgb()
-                    outlinePaint.strokeWidth = if (seleccionada) 4.5f else 3.0f
-                }
-                map.overlays.add(zonaSede)
-            }
+    if (style.getLayer(LAYER_ZONAS_FILL) == null) {
+        style.addLayer(
+            FillLayer(LAYER_ZONAS_FILL, SRC_ZONAS).withProperties(
+                PropertyFactory.fillColor(Expression.get("fillColor")),
+                PropertyFactory.fillOpacity(Expression.get("fillOpacity"))
+            )
+        )
+    }
 
-            // Capa 2: Auras de privacidad del Radar Vivo (220 m)
-            if (mostrarRadar) {
-                aventureros.forEach { aura ->
-                    val centro = GeoPoint(aura.latitud, aura.longitud)
-                    val seleccionado = (seleccionActual as? SeleccionMapaReino.Aventurero)?.aura?.uid == aura.uid
-                    val colorBase = if (aura.esProVisual) Color(0xFFE8B931) else Color(0xFF2E8B57)
-                    val poligono = Polygon(map).apply {
-                        points = Polygon.pointsAsCircle(centro, 220.0)
-                        fillPaint.color = colorBase.copy(alpha = if (seleccionado) 0.28f else 0.15f).toArgb()
-                        outlinePaint.color = colorBase.copy(alpha = 0.78f).toArgb()
-                        outlinePaint.strokeWidth = if (seleccionado) 4.5f else 2.4f
-                    }
-                    map.overlays.add(poligono)
-                }
-            }
+    if (style.getLayer(LAYER_ZONAS_LINE) == null) {
+        style.addLayer(
+            LineLayer(LAYER_ZONAS_LINE, SRC_ZONAS).withProperties(
+                PropertyFactory.lineColor(Expression.get("strokeColor")),
+                PropertyFactory.lineWidth(Expression.get("strokeWidth")),
+                PropertyFactory.lineOpacity(0.85f)
+            )
+        )
+    }
 
-            // Capa 3: Zonas territoriales de Santuarios + Mapa de Calor Pro
-            if (mostrarSantuarios) {
-                santuarios.forEach { pin ->
-                    val centro = GeoPoint(pin.latitud, pin.longitud)
-                    val seleccionado = (seleccionActual as? SeleccionMapaReino.Santuario)?.pin?.id == pin.id
-                    if (mostrarCalorPro || pin.usuarioEnTerritorio || pin.esLiderProductividad || seleccionado) {
-                        val radio = when {
-                            mostrarCalorPro -> (150.0 + pin.nivelBastion * 50.0)
-                            pin.usuarioEnTerritorio -> 250.0
-                            else -> 145.0
-                        }
-                        val colorBase = when {
-                            mostrarCalorPro && pin.nivelBastion >= 4 -> Color(0xFFFF6D00)
-                            pin.usuarioEnTerritorio || pin.esLiderProductividad -> Color(0xFFE8B931)
-                            else -> Color(0xFF6C4AE2)
-                        }
-                        val zona = Polygon(map).apply {
-                            points = Polygon.pointsAsCircle(centro, radio)
-                            fillPaint.color = colorBase.copy(
-                                alpha = if (mostrarCalorPro) 0.26f else if (seleccionado) 0.22f else 0.14f
-                            ).toArgb()
-                            outlinePaint.color = colorBase.copy(alpha = 0.76f).toArgb()
-                            outlinePaint.strokeWidth = if (seleccionado) 4.0f else 2.2f
-                        }
-                        map.overlays.add(zona)
-                    }
-                }
-            }
-
-            // Capa 4: Mi ubicación actual
-            if (latUsuario != null && lonUsuario != null) {
-                val marcadorYo = Marker(map).apply {
-                    position = GeoPoint(latUsuario, lonUsuario)
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    icon = crearDrawableMiUbicacion(context, colorPrimario, colorOro)
-                    setInfoWindow(null)
-                }
-                map.overlays.add(marcadorYo)
-            }
-
-            // Capa 5A: Pin de Sede de Clases
-            if (sedeClases != null && mostrarSantuarios) {
-                val seleccionada = seleccionActual is SeleccionMapaReino.Sede
-                val marcadorSede = Marker(map).apply {
-                    position = GeoPoint(sedeClases.latitud, sedeClases.longitud)
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                    icon = crearDrawableSedeClases(
-                        context = context,
-                        seleccionada = seleccionada,
-                        colorOro = colorOro,
-                        colorPrimario = colorPrimario
+    if (style.getLayer(LAYER_CALOR_PRO) == null) {
+        style.addLayer(
+            HeatmapLayer(LAYER_CALOR_PRO, SRC_CALOR_PRO).withProperties(
+                PropertyFactory.visibility(Property.NONE),
+                PropertyFactory.heatmapWeight(Expression.get("weight")),
+                PropertyFactory.heatmapIntensity(
+                    Expression.interpolate(
+                        Expression.linear(),
+                        Expression.zoom(),
+                        Expression.stop(9, 0.9f),
+                        Expression.stop(16, 1.9f)
                     )
-                    setInfoWindow(null)
-                    setOnMarkerClickListener { _, _ ->
-                        onSedeClick(sedeClases)
-                        true
-                    }
-                }
-                map.overlays.add(marcadorSede)
-            }
-
-            // Capa 5B: Pines vectoriales de Bastiones (Santuarios)
-            if (mostrarSantuarios) {
-                santuarios.forEach { pin ->
-                    val seleccionado = (seleccionActual as? SeleccionMapaReino.Santuario)?.pin?.id == pin.id
-                    val marcador = Marker(map).apply {
-                        position = GeoPoint(pin.latitud, pin.longitud)
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                        icon = crearDrawableSantuario(
-                            context = context,
-                            cantidad = pin.totalCronicas,
-                            esLider = pin.esLiderProductividad,
-                            enTerritorio = pin.usuarioEnTerritorio,
-                            seleccionado = seleccionado,
-                            colorPrimario = colorPrimario,
-                            colorOro = colorOro,
-                            colorFondoCentro = colorSuperficie
-                        )
-                        setInfoWindow(null)
-                        setOnMarkerClickListener { _, _ ->
-                            onSantuarioClick(pin)
-                            true
-                        }
-                    }
-                    map.overlays.add(marcador)
-                }
-            }
-
-            // Capa 5C: Tokens de Aventureros del Radar Vivo
-            if (mostrarRadar) {
-                aventureros.forEach { aura ->
-                    val seleccionado = (seleccionActual as? SeleccionMapaReino.Aventurero)?.aura?.uid == aura.uid
-                    val marcador = Marker(map).apply {
-                        position = GeoPoint(aura.latitud, aura.longitud)
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                        icon = crearDrawableAventurero(
-                            context = context,
-                            iniciales = aura.perfil.iniciales,
-                            esPro = aura.esProVisual,
-                            estudiandoAhora = aura.estudiandoAhora,
-                            seleccionado = seleccionado,
-                            colorExito = colorExito,
-                            colorOro = colorOro
-                        )
-                        setInfoWindow(null)
-                        setOnMarkerClickListener { _, _ ->
-                            onAventureroClick(aura)
-                            true
-                        }
-                    }
-                    map.overlays.add(marcador)
-                }
-            }
-
-            map.invalidate()
-        }
-    )
-}
-
-private fun configurarOsmEnCache(context: Context) {
-    val appCtx = context.applicationContext
-    val config = Configuration.getInstance()
-    config.userAgentValue = "${appCtx.packageName}/1.0"
-    val baseDir = File(appCtx.cacheDir, "osmdroid").apply { mkdirs() }
-    val tilesDir = File(baseDir, "tiles").apply { mkdirs() }
-    config.osmdroidBasePath = baseDir
-    config.osmdroidTileCache = tilesDir
-}
-
-private fun crearFiltroObsidianaArcana(): ColorMatrixColorFilter {
-    val rLum = 0.299f
-    val gLum = 0.587f
-    val bLum = 0.114f
-    val matrix = ColorMatrix(
-        floatArrayOf(
-            -0.72f * rLum, -0.72f * gLum, -0.72f * bLum, 0f, 206f,
-            -0.70f * rLum, -0.70f * gLum, -0.70f * bLum, 0f, 199f,
-            -0.80f * rLum, -0.80f * gLum, -0.80f * bLum, 0f, 242f,
-            0f, 0f, 0f, 1f, 0f
+                ),
+                PropertyFactory.heatmapRadius(
+                    Expression.interpolate(
+                        Expression.linear(),
+                        Expression.zoom(),
+                        Expression.stop(10, 26f),
+                        Expression.stop(15, 48f),
+                        Expression.stop(18, 72f)
+                    )
+                ),
+                PropertyFactory.heatmapOpacity(0.76f),
+                PropertyFactory.heatmapColor(
+                    Expression.interpolate(
+                        Expression.linear(),
+                        Expression.heatmapDensity(),
+                        Expression.stop(0.0, Expression.color(android.graphics.Color.argb(0, 0, 0, 0))),
+                        Expression.stop(0.25, Expression.color(android.graphics.Color.argb(150, 108, 74, 226))),
+                        Expression.stop(0.55, Expression.color(android.graphics.Color.argb(205, 232, 185, 49))),
+                        Expression.stop(0.82, Expression.color(android.graphics.Color.argb(230, 255, 109, 0))),
+                        Expression.stop(1.0, Expression.color(android.graphics.Color.argb(245, 229, 57, 53)))
+                    )
+                )
+            )
         )
-    )
-    return ColorMatrixColorFilter(matrix)
-}
+    }
 
-private fun crearFiltroPergaminoCartografico(): ColorMatrixColorFilter {
-    val matrix = ColorMatrix(
-        floatArrayOf(
-            0.96f, 0.04f, 0.00f, 0f, 7f,
-            0.02f, 0.92f, 0.02f, 0f, 3f,
-            0.00f, 0.04f, 0.80f, 0f, -6f,
-            0f, 0f, 0f, 1f, 0f
+    if (style.getLayer(LAYER_USUARIO_PIN) == null) {
+        style.addLayer(
+            SymbolLayer(LAYER_USUARIO_PIN, SRC_USUARIO).withProperties(
+                PropertyFactory.iconImage(Expression.get("iconId")),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER)
+            )
         )
-    )
-    return ColorMatrixColorFilter(matrix)
+    }
+
+    if (style.getLayer(LAYER_AVENTUREROS_PIN) == null) {
+        style.addLayer(
+            SymbolLayer(LAYER_AVENTUREROS_PIN, SRC_AVENTUREROS).withProperties(
+                PropertyFactory.iconImage(Expression.get("iconId")),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER)
+            )
+        )
+    }
+
+    if (style.getLayer(LAYER_SANTUARIOS_PIN) == null) {
+        style.addLayer(
+            SymbolLayer(LAYER_SANTUARIOS_PIN, SRC_SANTUARIOS).withProperties(
+                PropertyFactory.iconImage(Expression.get("iconId")),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM)
+            )
+        )
+    }
+
+    if (style.getLayer(LAYER_SEDE_PIN) == null) {
+        style.addLayer(
+            SymbolLayer(LAYER_SEDE_PIN, SRC_SEDE).withProperties(
+                PropertyFactory.iconImage(Expression.get("iconId")),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM)
+            )
+        )
+    }
 }
 
-private fun crearDrawableSedeClases(
+private fun crearPoligonoCirculo(
+    lat: Double,
+    lon: Double,
+    radioMetros: Double,
+    pasos: Int = 40
+): Polygon {
+    val radioTierra = 6_371_000.0
+    val latRad = Math.toRadians(lat)
+    val lonRad = Math.toRadians(lon)
+    val dRad = radioMetros / radioTierra
+    val puntos = ArrayList<Point>(pasos + 1)
+
+    for (i in 0..pasos) {
+        val angulo = 2.0 * Math.PI * i / pasos
+        val sinLat = sin(latRad) * cos(dRad) + cos(latRad) * sin(dRad) * cos(angulo)
+        val pLat = asin(sinLat.coerceIn(-1.0, 1.0))
+        val pLon = lonRad + atan2(
+            sin(angulo) * sin(dRad) * cos(latRad),
+            cos(dRad) - sin(latRad) * sin(pLat)
+        )
+        puntos.add(Point.fromLngLat(Math.toDegrees(pLon), Math.toDegrees(pLat)))
+    }
+    return Polygon.fromLngLats(listOf(puntos))
+}
+
+private fun crearBitmapSedeClases(
     context: Context,
     seleccionada: Boolean,
     colorOro: Int,
     colorPrimario: Int
-): Drawable {
+): Bitmap {
     val d = context.resources.displayMetrics.density
     val escala = if (seleccionada) 1.15f else 1f
     val w = (48 * d * escala).toInt().coerceAtLeast(36)
@@ -386,10 +647,10 @@ private fun crearDrawableSedeClases(
     val yTexto = cy - (paintLetra.descent() + paintLetra.ascent()) / 2f
     canvas.drawText("U", cx, yTexto, paintLetra)
 
-    return bitmap.toDrawable(context.resources)
+    return bitmap
 }
 
-private fun crearDrawableSantuario(
+private fun crearBitmapSantuario(
     context: Context,
     cantidad: Int,
     esLider: Boolean,
@@ -398,7 +659,7 @@ private fun crearDrawableSantuario(
     colorPrimario: Int,
     colorOro: Int,
     colorFondoCentro: Int
-): Drawable {
+): Bitmap {
     val d = context.resources.displayMetrics.density
     val escala = if (seleccionado) 1.16f else 1f
     val w = (46 * d * escala).toInt().coerceAtLeast(32)
@@ -466,10 +727,10 @@ private fun crearDrawableSantuario(
         canvas.drawCircle(cx + radioExterno * 0.68f, cy - radioExterno * 0.68f, 6.2f * d, paintCorona)
     }
 
-    return bitmap.toDrawable(context.resources)
+    return bitmap
 }
 
-private fun crearDrawableAventurero(
+private fun crearBitmapAventurero(
     context: Context,
     iniciales: String,
     esPro: Boolean,
@@ -477,7 +738,7 @@ private fun crearDrawableAventurero(
     seleccionado: Boolean,
     colorExito: Int,
     colorOro: Int
-): Drawable {
+): Bitmap {
     val d = context.resources.displayMetrics.density
     val escala = if (seleccionado) 1.15f else 1f
     val tam = (44 * d * escala).toInt().coerceAtLeast(34)
@@ -512,7 +773,7 @@ private fun crearDrawableAventurero(
         textAlign = Paint.Align.CENTER
     }
     val yTexto = cy - (paintTexto.descent() + paintTexto.ascent()) / 2f
-    canvas.drawText(iniciales.take(2).uppercase(), cx, yTexto, paintTexto)
+    canvas.drawText(iniciales.take(2).uppercase(Locale.ROOT), cx, yTexto, paintTexto)
 
     if (estudiandoAhora) {
         val paintBordeVivo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -527,14 +788,14 @@ private fun crearDrawableAventurero(
         canvas.drawCircle(px, py, 4.5f * d, paintVivo)
     }
 
-    return bitmap.toDrawable(context.resources)
+    return bitmap
 }
 
-private fun crearDrawableMiUbicacion(
+private fun crearBitmapMiUbicacion(
     context: Context,
     colorPrimario: Int,
     colorOro: Int
-): Drawable {
+): Bitmap {
     val d = context.resources.displayMetrics.density
     val tam = (30 * d).toInt().coerceAtLeast(24)
     val bitmap = Bitmap.createBitmap(tam, tam, Bitmap.Config.ARGB_8888)
@@ -562,5 +823,5 @@ private fun crearDrawableMiUbicacion(
     }
     canvas.drawCircle(cx, cy, tam * 0.08f, paintPunto)
 
-    return bitmap.toDrawable(context.resources)
+    return bitmap
 }

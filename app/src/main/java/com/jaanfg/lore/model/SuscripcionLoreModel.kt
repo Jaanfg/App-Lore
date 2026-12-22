@@ -79,6 +79,16 @@ enum class ContextoPaywallPro(
         subtituloEn = "Automatically silence notifications during sessions and earn +25% XP on completion.",
         destacadoEs = "Enfoque profundo con Modo Escudo Real, sonidos ambientales y +25% XP.",
         destacadoEn = "Deep focus with Royal Shield mode, ambient sounds, and +25% XP."
+    ),
+    ATLAS_PRO(
+        etiquetaSuperiorEs = "ATLAS VIVO PRO",
+        etiquetaSuperiorEn = "LIVE ATLAS PRO",
+        tituloEs = "Domina tu campus con el Atlas Pro",
+        tituloEn = "Master your campus with Live Atlas Pro",
+        subtituloEs = "Visualiza el Mapa de Calor de tus santuarios de estudio más productivos y protege tu asistencia con 1 Justificativo de Cátedra al mes.",
+        subtituloEn = "Unlock the Heatmap of your most productive study sanctuaries and protect attendance with 1 monthly Class Excuse.",
+        destacadoEs = "Mapa de Calor de Santuarios + 1 Justificativo de Cátedra mensual incluidos.",
+        destacadoEn = "Sanctuary Study Heatmap + 1 monthly Class Excuse included."
     )
 }
 
@@ -144,28 +154,34 @@ enum class PlanLorePro(
         productId = "lore_pro_mensual",
         tituloEs = "Plan Mensual",
         tituloEn = "Monthly Plan",
-        periodoEs = "Facturación cada mes",
-        periodoEn = "Billed monthly",
+        periodoEs = "Facturación cada mes · Cancela cuando quieras",
+        periodoEn = "Billed monthly · Cancel anytime",
         precioReferenciaEs = "$2.990 / mes",
-        precioReferenciaEn = "USD 2.99 / month"
+        precioReferenciaEn = "USD 2.99 / mo"
     ),
     SEMESTRAL(
         productId = "lore_pro_semestral",
         tituloEs = "Pase Semestral",
         tituloEn = "Semester Pass",
-        periodoEs = "Ideal para todo el semestre",
-        periodoEn = "Covers your whole semester",
+        periodoEs = "Ideal para todo el semestre · $1.665/mes",
+        periodoEn = "Covers your whole semester · $1.67/mo",
         precioReferenciaEs = "$9.990 / 6 meses",
-        precioReferenciaEn = "USD 9.99 / 6 months",
-        ),
+        precioReferenciaEn = "USD 9.99 / 6 mo",
+        etiquetaAhorroEs = "Ahorra 44%",
+        etiquetaAhorroEn = "Save 44%",
+        destacado = true
+    ),
     ANUAL(
         productId = "lore_pro_anual",
         tituloEs = "Plan Anual",
         tituloEn = "Annual Plan",
-        periodoEs = "Acceso completo los 12 meses",
-        periodoEn = "Full access for 12 months",
+        periodoEs = "Acceso completo 12 meses · $1.415/mes",
+        periodoEn = "Full access 12 months · $1.42/mo",
         precioReferenciaEs = "$16.990 / año",
-        precioReferenciaEn = "US$ 16.99 / year",
+        precioReferenciaEn = "USD 16.99 / yr",
+        etiquetaAhorroEs = "Mejor valor · -53%",
+        etiquetaAhorroEn = "Best value · -53%",
+        destacado = false
     );
 
     companion object {
@@ -202,6 +218,14 @@ object CatalogoBeneficiosLorePro {
             detalleFreeEn = "3 daily queries",
             detalleProEs = "Ilimitado",
             detalleProEn = "Unlimited"
+        ),
+        BeneficioLorePro(
+            tituloEs = "Atlas Vivo y Sello de Cátedra",
+            tituloEn = "Live Atlas & Class Seal",
+            detalleFreeEs = "Santuarios + Radar + Sello",
+            detalleFreeEn = "Sanctuaries + Radar + Seal",
+            detalleProEs = "Mapa de Calor + 1 Justificativo/mes",
+            detalleProEn = "Heatmap + 1 Excuse/month"
         ),
         BeneficioLorePro(
             tituloEs = "PDF y EPUB locales en Grimorio",

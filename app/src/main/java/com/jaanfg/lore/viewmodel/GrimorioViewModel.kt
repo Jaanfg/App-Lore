@@ -1,10 +1,12 @@
 package com.jaanfg.lore.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.jaanfg.lore.data.location.ResultadoUbicacion
 import com.jaanfg.lore.model.CronicaGrimorio
+import com.jaanfg.lore.model.FiltroBibliografia
 import com.jaanfg.lore.model.LibroReferencia
 import com.jaanfg.lore.repository.GrimorioRepository
 import com.jaanfg.lore.util.DocumentoImportadoGrimorio
@@ -26,8 +28,9 @@ data class GrimorioUiState(
     val errorGuardado: String? = null,
     val mensajeFeedback: String? = null,
 
-    // Estado de API externa (Open Library)
+    // Estado de búsqueda bibliográfica multi-fuente
     val ultimaConsultaApi: String = "",
+    val filtroBibliografia: FiltroBibliografia = FiltroBibliografia.TODO,
     val soloLibrosLeibles: Boolean = false,
     val buscandoLibros: Boolean = false,
     val busquedaApiRealizada: Boolean = false,
@@ -132,7 +135,7 @@ class GrimorioViewModel(
         return _uiState.value.cronicas.find { it.id == cronicaId }
     }
 
-    // CONSUMO DE API EXTERNA (Open Library)
+    // CONSUMO DE APIS MULTI-FUENTE (Google Books + OpenAlex + Gutendex)
 
     fun buscarLibros(consulta: String) {
         val termino = consulta.trim()
@@ -141,7 +144,7 @@ class GrimorioViewModel(
             _uiState.update {
                 it.copy(
                     buscandoLibros = false,
-                    errorApi = "Escribe un tema, asignatura o título para buscar en la biblioteca.",
+                    errorApi = "Escribe un tema, autor, título o paper para buscar.",
                     busquedaApiRealizada = false,
                     resultadosLibros = emptyList()
                 )
@@ -150,6 +153,7 @@ class GrimorioViewModel(
         }
 
         val soloLeibles = _uiState.value.soloLibrosLeibles
+        val filtro = _uiState.value.filtroBibliografia
         busquedaJob?.cancel()
         busquedaJob = viewModelScope.launch {
             _uiState.update {
@@ -161,7 +165,11 @@ class GrimorioViewModel(
                 )
             }
 
-            val resultado = repository.buscarLibrosEnApi(termino, soloLeibles)
+            val resultado = repository.buscarLibrosEnApi(
+                consulta = termino,
+                soloLeibles = soloLeibles,
+                filtro = filtro
+            )
             resultado.fold(
                 onSuccess = { libros ->
                     _uiState.update {
@@ -188,6 +196,15 @@ class GrimorioViewModel(
         }
     }
 
+    fun cambiarFiltroBibliografia(filtro: FiltroBibliografia) {
+        if (_uiState.value.filtroBibliografia == filtro) return
+        _uiState.update { it.copy(filtroBibliografia = filtro) }
+        val consultaPrevia = _uiState.value.ultimaConsultaApi
+        if (consultaPrevia.isNotBlank()) {
+            buscarLibros(consultaPrevia)
+        }
+    }
+
     fun cambiarFiltroSoloLeibles(soloLeibles: Boolean) {
         if (_uiState.value.soloLibrosLeibles == soloLeibles) return
         _uiState.update { it.copy(soloLibrosLeibles = soloLeibles) }
@@ -202,6 +219,20 @@ class GrimorioViewModel(
         if (consultaPrevia.isNotBlank()) {
             buscarLibros(consultaPrevia)
         }
+    }
+
+    suspend fun descargarRecursoParaLector(
+        context: Context,
+        uid: String,
+        libro: LibroReferencia,
+        onProgreso: (Int) -> Unit = {}
+    ): Result<DocumentoImportadoGrimorio> {
+        return repository.descargarRecursoALector(
+            context = context,
+            uid = uid,
+            libro = libro,
+            onProgreso = onProgreso
+        )
     }
 
     // HARDWARE GPS (Formulario de crónica)
@@ -525,6 +556,11 @@ class GrimorioViewModel(
                 libroCoverId = libro?.coverId,
                 libroIaId = libro?.iaId.orEmpty(),
                 libroAccesoEbook = libro?.accesoEbook.orEmpty(),
+                libroFuente = libro?.fuente.orEmpty(),
+                libroUrlPortada = libro?.urlPortada.orEmpty(),
+                libroUrlWeb = libro?.urlVistaWeb.orEmpty(),
+                libroUrlDescarga = libro?.urlDescargaDirecta.orEmpty(),
+                libroFormatoDescarga = libro?.formatoDescarga.orEmpty(),
                 latitud = latitud,
                 longitud = longitud,
                 documentoNombre = documentoNombre.trim(),
@@ -632,6 +668,7 @@ class GrimorioViewModel(
         _uiState.update {
             it.copy(
                 ultimaConsultaApi = "",
+                filtroBibliografia = FiltroBibliografia.TODO,
                 soloLibrosLeibles = false,
                 buscandoLibros = false,
                 busquedaApiRealizada = false,

@@ -2,8 +2,37 @@ package com.jaanfg.lore.model
 
 import com.google.firebase.firestore.Exclude
 
+enum class FiltroBibliografia(
+    val etiquetaEs: String,
+    val etiquetaEn: String
+) {
+    TODO("Todo", "All"),
+    LIBROS("Libros", "Books"),
+    PAPERS("Papers", "Papers"),
+    EPUB_GRATIS("EPUB gratis", "Free EPUB")
+}
+
+enum class FuenteBibliografia(
+    val clave: String,
+    val etiquetaEs: String,
+    val etiquetaEn: String
+) {
+    GOOGLE_BOOKS("GOOGLE_BOOKS", "Google Books", "Google Books"),
+    OPENALEX("OPENALEX", "Paper · OpenAlex", "Paper · OpenAlex"),
+    GUTENDEX("GUTENDEX", "EPUB gratis", "Free EPUB"),
+    OPEN_LIBRARY("OPEN_LIBRARY", "Open Library", "Open Library");
+
+    companion object {
+        fun desdeClave(clave: String): FuenteBibliografia {
+            return entries.firstOrNull { it.clave.equals(clave, ignoreCase = true) }
+                ?: OPEN_LIBRARY
+        }
+    }
+}
+
 /**
- * Representa un libro devuelto por la API externa de Open Library.
+ * Representa un libro, paper académico o EPUB gratuito devuelto por el buscador multi-fuente
+ * (Google Books, OpenAlex, Gutendex y respaldo Open Library).
  */
 data class LibroReferencia(
     val claveApi: String = "",
@@ -13,19 +42,35 @@ data class LibroReferencia(
     val temaPrincipal: String = "",
     val coverId: Int? = null,
     val iaId: String = "",
-    val accesoEbook: String = ""
+    val accesoEbook: String = "",
+    // Campos multi-fuente (Combo 2)
+    val fuente: String = FuenteBibliografia.OPEN_LIBRARY.clave,
+    val urlPortadaDirecta: String = "",
+    val urlWebDirecta: String = "",
+    val urlDescargaDirecta: String = "",
+    val formatoDescarga: String = "", // "EPUB" o "PDF"
+    val editorialORevista: String = ""
 ) {
     @get:Exclude
+    val fuenteEnum: FuenteBibliografia
+        get() = FuenteBibliografia.desdeClave(fuente)
+
+    @get:Exclude
     val urlPortada: String
-        get() = if (coverId != null && coverId > 0) {
-            "https://covers.openlibrary.org/b/id/$coverId-M.jpg"
-        } else {
-            ""
+        get() = when {
+            urlPortadaDirecta.isNotBlank() -> urlPortadaDirecta
+            coverId != null && coverId > 0 -> "https://covers.openlibrary.org/b/id/$coverId-M.jpg"
+            else -> ""
         }
 
     @get:Exclude
+    val tieneDescargaDirecta: Boolean
+        get() = urlDescargaDirecta.isNotBlank() && formatoDescarga.isNotBlank()
+
+    @get:Exclude
     val esLecturaLibre: Boolean
-        get() = accesoEbook.equals("public", ignoreCase = true) && iaId.isNotBlank()
+        get() = tieneDescargaDirecta ||
+                (accesoEbook.equals("public", ignoreCase = true) && iaId.isNotBlank())
 
     @get:Exclude
     val esPrestamoWeb: Boolean
@@ -33,25 +78,38 @@ data class LibroReferencia(
 
     @get:Exclude
     val tieneLecturaOnline: Boolean
-        get() = esLecturaLibre || esPrestamoWeb
+        get() = esLecturaLibre || esPrestamoWeb || urlWebDirecta.isNotBlank()
 
     @get:Exclude
     val urlLecturaOnline: String
-        get() = if (tieneLecturaOnline) "https://archive.org/details/$iaId" else ""
+        get() = when {
+            urlWebDirecta.isNotBlank() -> urlWebDirecta
+            (esLecturaLibre || esPrestamoWeb) && iaId.isNotBlank() -> "https://archive.org/details/$iaId"
+            else -> ""
+        }
 
     @get:Exclude
     val urlOpenLibrary: String
-        get() = if (claveApi.isNotBlank()) {
-            val ruta = if (claveApi.startsWith("/")) claveApi else "/$claveApi"
-            "https://openlibrary.org$ruta"
-        } else {
-            ""
+        get() = when {
+            urlWebDirecta.isNotBlank() -> urlWebDirecta
+            claveApi.startsWith("http", ignoreCase = true) -> claveApi
+            claveApi.isNotBlank() -> {
+                val ruta = if (claveApi.startsWith("/")) claveApi else "/$claveApi"
+                "https://openlibrary.org$ruta"
+            }
+            else -> ""
         }
+
+    @get:Exclude
+    val urlVistaWeb: String
+        get() = urlWebDirecta
+            .ifBlank { urlLecturaOnline }
+            .ifBlank { urlOpenLibrary }
 }
 
 /**
- * Vincula los datos del estudiante, el libro real obtenido de la API,
- * las coordenadas capturadas con el GPS y el documento PDF/EPUB adjunto.
+ * Vincula los datos del estudiante, la referencia bibliográfica (Google Books / OpenAlex /
+ * Gutendex / Open Library), las coordenadas GPS y el documento PDF/EPUB adjunto.
  */
 data class CronicaGrimorio(
     val id: String = "",
@@ -60,7 +118,7 @@ data class CronicaGrimorio(
     val asignatura: String = "",
     val notas: String = "",
     val nombreSantuario: String = "",
-    // Vínculo con la API externa (Open Library)
+    // Vínculo con APIs bibliográficas
     val libroClaveApi: String = "",
     val libroTitulo: String = "",
     val libroAutor: String = "",
@@ -68,6 +126,11 @@ data class CronicaGrimorio(
     val libroCoverId: Int? = null,
     val libroIaId: String = "",
     val libroAccesoEbook: String = "",
+    val libroFuente: String = "",
+    val libroUrlPortada: String = "",
+    val libroUrlWeb: String = "",
+    val libroUrlDescarga: String = "",
+    val libroFormatoDescarga: String = "",
     // Vínculo con el hardware GPS
     val latitud: Double? = null,
     val longitud: Double? = null,
@@ -90,6 +153,10 @@ data class CronicaGrimorio(
         get() = latitud != null && longitud != null
 
     @get:Exclude
+    val fuenteLibroEnum: FuenteBibliografia
+        get() = FuenteBibliografia.desdeClave(libroFuente)
+
+    @get:Exclude
     val porcentajeLectura: Float
         get() = if (progresoLecturaTotal <= 0) {
             0f
@@ -99,24 +166,28 @@ data class CronicaGrimorio(
 
     @get:Exclude
     val urlOpenLibrary: String
-        get() = if (libroClaveApi.isNotBlank()) {
-            val ruta = if (libroClaveApi.startsWith("/")) libroClaveApi else "/$libroClaveApi"
-            "https://openlibrary.org$ruta"
-        } else {
-            ""
+        get() = when {
+            libroUrlWeb.isNotBlank() -> libroUrlWeb
+            libroClaveApi.startsWith("http", ignoreCase = true) -> libroClaveApi
+            libroClaveApi.isNotBlank() -> {
+                val ruta = if (libroClaveApi.startsWith("/")) libroClaveApi else "/$libroClaveApi"
+                "https://openlibrary.org$ruta"
+            }
+            else -> ""
         }
 
     @get:Exclude
     val urlPortadaLibro: String
-        get() = if (libroCoverId != null && libroCoverId > 0) {
-            "https://covers.openlibrary.org/b/id/$libroCoverId-M.jpg"
-        } else {
-            ""
+        get() = when {
+            libroUrlPortada.isNotBlank() -> libroUrlPortada
+            libroCoverId != null && libroCoverId > 0 -> "https://covers.openlibrary.org/b/id/$libroCoverId-M.jpg"
+            else -> ""
         }
 
     @get:Exclude
     val esLecturaLibre: Boolean
-        get() = libroAccesoEbook.equals("public", ignoreCase = true) && libroIaId.isNotBlank()
+        get() = libroUrlDescarga.isNotBlank() ||
+                (libroAccesoEbook.equals("public", ignoreCase = true) && libroIaId.isNotBlank())
 
     @get:Exclude
     val esPrestamoWeb: Boolean
@@ -124,9 +195,13 @@ data class CronicaGrimorio(
 
     @get:Exclude
     val tieneLecturaOnline: Boolean
-        get() = esLecturaLibre || esPrestamoWeb
+        get() = esLecturaLibre || esPrestamoWeb || libroUrlWeb.isNotBlank()
 
     @get:Exclude
     val urlLecturaOnline: String
-        get() = if (tieneLecturaOnline) "https://archive.org/details/$libroIaId" else ""
+        get() = when {
+            libroUrlWeb.isNotBlank() -> libroUrlWeb
+            (esLecturaLibre || esPrestamoWeb) && libroIaId.isNotBlank() -> "https://archive.org/details/$libroIaId"
+            else -> ""
+        }
 }

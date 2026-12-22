@@ -21,6 +21,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -32,10 +33,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -156,6 +159,7 @@ fun AppNavigation(
     var rescateDescartadoSesion by remember(authState.uid) { mutableStateOf(false) }
     var habiaSidoProEnSesion by remember(authState.uid) { mutableStateOf(false) }
     var abrirReinoEnVivoDesdeWidget by remember { mutableStateOf(false) }
+    var abrirOraculoEnCombate by remember { mutableStateOf(false) }
     var filtroInicialMapa by remember { mutableStateOf(FiltroMapaReino.TODOS) }
     var bonoTerritorioSantuarioPendiente by remember(authState.uid) { mutableStateOf<String?>(null) }
 
@@ -230,6 +234,7 @@ fun AppNavigation(
             AlertaRachaScheduler.cancelar(context)
             SonidoAmbientalPlayer.detener()
             bonoTerritorioSantuarioPendiente = null
+            abrirOraculoEnCombate = false
             enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
             suscripcionViewModel.cerrarPaywall()
             LoreWidgetStateStore.guardarYActualizarWidget(
@@ -735,6 +740,10 @@ fun AppNavigation(
                                     .filter { it.tieneDocumentoAdjunto }
                                     .maxByOrNull { maxOf(it.fechaActualizacion, it.fechaCreacion) }
                             }
+                            val sedeConfigurada = mapaState.estadoCatedra.sede != null
+                            val selloPendiente = sedeConfigurada &&
+                                    mapaState.estadoCatedra.diasCumplidosSemana < mapaState.estadoCatedra.metaSemanal
+
                             InicioScreen(
                                 uiState = uiState,
                                 nombreSaludo = authState.nombreSaludo,
@@ -758,14 +767,27 @@ fun AppNavigation(
                                 onIrAPerfil = { navController.navigate(Rutas.PERFIL) },
                                 onIrARecompensas = { navController.navigate(Rutas.RECOMPENSAS) },
                                 onIrAAsignaturas = { navController.navigate(Rutas.ASIGNATURAS) },
-                                onIrAOraculo = { navController.navigate(Rutas.ORACULO) },
+                                onIrAOraculo = {
+                                    abrirOraculoEnCombate = false
+                                    navController.navigate(Rutas.ORACULO)
+                                },
                                 onIrAReinoSaber = {
                                     abrirReinoEnVivoDesdeWidget = false
                                     navController.navigate(Rutas.REINO_SABER)
                                 },
                                 onAbrirMision = { navController.navigate(Rutas.crearRutaDetalle(it)) },
                                 onAbrirLectura = { navController.navigate(crearRutaLectorGrimorio(it)) },
-                                onCrearMision = { navController.navigate(Rutas.FORMULARIO_NUEVO) }
+                                onCrearMision = { navController.navigate(Rutas.FORMULARIO_NUEVO) },
+                                companerosEnVivoCount = enfoqueAvanzadoState.companerosEnVivo.size,
+                                sedeCatedraConfigurada = sedeConfigurada,
+                                selloCatedraHoyPendiente = selloPendiente,
+                                onIrAAtlas = { abrirAtlasVivo(FiltroMapaReino.TODOS) },
+                                onIrAEnVivo = {
+                                    abrirReinoEnVivoDesdeWidget = true
+                                    navController.navigate(Rutas.REINO_SABER) {
+                                        launchSingleTop = true
+                                    }
+                                }
                             )
                         }
 
@@ -819,7 +841,7 @@ fun AppNavigation(
                                 onAlternarCalorPro = {
                                     mapaReinoViewModel.alternarMapaCalorPro(
                                         esPro = suscripcionState.esPro,
-                                        onAbrirPaywall = { suscripcionViewModel.abrirPaywall(ContextoPaywallPro.MODO_ESCUDO) }
+                                        onAbrirPaywall = { suscripcionViewModel.abrirPaywall(ContextoPaywallPro.ATLAS_PRO) }
                                     )
                                 },
                                 onSeleccionarElemento = { mapaReinoViewModel.seleccionarElemento(it) },
@@ -901,7 +923,9 @@ fun AppNavigation(
                                             )
                                         }
                                         if (res.llavesGanadas > 0) {
-                                            appViewModel.aplicarMovimientoTablero(0, res.llavesGanadas)
+                                            coroutineScope.launch {
+                                                appViewModel.aplicarMovimientoTablero(0, res.llavesGanadas)
+                                            }
                                         }
                                         if (res.dadosGanados > 0) {
                                             tableroViewModel.otorgarDadosSelloCatedra(
@@ -915,7 +939,7 @@ fun AppNavigation(
                                     mapaReinoViewModel.usarJustificativoPro(
                                         context = context,
                                         esPro = suscripcionState.esPro,
-                                        onAbrirPaywall = { suscripcionViewModel.abrirPaywall(ContextoPaywallPro.MODO_ESCUDO) }
+                                        onAbrirPaywall = { suscripcionViewModel.abrirPaywall(ContextoPaywallPro.ATLAS_PRO) }
                                     )
                                 },
                                 onIniciarBloqueTerritorio = { pin ->
@@ -1231,7 +1255,8 @@ fun AppNavigation(
                                 uiState.nivelActual,
                                 asignaturasState.nombresCursando,
                                 uiState.misiones,
-                                grimorioState.lugarActualDetectado
+                                grimorioState.lugarActualDetectado,
+                                oraculoState.enfoquePrompt
                             ) {
                                 val ramosDetectados = asignaturasState.nombresCursando.ifEmpty {
                                     uiState.misiones.map { it.asignatura }.filter { it.isNotBlank() }.distinct()
@@ -1245,7 +1270,8 @@ fun AppNavigation(
                                     nivelActual = uiState.nivelActual,
                                     asignaturasCursando = ramosDetectados,
                                     entregasProximas = entregas,
-                                    lugarActual = grimorioState.lugarActualDetectado
+                                    lugarActual = grimorioState.lugarActualDetectado,
+                                    enfoquePrompt = oraculoState.enfoquePrompt
                                 )
                             }
 
@@ -1277,7 +1303,13 @@ fun AppNavigation(
                                 },
                                 onIrALorePro = { navController.navigate(Rutas.LORE_PRO) },
                                 onLimpiarMensajes = { oraculoViewModel.limpiarMensajes() },
-                                onVolver = { navController.popBackStack() }
+                                onVolver = {
+                                    abrirOraculoEnCombate = false
+                                    navController.popBackStack()
+                                },
+                                onActualizarEnfoque = { oraculoViewModel.actualizarEnfoquePrompt(it) },
+                                onIrAGrimorioNuevo = { navController.navigate(Rutas.GRIMORIO_NUEVO) },
+                                pestanaInicialCombate = abrirOraculoEnCombate
                             )
                         }
 
@@ -1493,6 +1525,19 @@ fun AppNavigation(
                                 },
                                 onAbrirMapaSantuarios = {
                                     abrirAtlasVivo(FiltroMapaReino.SANTUARIOS)
+                                },
+                                onPracticarConIa = { cronica ->
+                                    oraculoViewModel.cargarPreferenciasSiFalta(context)
+                                    val puedeConsultar = suscripcionState.esPro || oraculoState.puedeConsultarHoy
+                                    if (puedeConsultar) {
+                                        abrirOraculoEnCombate = true
+                                        oraculoViewModel.iniciarCombatePreguntas(context, cronica)
+                                        navController.navigate(Rutas.ORACULO) {
+                                            launchSingleTop = true
+                                        }
+                                    } else {
+                                        suscripcionViewModel.abrirPaywall(ContextoPaywallPro.LIMITE_ORACULO_IA)
+                                    }
                                 }
                             )
                         }
@@ -1537,7 +1582,16 @@ fun AppNavigation(
                                 },
                                 onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
                                 onVolver = { navController.popBackStack() },
-                                onCambiarSoloLeibles = { grimorioViewModel.cambiarFiltroSoloLeibles(it) }
+                                onCambiarSoloLeibles = { grimorioViewModel.cambiarFiltroSoloLeibles(it) },
+                                onCambiarFiltroBibliografia = { grimorioViewModel.cambiarFiltroBibliografia(it) },
+                                onDescargarRecursoALector = { libro, onProgreso ->
+                                    grimorioViewModel.descargarRecursoParaLector(
+                                        context = context,
+                                        uid = authState.uid,
+                                        libro = libro,
+                                        onProgreso = onProgreso
+                                    )
+                                }
                             )
                         }
 
@@ -1585,7 +1639,16 @@ fun AppNavigation(
                                 },
                                 onLimpiarEstadoFormulario = { grimorioViewModel.limpiarEstadoFormulario() },
                                 onVolver = { navController.popBackStack() },
-                                onCambiarSoloLeibles = { grimorioViewModel.cambiarFiltroSoloLeibles(it) }
+                                onCambiarSoloLeibles = { grimorioViewModel.cambiarFiltroSoloLeibles(it) },
+                                onCambiarFiltroBibliografia = { grimorioViewModel.cambiarFiltroBibliografia(it) },
+                                onDescargarRecursoALector = { libro, onProgreso ->
+                                    grimorioViewModel.descargarRecursoParaLector(
+                                        context = context,
+                                        uid = authState.uid,
+                                        libro = libro,
+                                        onProgreso = onProgreso
+                                    )
+                                }
                             )
                         }
 
@@ -1798,6 +1861,7 @@ fun AppNavigation(
                                     AlertaRachaScheduler.cancelar(context)
                                     SonidoAmbientalPlayer.detener()
                                     bonoTerritorioSantuarioPendiente = null
+                                    abrirOraculoEnCombate = false
                                     enfoqueAvanzadoViewModel.detenerBloqueVivo(context)
                                     suscripcionViewModel.cerrarPaywall()
                                     authViewModel.eliminarCuenta(
@@ -1823,6 +1887,7 @@ fun AppNavigation(
                                 onCambiarNombreUsuario = { authViewModel.cambiarNombreUsuario(it) },
                                 onVerificarUsuario = { authViewModel.verificarDisponibilidadUsuario(it) },
                                 onResetearDisponibilidad = { authViewModel.resetearDisponibilidadUsuario() },
+                                onIrARecompensas = { navController.navigate(Rutas.RECOMPENSAS) },
                                 onCerrarSesion = cerrarSesionSeguro,
                                 onVolver = { navController.popBackStack() }
                             )
@@ -1979,10 +2044,13 @@ private fun LoreBottomNavigationBar(
     onSeleccionar: (String) -> Unit
 ) {
     val colores = LocalLoreColors.current
+    val feedback = LocalLoreFeedback.current
+    val reducir = LocalLorePreferencias.current.reducirAnimaciones
+
     Column(modifier = Modifier.fillMaxWidth()) {
         HorizontalDivider(
             thickness = colores.bordeSutilDp.dp,
-            color = colores.borde
+            color = colores.borde.copy(alpha = 0.7f)
         )
         NavigationBar(
             containerColor = colores.superficie,
@@ -1991,9 +2059,34 @@ private fun LoreBottomNavigationBar(
         ) {
             pestanas.forEach { pestana ->
                 val seleccionada = rutaActual == pestana.ruta
+                val escalaIcono by animateFloatAsState(
+                    targetValue = if (seleccionada && !reducir) 1.10f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "escalaNav_${pestana.ruta}"
+                )
+
+                val colorIndicador = when (pestana.ruta) {
+                    Rutas.GRIMORIO -> colores.grimorioSuave
+                    Rutas.TABLERO -> colores.acentoOroSuave
+                    else -> colores.primarioSuave
+                }
+                val colorSeleccionado = when (pestana.ruta) {
+                    Rutas.GRIMORIO -> colores.grimorio
+                    Rutas.TABLERO -> if (colores.esModoNocturno) colores.acentoOro else colores.primario
+                    else -> colores.primario
+                }
+
                 NavigationBarItem(
                     selected = seleccionada,
-                    onClick = { onSeleccionar(pestana.ruta) },
+                    onClick = {
+                        if (!seleccionada) {
+                            feedback.vibrar(PatronHapticoLore.LIGERO)
+                            onSeleccionar(pestana.ruta)
+                        }
+                    },
                     alwaysShowLabel = true,
                     icon = {
                         BadgedBox(
@@ -2006,12 +2099,20 @@ private fun LoreBottomNavigationBar(
                                         ) {
                                             Text(
                                                 text = if (notificacionesGremio > 99) "99+" else "$notificacionesGremio",
-                                                style = MaterialTheme.typography.labelSmall
+                                                style = MaterialTheme.typography.labelSmall.conNumerosTabulares()
                                             )
                                         }
                                     }
                                     pestana.ruta == Rutas.TABLERO && dadosDisponibles > 0 -> {
-                                        Badge(containerColor = colores.acentoOro)
+                                        Badge(
+                                            containerColor = colores.rachaLlama,
+                                            contentColor = colores.sobreRachaLlama
+                                        ) {
+                                            Text(
+                                                text = if (dadosDisponibles > 9) "9+" else "$dadosDisponibles",
+                                                style = MaterialTheme.typography.labelSmall.conNumerosTabulares()
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2019,7 +2120,9 @@ private fun LoreBottomNavigationBar(
                             Icon(
                                 imageVector = pestana.icono,
                                 contentDescription = loreTexto(pestana.etiquetaEs, pestana.etiquetaEn),
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .scale(escalaIcono)
                             )
                         }
                     },
@@ -2027,15 +2130,16 @@ private fun LoreBottomNavigationBar(
                         Text(
                             text = loreTexto(pestana.etiquetaEs, pestana.etiquetaEn),
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (seleccionada) FontWeight.ExtraBold else FontWeight.SemiBold,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = colores.primario,
-                        selectedTextColor = colores.primario,
-                        indicatorColor = colores.primarioSuave,
+                        selectedIconColor = colorSeleccionado,
+                        selectedTextColor = colorSeleccionado,
+                        indicatorColor = colorIndicador,
                         unselectedIconColor = colores.textoSecundario,
                         unselectedTextColor = colores.textoSecundario
                     )
@@ -2047,36 +2151,36 @@ private fun LoreBottomNavigationBar(
 
 @Composable
 private fun NotificacionNivelBanner(nivel: Int, onCerrar: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = LorePurpuraReal),
-        border = BorderStroke(2.dp, LoreOroMedieval),
-        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
+    val colores = LocalLoreColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(LoreRadios.Tarjeta))
+            .background(Brush.horizontalGradient(listOf(colores.primarioHero, colores.primarioHeroFin)))
+            .border(1.8.dp, colores.acentoOro, RoundedCornerShape(LoreRadios.Tarjeta))
+            .padding(14.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(LoreOroMedieval.copy(alpha = 0.25f)),
+                    .clip(CircleShape)
+                    .background(colores.acentoOro.copy(alpha = 0.24f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(LoreIcons.Estrellas, loreTexto("Nivel alcanzado", "Level reached"), tint = LoreOroMedieval, modifier = Modifier.size(28.dp))
+                Icon(LoreIcons.Estrellas, loreTexto("Nivel alcanzado", "Level reached"), tint = colores.acentoOro, modifier = Modifier.size(26.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(loreTexto("ASCENSO DE NIVEL", "LEVEL UP"), style = MaterialTheme.typography.labelSmall, color = LoreAmbarClaro)
+                Text(loreTexto("ASCENSO DE NIVEL", "LEVEL UP"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, color = colores.acentoOro)
                 Text(loreTexto("Has alcanzado el Nivel $nivel", "You reached Level $nivel"), style = MaterialTheme.typography.titleSmall, color = Color.White)
                 Text(loreTexto("Tu poder también sube frente a los Jefes de la Ciudadela", "Your strength against Citadel Bosses also grows"), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
             }
             IconButton(onClick = onCerrar) {
-                Icon(LoreIcons.Cerrar, loreTexto("Cerrar notificación", "Close notification"), tint = Color.White.copy(alpha = 0.8f))
+                Icon(LoreIcons.Cerrar, loreTexto("Cerrar notificación", "Close notification"), tint = Color.White.copy(alpha = 0.85f))
             }
         }
     }
@@ -2087,45 +2191,43 @@ private fun NotificacionTrofeoBanner(logro: LogroTrofeo, onAbrirRecompensas: () 
     val colorTrofeo = when (logro.rango) {
         RangoTrofeo.BRONCE -> RankBronze
         RangoTrofeo.PLATA -> RankSilver
-        RangoTrofeo.ORO -> RankGold
+        RangoTrofeo.ORO -> LoreOroElectrico
     }
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable { onAbrirRecompensas() },
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = LoreTintaNoche),
-        border = BorderStroke(2.dp, colorTrofeo),
-        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
+            .clip(RoundedCornerShape(LoreRadios.Tarjeta))
+            .background(LoreTintaNoche)
+            .border(1.8.dp, colorTrofeo, RoundedCornerShape(LoreRadios.Tarjeta))
+            .clickable { onAbrirRecompensas() }
+            .padding(14.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(CircleShape)
                     .background(colorTrofeo.copy(alpha = 0.22f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(LoreIcons.Trofeo, loreTexto("Trofeo desbloqueado", "Trophy unlocked"), tint = colorTrofeo, modifier = Modifier.size(28.dp))
+                Icon(LoreIcons.Trofeo, loreTexto("Trofeo desbloqueado", "Trophy unlocked"), tint = colorTrofeo, modifier = Modifier.size(26.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = loreTexto("LOGRO CUMPLIDO • TROFEO DE ${logro.rango.etiqueta.uppercase()}", "ACHIEVEMENT UNLOCKED • ${logro.rango.etiqueta.uppercase()} TROPHY"),
+                    text = loreTexto("LOGRO CUMPLIDO • ${logro.rango.etiqueta.uppercase()}", "ACHIEVEMENT • ${logro.rango.etiqueta.uppercase()}"),
                     style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
                     color = colorTrofeo
                 )
                 Text(logro.titulo, style = MaterialTheme.typography.titleSmall, color = Color.White)
-                Text(loreTexto("Toca para ver tu vitrina de trofeos", "Tap to open your trophy showcase"), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.75f))
+                Text(loreTexto("Toca para ver tu vitrina de trofeos", "Tap to open your trophy showcase"), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f))
             }
             IconButton(onClick = onCerrar) {
-                Icon(LoreIcons.Cerrar, loreTexto("Cerrar notificación", "Close notification"), tint = Color.White.copy(alpha = 0.8f))
+                Icon(LoreIcons.Cerrar, loreTexto("Cerrar notificación", "Close notification"), tint = Color.White.copy(alpha = 0.85f))
             }
         }
     }
@@ -2158,7 +2260,7 @@ private fun DialogoAnimacionLlave(reducirAnimaciones: Boolean, onCerrar: () -> U
 
     Dialog(onDismissRequest = onCerrar) {
         Card(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(LoreRadios.Hero),
             colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
             border = BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro),
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
@@ -2191,21 +2293,15 @@ private fun DialogoAnimacionLlave(reducirAnimaciones: Boolean, onCerrar: () -> U
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Button(
+                LoreExpressivePrimaryButton(
+                    texto = loreTexto("Guardar en Inventario", "Store in Inventory"),
+                    altura = 48.dp,
                     onClick = {
                         feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
                         onCerrar()
                     },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primarioHero,
-                        contentColor = colores.sobrePrimarioHero
-                    ),
-                    border = BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro),
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(loreTexto("Guardar en Inventario", "Store in Inventory"), style = MaterialTheme.typography.labelLarge)
-                }
+                )
             }
         }
     }
@@ -2242,7 +2338,7 @@ private fun DialogoAnimacionCofre(mensajeRecompensa: String, reducirAnimaciones:
 
     Dialog(onDismissRequest = { if (cofreAbierto) onCerrar() }) {
         Card(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(LoreRadios.Hero),
             colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
             border = BorderStroke(colores.bordeDestacadoDp.dp, if (cofreAbierto) colores.acentoOro else colores.primario),
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
@@ -2287,17 +2383,19 @@ private fun DialogoAnimacionCofre(mensajeRecompensa: String, reducirAnimaciones:
                 )
                 if (cofreAbierto) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Button(
+                    LoreExpressivePrimaryButton(
+                        texto = loreTexto("Reclamar Recompensa", "Claim Reward"),
+                        colorInicio = colores.acentoOro,
+                        colorFin = LoreOroElectrico,
+                        colorContenido = colores.sobreAcentoOro,
+                        colorBordeDestacado = null,
+                        altura = 48.dp,
                         onClick = {
                             feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
                             onCerrar()
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colores.acentoOro, contentColor = colores.sobreAcentoOro),
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(loreTexto("Reclamar Recompensa", "Claim Reward"), style = MaterialTheme.typography.labelLarge)
-                    }
+                    )
                 }
             }
         }

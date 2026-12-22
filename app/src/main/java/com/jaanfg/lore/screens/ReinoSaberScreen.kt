@@ -54,6 +54,7 @@ import com.jaanfg.lore.audio.SonidoAmbientalPlayer
 import com.jaanfg.lore.components.SelectorPaletaWrappedCard
 import com.jaanfg.lore.model.ContextoPaywallPro
 import com.jaanfg.lore.model.DatosLoreWrapped
+import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.model.PaletaLoreWrapped
 import com.jaanfg.lore.model.ParticipanteLiga
 import com.jaanfg.lore.nfc.EventoLecturaNfc
@@ -103,6 +104,7 @@ fun ReinoSaberScreen(
     val colores = LocalLoreColors.current
     val planLore = LocalLorePlan.current
     val esPro = planLore.esPro
+    val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val feedback = LocalLoreFeedback.current
@@ -190,7 +192,7 @@ fun ReinoSaberScreen(
                             }
                         }
                     )
-                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde.copy(alpha = 0.7f))
                 }
             }
         ) { paddingValues ->
@@ -201,57 +203,29 @@ fun ReinoSaberScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(13.dp),
-                    color = colores.superficieSutil,
-                    border = BorderStroke(bordeSutil, colores.borde)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        listOf(
-                            PestanaReinoSaber.LIGA to loreTexto("Liga", "League"),
-                            PestanaReinoSaber.JEFE_MUNDIAL to loreTexto("Jefe", "Boss"),
-                            PestanaReinoSaber.EN_VIVO to loreTexto("En Vivo", "Live"),
-                            PestanaReinoSaber.WRAPPED to loreTexto("Wrapped", "Wrapped")
-                        ).forEach { (tab, etiqueta) ->
-                            val seleccionada = pestanaActiva == tab
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (seleccionada) colores.primarioHero else Color.Transparent)
-                                    .then(
-                                        if (seleccionada) Modifier.border(1.dp, colores.acentoOro, RoundedCornerShape(10.dp))
-                                        else Modifier
-                                    )
-                                    .clickable {
-                                        feedback.vibrar(PatronHapticoLore.LIGERO)
-                                        pestanaActiva = tab
-                                    }
-                                    .padding(vertical = 9.dp, horizontal = 3.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = etiqueta,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (seleccionada) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (seleccionada) colores.sobrePrimarioHero else colores.textoSecundario,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                LoreConnectedButtonGroup(
+                    opciones = PestanaReinoSaber.entries,
+                    seleccionada = pestanaActiva,
+                    etiqueta = { tab ->
+                        when (tab) {
+                            PestanaReinoSaber.LIGA -> if (esIngles) "League" else "Liga"
+                            PestanaReinoSaber.JEFE_MUNDIAL -> if (esIngles) "Boss" else "Jefe"
+                            PestanaReinoSaber.EN_VIVO -> if (esIngles) "Live" else "En Vivo"
+                            PestanaReinoSaber.WRAPPED -> "Wrapped"
                         }
-                    }
-                }
+                    },
+                    onSeleccionar = { tab ->
+                        feedback.vibrar(PatronHapticoLore.LIGERO)
+                        pestanaActiva = tab
+                    },
+                    colorActivoFondo = colores.primarioHero,
+                    colorActivoTexto = colores.sobrePrimarioHero
+                )
 
                 if (mensajeFeedback != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.exitoSuave,
                         border = BorderStroke(bordeDestacado, colores.exito)
                     ) {
@@ -404,59 +378,50 @@ private fun SeccionEnfoqueVivoYNfc(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = if (srv.activo) colores.primarioHero else colores.superficie
-            ),
-            border = BorderStroke(
-                width = if (srv.activo) bordeDestacado else bordeSutil,
-                color = if (srv.activo) colores.acentoOro else colores.borde
-            )
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        if (srv.activo) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(LoreRadios.Hero))
+                    .background(Brush.linearGradient(listOf(colores.primarioHero, colores.primarioHeroFin)))
+                    .border(bordeDestacado, colores.acentoOro, RoundedCornerShape(LoreRadios.Hero))
+                    .padding(18.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = LoreIcons.Temporizador,
-                            contentDescription = null,
-                            tint = if (srv.activo) colores.acentoOro else colores.primario
-                        )
-                        Text(
-                            text = loreTexto("Enfoque en Vivo", "Live Lockscreen Focus"),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (srv.activo) colores.sobrePrimarioHero else colores.textoPrincipal
-                        )
-                    }
-                    if (srv.activo && srv.escudoRealActivo) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = colores.acentoOro.copy(alpha = 0.24f),
-                            border = BorderStroke(1.dp, colores.acentoOro)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
+                            Icon(LoreIcons.Temporizador, null, tint = colores.acentoOro)
                             Text(
-                                text = loreTexto("Escudo Real", "DND Shield"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colores.acentoOro,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                text = loreTexto("Enfoque en Vivo", "Live Lockscreen Focus"),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colores.sobrePrimarioHero
                             )
                         }
+                        if (srv.escudoRealActivo) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colores.acentoOro.copy(alpha = 0.24f),
+                                border = BorderStroke(1.dp, colores.acentoOro)
+                            ) {
+                                Text(
+                                    text = loreTexto("Escudo Real", "DND Shield"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = colores.acentoOro,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                     }
-                }
 
-                if (srv.activo) {
                     val tiempo = String.format(
                         Locale.US,
                         "%02d:%02d",
@@ -465,7 +430,7 @@ private fun SeccionEnfoqueVivoYNfc(
                     )
                     Text(
                         text = tiempo,
-                        style = MaterialTheme.typography.displaySmall.conNumerosTabulares(),
+                        style = MaterialTheme.typography.displayMedium.conNumerosTabulares(),
                         fontWeight = FontWeight.ExtraBold,
                         color = colores.acentoOro,
                         textAlign = TextAlign.Center,
@@ -480,7 +445,7 @@ private fun SeccionEnfoqueVivoYNfc(
                                 .joinToString(" · ")
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = colores.sobrePrimarioHero.copy(alpha = 0.88f),
+                        color = colores.sobrePrimarioHero.copy(alpha = 0.90f),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -488,7 +453,8 @@ private fun SeccionEnfoqueVivoYNfc(
                         progreso = srv.progreso,
                         alto = 9.dp,
                         colorIndicador = colores.acentoOro,
-                        colorRiel = colores.sobrePrimarioHero.copy(alpha = 0.22f)
+                        colorRiel = colores.sobrePrimarioHero.copy(alpha = 0.22f),
+                        degradadoIndicador = Brush.horizontalGradient(listOf(colores.acentoOro, LoreOroElectrico))
                     )
                     Text(
                         text = loreTexto(
@@ -502,23 +468,50 @@ private fun SeccionEnfoqueVivoYNfc(
                     )
                     OutlinedButton(
                         onClick = onDetenerBloque,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         border = BorderStroke(1.5.dp, colores.acentoOro),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
                     ) {
                         Icon(Icons.Rounded.Stop, null, tint = colores.acentoOro, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(loreTexto("Detener sesión", "Stop session"), color = colores.sobrePrimarioHero)
+                        Text(loreTexto("Detener sesión", "Stop session"), color = colores.sobrePrimarioHero, fontWeight = FontWeight.ExtraBold)
                     }
-                } else {
-                    Text(
-                        text = loreTexto(
-                            "Corre en segundo plano con barra en tiempo real en la pantalla de bloqueo y silencia distracciones con Escudo Real.",
-                            "Runs in the background with a live lockscreen bar and silences distractions with Royal Shield."
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colores.textoSecundario
-                    )
+                }
+            }
+        } else {
+            LoreExpressiveCard(
+                modifier = Modifier.fillMaxWidth(),
+                radio = LoreRadios.Hero,
+                elevacion = 2.dp
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(shape = CircleShape, color = colores.primarioSuave) {
+                            Icon(LoreIcons.Temporizador, null, tint = colores.primario, modifier = Modifier.padding(8.dp).size(20.dp))
+                        }
+                        Column {
+                            Text(
+                                text = loreTexto("Enfoque en Vivo", "Live Lockscreen Focus"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = colores.textoPrincipal
+                            )
+                            Text(
+                                text = loreTexto(
+                                    "Barra en pantalla de bloqueo + Escudo Real sin distracciones",
+                                    "Live lockscreen progress + Royal Shield DND"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colores.textoSecundario
+                            )
+                        }
+                    }
 
                     if (asignaturasCursando.isNotEmpty()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -527,19 +520,29 @@ private fun SeccionEnfoqueVivoYNfc(
                                 FilterChip(
                                     selected = activo,
                                     onClick = { onSeleccionarAsignatura(ramo) },
+                                    shape = CircleShape,
                                     label = {
                                         Text(
                                             text = ramo,
                                             style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (activo) FontWeight.ExtraBold else FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = colores.superficieSutil,
+                                        containerColor = colores.grimorioSuave.copy(alpha = 0.65f),
                                         labelColor = colores.textoPrincipal,
-                                        selectedContainerColor = colores.primarioHero,
-                                        selectedLabelColor = colores.sobrePrimarioHero
+                                        selectedContainerColor = colores.grimorio,
+                                        selectedLabelColor = Color.White
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = activo,
+                                        borderColor = colores.grimorio.copy(alpha = 0.35f),
+                                        selectedBorderColor = colores.grimorio,
+                                        borderWidth = 1.dp,
+                                        selectedBorderWidth = 1.5.dp
                                     )
                                 )
                             }
@@ -548,11 +551,11 @@ private fun SeccionEnfoqueVivoYNfc(
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.superficieSutil,
                         border = BorderStroke(
                             width = if (!esPro) 1.dp else bordeSutil,
-                            color = if (!esPro) colores.acentoOro.copy(alpha = 0.7f) else colores.borde
+                            color = if (!esPro) colores.acentoOro.copy(alpha = 0.7f) else colores.borde.copy(alpha = 0.65f)
                         )
                     ) {
                         Row(
@@ -577,16 +580,13 @@ private fun SeccionEnfoqueVivoYNfc(
                                         color = colores.textoPrincipal
                                     )
                                     if (!esPro) {
-                                        Surface(
-                                            shape = RoundedCornerShape(5.dp),
-                                            color = colores.acentoOro
-                                        ) {
+                                        Surface(shape = CircleShape, color = colores.acentoOro) {
                                             Text(
                                                 text = "PRO",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = colores.sobreAcentoOro,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
                                             )
                                         }
                                     }
@@ -619,16 +619,16 @@ private fun SeccionEnfoqueVivoYNfc(
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.superficieSutil,
-                        border = BorderStroke(bordeSutil, colores.borde)
+                        border = BorderStroke(bordeSutil, colores.borde.copy(alpha = 0.65f))
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Rounded.Groups, null, tint = colores.exito, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Groups, null, tint = colores.grimorio, modifier = Modifier.size(20.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = loreTexto("Presencia en vivo (Body Doubling)", "Live Study Presence"),
@@ -652,28 +652,22 @@ private fun SeccionEnfoqueVivoYNfc(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(
+                        LoreExpressivePrimaryButton(
+                            texto = "25 min",
+                            icono = Icons.Rounded.PlayArrow,
+                            altura = 48.dp,
                             onClick = { onIniciarBloque("Enfoque Estándar (25 min)", 25 * 60) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colores.primarioHero,
-                                contentColor = colores.sobrePrimarioHero
-                            ),
-                            border = BorderStroke(1.dp, colores.acentoOro),
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("25 min", style = MaterialTheme.typography.labelLarge)
-                        }
-                        OutlinedButton(
+                        )
+                        LoreExpressiveTonalButton(
+                            texto = "50 min",
+                            colorFondo = colores.primarioSuave,
+                            colorContenido = colores.primario,
+                            colorBorde = colores.primario.copy(alpha = 0.45f),
+                            altura = 48.dp,
                             onClick = { onIniciarBloque("Enfoque Profundo (50 min)", 50 * 60) },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(bordeDestacado, colores.primario),
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Text("50 min", style = MaterialTheme.typography.labelLarge, color = colores.primario)
-                        }
+                        )
                     }
 
                     if (esDebug) {
@@ -693,18 +687,14 @@ private fun SeccionEnfoqueVivoYNfc(
         }
 
         // Sonidos Ambientales de Estudio (Lluvia / Biblioteca · Exclusivo Lore Pro)
-        Card(
+        LoreExpressiveCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(
-                width = if (ambienteActivo != AmbienteEstudioLore.SILENCIO) bordeDestacado else bordeSutil,
-                color = if (ambienteActivo != AmbienteEstudioLore.SILENCIO) colores.acentoOro else colores.borde
-            )
+            destacada = ambienteActivo != AmbienteEstudioLore.SILENCIO,
+            colorBordeDestacado = colores.acentoOro
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth().padding(15.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -724,20 +714,18 @@ private fun SeccionEnfoqueVivoYNfc(
                         Text(
                             text = loreTexto("Ambiente de estudio", "Study Ambience"),
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
                             color = colores.textoPrincipal
                         )
                     }
                     if (!esPro) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = colores.acentoOro
-                        ) {
+                        Surface(shape = CircleShape, color = colores.acentoOro) {
                             Text(
                                 text = "LORE PRO",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = colores.sobreAcentoOro,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -745,7 +733,7 @@ private fun SeccionEnfoqueVivoYNfc(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     AmbienteEstudioLore.entries.forEach { ambiente ->
                         val bloqueado = ambiente != AmbienteEstudioLore.SILENCIO && !esPro
@@ -759,17 +747,17 @@ private fun SeccionEnfoqueVivoYNfc(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(RoundedCornerShape(LoreRadios.Campo))
                                 .clickable { onSeleccionarAmbiente(ambiente) },
-                            shape = RoundedCornerShape(11.dp),
+                            shape = RoundedCornerShape(LoreRadios.Campo),
                             color = if (seleccionado) colores.primarioHero else colores.superficieSutil,
                             border = BorderStroke(
                                 width = if (seleccionado) 1.5.dp else bordeSutil,
-                                color = if (seleccionado) colores.acentoOro else colores.borde
+                                color = if (seleccionado) colores.acentoOro else colores.borde.copy(alpha = 0.7f)
                             )
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -786,7 +774,7 @@ private fun SeccionEnfoqueVivoYNfc(
                                 Text(
                                     text = loreTexto(ambiente.tituloEs, ambiente.tituloEn),
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
+                                    fontWeight = if (seleccionado) FontWeight.ExtraBold else FontWeight.Medium,
                                     color = if (seleccionado) colores.sobrePrimarioHero else colores.textoPrincipal,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -800,38 +788,34 @@ private fun SeccionEnfoqueVivoYNfc(
         }
 
         // Presencia en Vivo (Body Doubling)
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(bordeSutil, colores.borde)
-        ) {
+        LoreExpressiveCard(modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth().padding(15.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Box(
                             modifier = Modifier
                                 .size(9.dp)
                                 .clip(CircleShape)
-                                .background(if (enfoqueState.companerosEnVivo.isNotEmpty()) colores.exito else colores.textoSecundario)
+                                .background(if (enfoqueState.companerosEnVivo.isNotEmpty()) colores.grimorio else colores.textoSecundario)
                         )
                         Text(
                             text = loreTexto("Estudiando ahora mismo", "Studying right now"),
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
                             color = colores.textoPrincipal
                         )
                     }
-                    Text(
-                        text = "${enfoqueState.companerosEnVivo.size}",
-                        style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
-                        color = colores.exito
+                    LoreDomainBadge(
+                        texto = "${enfoqueState.companerosEnVivo.size}",
+                        colorFondo = colores.grimorioSuave,
+                        colorContenido = colores.grimorio
                     )
                 }
 
@@ -854,10 +838,10 @@ private fun SeccionEnfoqueVivoYNfc(
                             AvatarCircularLore(
                                 avatarModel = null,
                                 iniciales = persona.iniciales,
-                                tamano = 34.dp,
-                                colorBorde = colores.exito,
-                                fondoIniciales = colores.exitoSuave,
-                                colorIniciales = colores.exito
+                                tamano = 36.dp,
+                                colorBorde = colores.grimorio,
+                                fondoIniciales = colores.grimorioSuave,
+                                colorIniciales = colores.grimorio
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -882,25 +866,24 @@ private fun SeccionEnfoqueVivoYNfc(
         }
 
         // Capa NFC Opcional
-        Card(
+        LoreExpressiveCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(
-                width = if (enfoqueState.lectorNfcActivo || enfoqueState.modoAnfitrionPartyRaid) bordeDestacado else bordeSutil,
-                color = if (enfoqueState.lectorNfcActivo || enfoqueState.modoAnfitrionPartyRaid) colores.acentoOro else colores.borde
-            )
+            destacada = enfoqueState.lectorNfcActivo || enfoqueState.modoAnfitrionPartyRaid,
+            colorBordeDestacado = colores.acentoOro
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(15.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Nfc, null, tint = colores.primario)
+                    Surface(shape = CircleShape, color = colores.primarioSuave) {
+                        Icon(Icons.Rounded.Nfc, null, tint = colores.primario, modifier = Modifier.padding(8.dp).size(19.dp))
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = loreTexto("Rituales", "Rituals"),
+                            text = loreTexto("Rituales NFC", "NFC Rituals"),
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
                             color = colores.textoPrincipal
                         )
                         Text(
@@ -929,29 +912,30 @@ private fun SeccionEnfoqueVivoYNfc(
                             style = MaterialTheme.typography.bodySmall,
                             color = colores.textoSecundario
                         )
-                        OutlinedButton(
+                        LoreExpressiveTonalButton(
+                            texto = loreTexto("Abrir ajustes NFC", "Open NFC Settings"),
+                            colorFondo = colores.primarioSuave,
+                            colorContenido = colores.primario,
+                            colorBorde = colores.primario.copy(alpha = 0.45f),
+                            altura = 44.dp,
+                            leadingContent = { Icon(Icons.Rounded.Settings, null, tint = colores.primario, modifier = Modifier.size(16.dp)) },
                             onClick = {
                                 runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
                             },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(bordeDestacado, colores.primario)
-                        ) {
-                            Icon(Icons.Rounded.Settings, null, tint = colores.primario, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(loreTexto("Abrir ajustes NFC", "Open NFC Settings"), color = colores.primario)
-                        }
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
 
                     else -> {
                         if (enfoqueState.tagLlaveMazmorra.isNotBlank()) {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(LoreRadios.Campo),
                                 color = colores.acentoOroSuave,
                                 border = BorderStroke(1.dp, colores.acentoOro)
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -993,44 +977,31 @@ private fun SeccionEnfoqueVivoYNfc(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OutlinedButton(
+                                LoreExpressiveTonalButton(
+                                    texto = if (enfoqueState.tagLlaveMazmorra.isBlank()) loreTexto("Vincular Llave", "Link Key") else loreTexto("Cambiar Llave", "Change Key"),
+                                    colorFondo = colores.primarioSuave,
+                                    colorContenido = colores.primario,
+                                    colorBorde = colores.primario.copy(alpha = 0.45f),
+                                    altura = 44.dp,
+                                    leadingContent = { Icon(LoreIcons.Llave, null, tint = colores.primario, modifier = Modifier.size(16.dp)) },
                                     onClick = onIniciarVincularLlaveNfc,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.2.dp, colores.primario),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(LoreIcons.Llave, null, tint = colores.primario, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = if (enfoqueState.tagLlaveMazmorra.isBlank()) loreTexto("Vincular Llave", "Link Key") else loreTexto("Cambiar Llave", "Change Key"),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colores.primario,
-                                        maxLines = 1
-                                    )
-                                }
-                                Button(
+                                )
+                                LoreExpressivePrimaryButton(
+                                    texto = loreTexto("Leer NFC", "Scan NFC"),
+                                    icono = Icons.Rounded.Nfc,
+                                    altura = 44.dp,
                                     onClick = onActivarEscuchaNfc,
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colores.primarioHero,
-                                        contentColor = colores.sobrePrimarioHero
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Rounded.Nfc, null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(loreTexto("Leer NFC", "Scan NFC"), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                }
+                                )
                             }
                         }
 
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(LoreRadios.Campo),
                             color = colores.superficieSutil,
-                            border = BorderStroke(bordeSutil, colores.borde)
+                            border = BorderStroke(bordeSutil, colores.borde.copy(alpha = 0.65f))
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1072,24 +1043,24 @@ private fun SeccionLigaSemanal(
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
-    val bordeSutil = colores.bordeSutilDp.dp
-    val bordeDestacado = colores.bordeDestacadoDp.dp
     val colorDivision = Color(uiState.divisionActual.colorHex)
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.primarioHero),
-            border = BorderStroke(bordeDestacado, colorDivision)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(LoreRadios.Hero))
+                .background(Brush.linearGradient(listOf(colores.primarioHero, colores.primarioHeroFin)))
+                .border(1.5.dp, colorDivision, RoundedCornerShape(LoreRadios.Hero))
+                .padding(18.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(13.dp)
             ) {
                 Surface(
                     shape = CircleShape,
@@ -1100,35 +1071,37 @@ private fun SeccionLigaSemanal(
                         imageVector = LoreIcons.Trofeo,
                         contentDescription = null,
                         tint = colorDivision,
-                        modifier = Modifier.padding(10.dp).size(24.dp)
+                        modifier = Modifier.padding(11.dp).size(26.dp)
                     )
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Text(
                             text = loreTexto(uiState.divisionActual.tituloEs, uiState.divisionActual.tituloEn),
                             style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
                             color = colores.sobrePrimarioHero
                         )
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = CircleShape,
                             color = colorDivision.copy(alpha = 0.22f)
                         ) {
                             Text(
                                 text = uiState.claveSemanaLiga,
                                 style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                fontWeight = FontWeight.Bold,
                                 color = colorDivision,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
                     }
                     Text(
                         text = loreTexto(
-                            "Ranking estricto por XP ganada de lunes a domingo. Cada lunes reinicia el marcador.",
-                            "Strict ranking by XP earned Monday to Sunday. Resets every Monday."
+                            "Ranking semanal de lunes a domingo por XP ganada.",
+                            "Weekly Monday–Sunday ranking by XP earned."
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = colores.sobrePrimarioHero.copy(alpha = 0.85f)
@@ -1139,7 +1112,7 @@ private fun SeccionLigaSemanal(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
             contentPadding = PaddingValues(bottom = 16.dp)
         ) {
             itemsIndexed(uiState.participantesLiga, key = { _, p -> p.uid }) { indice, participante ->
@@ -1152,19 +1125,14 @@ private fun SeccionLigaSemanal(
                 }
                 val enviandoEste = uiState.enviandoToqueUid == participante.uid
 
-                Card(
+                LoreExpressiveCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (participante.esUsuarioPropio) colores.primarioSuave else colores.superficie
-                    ),
-                    border = BorderStroke(
-                        width = if (participante.esUsuarioPropio) bordeDestacado else bordeSutil,
-                        color = if (participante.esUsuarioPropio) colores.acentoOro else colores.borde
-                    )
+                    colorFondo = if (participante.esUsuarioPropio) colores.primarioSuave else colores.superficie,
+                    destacada = participante.esUsuarioPropio || puesto == 1,
+                    colorBordeDestacado = if (participante.esUsuarioPropio) colores.acentoOro else colorPuesto.copy(alpha = 0.65f)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -1180,7 +1148,7 @@ private fun SeccionLigaSemanal(
                         AvatarCircularLore(
                             avatarModel = participante.fotoUrl.takeIf { it.isNotBlank() },
                             iniciales = participante.iniciales,
-                            tamano = 40.dp,
+                            tamano = 42.dp,
                             colorBorde = colorPuesto,
                             fondoIniciales = colores.primarioSuave,
                             colorIniciales = colores.primario
@@ -1194,6 +1162,7 @@ private fun SeccionLigaSemanal(
                                     participante.nombreVisible
                                 },
                                 style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = colores.textoPrincipal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1213,12 +1182,12 @@ private fun SeccionLigaSemanal(
                             OutlinedButton(
                                 onClick = { onEnviarToque(participante) },
                                 enabled = !participante.toqueEnviadoHoy && !enviandoEste,
-                                shape = RoundedCornerShape(10.dp),
+                                shape = CircleShape,
                                 border = BorderStroke(
                                     1.dp,
                                     if (participante.toqueEnviadoHoy) colores.borde else colores.acentoOro
                                 ),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
                             ) {
                                 if (enviandoEste) {
                                     CircularProgressIndicator(
@@ -1241,6 +1210,7 @@ private fun SeccionLigaSemanal(
                                             loreTexto("Toque", "Nudge")
                                         },
                                         style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
                                         color = if (participante.toqueEnviadoHoy) colores.textoSecundario else colores.textoPrincipal
                                     )
                                 }
@@ -1262,8 +1232,6 @@ private fun SeccionJefeMundial(
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
-    val bordeSutil = colores.bordeSutilDp.dp
-    val bordeDestacado = colores.bordeDestacadoDp.dp
     val context = LocalContext.current
     val esDebug = remember(context) {
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -1287,25 +1255,33 @@ private fun SeccionJefeMundial(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.primarioHero),
-            border = BorderStroke(bordeDestacado, if (jefe.derrotado) colores.exito else colores.error)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(LoreRadios.Hero))
+                .background(
+                    Brush.linearGradient(
+                        if (jefe.derrotado) listOf(colores.grimorio, colores.primarioHeroFin)
+                        else listOf(colores.primarioHero, colores.combate)
+                    )
+                )
+                .border(
+                    width = 1.6.dp,
+                    color = if (jefe.derrotado) colores.acentoOro else colores.error,
+                    shape = RoundedCornerShape(LoreRadios.Hero)
+                )
+                .padding(18.dp)
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = (if (jefe.derrotado) colores.exito else if (ventana.activo) colores.error else colores.acentoOro).copy(alpha = 0.25f),
-                        border = BorderStroke(1.dp, if (jefe.derrotado) colores.exito else if (ventana.activo) colores.error else colores.acentoOro)
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
                     ) {
                         Text(
                             text = when {
@@ -1314,15 +1290,16 @@ private fun SeccionJefeMundial(
                                 else -> loreTexto("VIERNES A DOMINGO", "FRIDAY TO SUNDAY")
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
 
                     Text(
                         text = loreTexto("Ataques hoy: ${uiState.ataquesRestantesHoy}/${uiState.limiteAtaquesDiarios}", "Attacks left: ${uiState.ataquesRestantesHoy}/${uiState.limiteAtaquesDiarios}"),
                         style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                        fontWeight = FontWeight.Bold,
                         color = colores.acentoOro
                     )
                 }
@@ -1330,23 +1307,22 @@ private fun SeccionJefeMundial(
                 Text(
                     text = jefe.nombre,
                     style = MaterialTheme.typography.headlineSmall,
-                    color = colores.sobrePrimarioHero
+                    color = Color.White
                 )
                 Text(
                     text = loreTexto(ventana.mensajeEstadoEs, ventana.mensajeEstadoEn),
                     style = MaterialTheme.typography.bodySmall,
-                    color = colores.sobrePrimarioHero.copy(alpha = 0.88f)
+                    color = Color.White.copy(alpha = 0.88f)
                 )
 
-                // Título irrepetible de temporada
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = colores.acentoOro.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
+                    color = colores.acentoOro.copy(alpha = 0.18f),
                     border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.7f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -1354,7 +1330,7 @@ private fun SeccionJefeMundial(
                             imageVector = Icons.Rounded.WorkspacePremium,
                             contentDescription = null,
                             tint = colores.acentoOro,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -1366,7 +1342,7 @@ private fun SeccionJefeMundial(
                             Text(
                                 text = loreTexto(ventana.tituloTemporadaEs, ventana.tituloTemporadaEn),
                                 style = MaterialTheme.typography.labelLarge,
-                                color = colores.sobrePrimarioHero
+                                color = Color.White
                             )
                         }
                     }
@@ -1384,45 +1360,41 @@ private fun SeccionJefeMundial(
                     Text(
                         text = "${jefe.vidaActual} / ${jefe.vidaMaxima} HP",
                         style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
-                        color = colores.sobrePrimarioHero
+                        color = Color.White
                     )
                 }
 
                 BarraProgresoLore(
                     progreso = jefe.progresoVida,
-                    alto = 12.dp,
-                    colorIndicador = if (jefe.derrotado) colores.exito else colores.error,
-                    colorRiel = colores.sobrePrimarioHero.copy(alpha = 0.22f)
+                    alto = 11.dp,
+                    colorIndicador = if (jefe.derrotado) colores.exito else colores.rachaLlama,
+                    colorRiel = Color.White.copy(alpha = 0.22f)
                 )
 
                 Text(
                     text = loreTexto(
-                        "Tu daño total esta semana: $miDano HP · Golpes del reino: ${jefe.ataquesTotales}",
-                        "Your total damage this week: $miDano HP · Realm hits: ${jefe.ataquesTotales}"
+                        "Tu daño esta semana: $miDano HP · Golpes del reino: ${jefe.ataquesTotales}",
+                        "Your damage this week: $miDano HP · Realm hits: ${jefe.ataquesTotales}"
                     ),
                     style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                    color = colores.sobrePrimarioHero.copy(alpha = 0.88f)
+                    color = Color.White.copy(alpha = 0.88f)
                 )
 
                 when {
                     jefe.derrotado && !yaReclamo && miDano > 0 -> {
-                        Button(
-                            onClick = onReclamarBotin,
+                        LoreExpressivePrimaryButton(
+                            texto = loreTexto("Reclamar botín + Título exclusivo", "Claim loot + Exclusive Title"),
+                            icono = LoreIcons.Cofre,
                             enabled = !uiState.reclamandoBotinJefe,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colores.acentoOro,
-                                contentColor = colores.sobreAcentoOro
-                            ),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Icon(LoreIcons.Cofre, null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = loreTexto("Reclamar botín + Título exclusivo", "Claim loot + Exclusive Title"),
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
+                            cargando = uiState.reclamandoBotinJefe,
+                            colorInicio = colores.acentoOro,
+                            colorFin = LoreOroElectrico,
+                            colorContenido = colores.sobreAcentoOro,
+                            colorBordeDestacado = null,
+                            altura = 48.dp,
+                            onClick = onReclamarBotin,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
 
                     jefe.derrotado && yaReclamo -> {
@@ -1433,60 +1405,39 @@ private fun SeccionJefeMundial(
                     }
 
                     !jefe.derrotado -> {
-                        Button(
-                            onClick = onAtacar,
+                        LoreExpressivePrimaryButton(
+                            texto = when {
+                                uiState.atacandoJefe -> loreTexto("Atacando...", "Attacking...")
+                                !ventana.activo && !esDebug -> loreTexto("Abre el viernes (en ${ventana.horasRestantes}h)", "Opens Friday (in ${ventana.horasRestantes}h)")
+                                uiState.ataquesRestantesHoy <= 0 -> loreTexto("Ataques diarios agotados", "No daily attacks left")
+                                !ventana.activo && esDebug -> loreTexto("Atacar Jefe (Prueba Debug)", "Attack Boss (Debug Test)")
+                                else -> loreTexto("Lanzar ataque cooperativo", "Launch co-op attack")
+                            },
+                            icono = if (puedeAtacarPorHorario) LoreIcons.EspadaRaid else Icons.Rounded.Lock,
                             enabled = !uiState.atacandoJefe && uiState.ataquesRestantesHoy > 0 && puedeAtacarPorHorario,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colores.error,
-                                contentColor = Color.White
-                            ),
-                            border = BorderStroke(1.dp, colores.acentoOro),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            if (uiState.atacandoJefe) {
-                                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(loreTexto("Atacando...", "Attacking..."), style = MaterialTheme.typography.labelLarge)
-                            } else {
-                                Icon(
-                                    imageVector = if (puedeAtacarPorHorario) LoreIcons.EspadaRaid else Icons.Rounded.Lock,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = when {
-                                        !ventana.activo && !esDebug -> loreTexto(
-                                            "Abre el viernes (en ${ventana.horasRestantes}h)",
-                                            "Opens Friday (in ${ventana.horasRestantes}h)"
-                                        )
-                                        uiState.ataquesRestantesHoy <= 0 -> loreTexto("Ataques diarios agotados", "No daily attacks left")
-                                        !ventana.activo && esDebug -> loreTexto("Atacar Jefe (Prueba Debug)", "Attack Boss (Debug Test)")
-                                        else -> loreTexto("Lanzar ataque cooperativo", "Launch co-op attack")
-                                    },
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
+                            cargando = uiState.atacandoJefe,
+                            colorInicio = colores.rachaLlama,
+                            colorFin = colores.error,
+                            colorContenido = Color.White,
+                            colorBordeDestacado = colores.acentoOro,
+                            altura = 48.dp,
+                            onClick = onAtacar,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
         }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(bordeSutil, colores.borde)
-        ) {
+        LoreExpressiveCard(modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(15.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = loreTexto("Héroes destacados del asedio", "Top Raid Heroes"),
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
                     color = colores.textoPrincipal
                 )
                 if (topAtacantes.isEmpty()) {
@@ -1513,6 +1464,7 @@ private fun SeccionJefeMundial(
                             Text(
                                 text = "$dano HP",
                                 style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
+                                fontWeight = FontWeight.ExtraBold,
                                 color = colores.error
                             )
                         }
@@ -1560,10 +1512,10 @@ private fun SeccionLoreWrapped(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(LoreRadios.Hero))
                 .background(Brush.verticalGradient(listOf(fondoSup, fondoInf)))
-                .border(bordeDestacado, acentoPaleta, RoundedCornerShape(20.dp))
-                .padding(20.dp)
+                .border(bordeDestacado, acentoPaleta, RoundedCornerShape(LoreRadios.Hero))
+                .padding(22.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -1607,7 +1559,7 @@ private fun SeccionLoreWrapped(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     color = Color(paletaEfectiva.tarjetaHex),
                     border = BorderStroke(1.dp, acentoPaleta.copy(alpha = 0.55f)),
                     modifier = Modifier.fillMaxWidth()
@@ -1633,7 +1585,7 @@ private fun SeccionLoreWrapped(
 
                 if (!esPro) {
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
+                        shape = CircleShape,
                         color = acentoPaleta.copy(alpha = 0.16f),
                         border = BorderStroke(1.dp, acentoPaleta.copy(alpha = 0.6f))
                     ) {
@@ -1641,7 +1593,7 @@ private fun SeccionLoreWrapped(
                             text = loreTexto("Hecho con Lore · Plan Gratis", "Made with Lore · Free Plan"),
                             style = MaterialTheme.typography.labelSmall,
                             color = acentoPaleta,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -1654,33 +1606,23 @@ private fun SeccionLoreWrapped(
             onAbrirPaywallWrapped = onAbrirPaywall
         )
 
-        Button(
-            onClick = onCompartir,
+        LoreExpressivePrimaryButton(
+            texto = when {
+                generando -> loreTexto("Generando imagen...", "Generating card...")
+                esPro -> loreTexto("Compartir Wrapped Pro (Sin marca)", "Share Wrapped Pro (Clean)")
+                else -> loreTexto("Compartir tarjeta (Stories / TikTok)", "Share Card (Stories / TikTok)")
+            },
+            icono = Icons.Rounded.Share,
             enabled = !generando,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colores.acentoOro,
-                contentColor = colores.sobreAcentoOro
-            ),
-            modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) {
-            if (generando) {
-                CircularProgressIndicator(color = colores.sobreAcentoOro, strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(loreTexto("Generando imagen...", "Generating card..."), style = MaterialTheme.typography.labelLarge)
-            } else {
-                Icon(Icons.Rounded.Share, null, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (esPro) {
-                        loreTexto("Compartir Wrapped Pro (Sin marca)", "Share Wrapped Pro (Clean)")
-                    } else {
-                        loreTexto("Compartir tarjeta (Stories / TikTok)", "Share Card (Stories / TikTok)")
-                    },
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
-        }
+            cargando = generando,
+            colorInicio = colores.acentoOro,
+            colorFin = LoreOroElectrico,
+            colorContenido = colores.sobreAcentoOro,
+            colorBordeDestacado = null,
+            altura = 52.dp,
+            onClick = onCompartir,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

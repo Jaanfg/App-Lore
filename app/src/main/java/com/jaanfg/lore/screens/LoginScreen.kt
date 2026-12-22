@@ -3,7 +3,6 @@ package com.jaanfg.lore.screens
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,13 +19,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -35,11 +34,14 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.jaanfg.lore.R
+import com.jaanfg.lore.audio.EfectoSonidoLore
+import com.jaanfg.lore.audio.LocalLoreFeedback
+import com.jaanfg.lore.audio.PatronHapticoLore
 import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.ui.theme.*
 import com.jaanfg.lore.viewmodel.AuthUiState
 import kotlinx.coroutines.launch
-import com.jaanfg.lore.R
 
 @Composable
 fun LoginScreen(
@@ -53,8 +55,7 @@ fun LoginScreen(
     onLimpiarInfo: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val bordeSutil = colores.bordeSutilDp.dp
-    val bordeDestacado = colores.bordeDestacadoDp.dp
+    val feedback = LocalLoreFeedback.current
     val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -70,6 +71,7 @@ fun LoginScreen(
     if (mostrarDialogoRecuperacion) {
         AlertDialog(
             onDismissRequest = { mostrarDialogoRecuperacion = false },
+            shape = RoundedCornerShape(LoreRadios.Hero),
             containerColor = colores.superficieElevada,
             icon = { Icon(LoreIcons.Correo, null, tint = colores.primario) },
             title = {
@@ -80,7 +82,7 @@ fun LoginScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = loreTexto(
                             "Ingresa tu correo electrónico o @usuario Lore. Te enviaremos un enlace oficial para crear una nueva contraseña.",
@@ -107,33 +109,29 @@ fun LoginScreen(
                                 }
                             }
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         colors = loreTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
             confirmButton = {
-                Button(
+                LoreExpressivePrimaryButton(
+                    texto = loreTexto("Enviar enlace", "Send link"),
                     onClick = {
                         mostrarDialogoRecuperacion = false
                         onRecuperarContrasena(campoRecuperacion.trim())
                     },
                     enabled = campoRecuperacion.trim().isNotEmpty() && !authState.cargando,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primarioHero,
-                        contentColor = colores.sobrePrimarioHero
-                    )
-                ) {
-                    Text(
-                        text = loreTexto("Enviar enlace", "Send link"),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
+                    altura = 44.dp
+                )
             },
             dismissButton = {
                 TextButton(onClick = { mostrarDialogoRecuperacion = false }) {
-                    Text(loreTexto("Cancelar", "Cancel"))
+                    Text(
+                        text = loreTexto("Cancelar", "Cancel"),
+                        color = colores.textoSecundario
+                    )
                 }
             }
         )
@@ -145,18 +143,27 @@ fun LoginScreen(
                 .fillMaxSize()
                 .systemBarsPadding()
                 .imePadding()
-                .padding(vertical = 14.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 14.dp),
+                .padding(horizontal = 22.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
+            LoreDomainBadge(
+                texto = loreTexto("Tu semestre en modo RPG", "Your semester in RPG mode"),
+                icono = LoreIcons.MagiaIa,
+                colorFondo = colores.primarioSuave,
+                colorContenido = colores.primario,
+                colorBorde = colores.primario.copy(alpha = 0.25f)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
             Image(
                 painter = painterResource(id = R.drawable.logo_lore),
                 contentDescription = loreTexto("Logotipo Lore", "Lore Logo"),
                 modifier = Modifier
-                    .fillMaxWidth(0.82f)
-                    .height(92.dp),
+                    .fillMaxWidth(0.76f)
+                    .height(86.dp),
                 contentScale = ContentScale.Fit
             )
 
@@ -164,32 +171,28 @@ fun LoginScreen(
 
             Text(
                 text = loreTexto(
-                    "Gestiona tus estudios como una aventura",
-                    "Turn your studies into an adventure"
+                    "Estudia, sube de nivel y conquista tu semestre",
+                    "Study, level up, and conquer your semester"
                 ),
-                style = MaterialTheme.typography.titleSmall,
-                color = colores.textoPrincipal,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colores.textoSecundario,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-            DivisorMedieval()
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Card(
+            LoreExpressiveCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                border = BorderStroke(bordeSutil, colores.borde),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                radio = LoreRadios.Hero,
+                colorFondo = colores.superficie,
+                elevacion = 3.dp
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
                         text = loreTexto("Iniciar Sesión", "Sign In"),
@@ -222,7 +225,7 @@ fun LoginScreen(
                         keyboardActions = KeyboardActions(
                             onNext = { focusManager.moveFocus(FocusDirection.Down) }
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         colors = loreTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -277,7 +280,7 @@ fun LoginScreen(
                                     }
                                 }
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(LoreRadios.Campo),
                             colors = loreTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -313,56 +316,47 @@ fun LoginScreen(
                         AvisoEstadoLore(mensaje = authState.mensajeError, esError = true)
                     }
 
-                    Button(
+                    LoreExpressivePrimaryButton(
+                        texto = loreTexto("Ingresar", "Sign In"),
                         onClick = {
                             focusManager.clearFocus()
+                            feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.55f)
                             onIniciarSesion(correoOUsuario.trim(), contrasena)
                         },
                         enabled = !authState.cargando,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.primarioHero,
-                            contentColor = colores.sobrePrimarioHero
-                        ),
-                        border = BorderStroke(bordeDestacado, colores.acentoOro),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                    ) {
-                        if (authState.cargando) {
-                            CircularProgressIndicator(
-                                color = colores.acentoOro,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        } else {
-                            Text(
-                                text = loreTexto("Ingresar", "Sign In"),
-                                style = MaterialTheme.typography.labelLarge,
-                                letterSpacing = 0.5.sp
-                            )
-                        }
-                    }
+                        cargando = authState.cargando,
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        HorizontalDivider(modifier = Modifier.weight(1f), color = colores.borde)
+                        HorizontalDivider(
+                            modifier = Modifier.weight(1f),
+                            color = colores.borde.copy(alpha = 0.8f)
+                        )
                         Text(
-                            text = loreTexto("o", "or"),
-                            style = MaterialTheme.typography.labelSmall,
+                            text = loreTexto("o continúa con", "or continue with"),
+                            style = MaterialTheme.typography.labelMedium,
                             color = colores.textoSecundario
                         )
-                        HorizontalDivider(modifier = Modifier.weight(1f), color = colores.borde)
+                        HorizontalDivider(
+                            modifier = Modifier.weight(1f),
+                            color = colores.borde.copy(alpha = 0.8f)
+                        )
                     }
 
-                    OutlinedButton(
+                    LoreExpressiveTonalButton(
+                        texto = loreTexto("Continuar con Google", "Continue with Google"),
                         onClick = {
                             focusManager.clearFocus()
                             onLimpiarError()
                             onLimpiarInfo()
+                            feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.55f)
                             scope.launch {
                                 lanzarInicioConGoogle(
                                     context = context,
@@ -373,28 +367,12 @@ fun LoginScreen(
                             }
                         },
                         enabled = !authState.cargando,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(bordeSutil, colores.borde),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = colores.superficieSutil,
-                            contentColor = colores.textoPrincipal
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = LoreIcons.Cuenta,
-                            contentDescription = null,
-                            tint = colores.primario,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = loreTexto("Continuar con Google", "Continue with Google"),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
+                        colorFondo = colores.superficieElevada,
+                        colorContenido = colores.textoPrincipal,
+                        colorBorde = colores.borde,
+                        leadingContent = { LoreGoogleLogo(modifier = Modifier.size(20.dp)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     TextButton(
                         onClick = {
@@ -406,12 +384,15 @@ fun LoginScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = loreTexto(
-                                "¿No tienes cuenta? Regístrate aquí",
-                                "Don't have an account? Register here"
+                            text = textoConNegrita(
+                                loreTexto(
+                                    "¿Nuevo en Lore? **Crea tu cuenta**",
+                                    "New to Lore? **Create an account**"
+                                ),
+                                colorDestacado = colores.primario
                             ),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colores.primario
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colores.textoSecundario
                         )
                     }
                 }
@@ -475,9 +456,9 @@ internal suspend fun lanzarInicioConGoogle(
     } catch (_: NoCredentialException) {
         onError(
             if (esIngles) {
-                "No Google account available on this device. Add one in Android Settings."
+                "No Google account available on this device."
             } else {
-                "No hay ninguna cuenta de Google configurada en este dispositivo. Agrega una en Ajustes de Android."
+                "No hay ninguna cuenta de Google configurada en este dispositivo."
             }
         )
     } catch (e: GetCredentialException) {
@@ -498,3 +479,4 @@ private tailrec fun Context.encontrarActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.encontrarActivity()
     else -> null
 }
+// FIN DE LoginScreen.kt

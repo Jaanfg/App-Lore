@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +31,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -128,7 +130,7 @@ fun LoreProScreen(
                             }
                         }
                     )
-                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde.copy(alpha = 0.7f))
                 }
             }
         ) { paddingValues ->
@@ -142,16 +144,16 @@ fun LoreProScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // 1. HERO DE MEMBRESÍA / PACTO DEL GREMIO (7 DÍAS DE PRUEBA)
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = colores.primarioHero),
-                    border = BorderStroke(bordeDestacado, colores.acentoOro)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(LoreRadios.Hero))
+                        .background(Brush.linearGradient(listOf(colores.primarioHero, colores.primarioHeroFin)))
+                        .border(bordeDestacado, colores.acentoOro.copy(alpha = 0.85f), RoundedCornerShape(LoreRadios.Hero))
+                        .padding(20.dp)
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
@@ -159,7 +161,7 @@ fun LoreProScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(999.dp),
+                                shape = CircleShape,
                                 color = colores.acentoOro
                             ) {
                                 Text(
@@ -171,7 +173,7 @@ fun LoreProScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = colores.sobreAcentoOro,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
                                 )
                             }
                             if (estado.validadoEnServidor) {
@@ -194,12 +196,13 @@ fun LoreProScreen(
                             color = colores.sobrePrimarioHero
                         )
 
+                        val planActivo = estado.planActivo
                         Text(
                             text = if (estado.esPro) {
                                 val origenLabel = when {
                                     estado.simulacionDebugActiva -> loreTexto("Simulador Debug", "Debug Simulator")
                                     estado.esProPorReferido -> loreTexto("Recompensa de Referidos", "Referral Reward")
-                                    estado.planActivo != null -> loreTexto(estado.planActivo!!.tituloEs, estado.planActivo!!.tituloEn)
+                                    planActivo != null -> loreTexto(planActivo.tituloEs, planActivo.tituloEn)
                                     else -> "Lore Pro"
                                 }
                                 val vigencia = if (fechaExpiraTexto.isNotBlank()) {
@@ -210,12 +213,12 @@ fun LoreProScreen(
                                 "$origenLabel$vigencia"
                             } else {
                                 loreTexto(
-                                    "Escáner OCR ilimitado, Oráculo IA sin tope diario, +25% XP y monedas, +2 Escudos/mes y Wrapped sin marca de agua.",
-                                    "Unlimited OCR scanning, unlimited AI Oracle, +25% XP & coins, +2 monthly Shields, and watermark-free Wrapped."
+                                    "Escáner OCR ilimitado, Oráculo IA sin tope diario, +25% XP y monedas, +2 Escudos/mes, Atlas Pro y Wrapped sin marca de agua.",
+                                    "Unlimited OCR scanning, unlimited AI Oracle, +25% XP & coins, +2 monthly Shields, Pro Atlas, and watermark-free Wrapped."
                                 )
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = colores.sobrePrimarioHero.copy(alpha = 0.9f)
+                            color = colores.sobrePrimarioHero.copy(alpha = 0.90f)
                         )
                     }
                 }
@@ -224,7 +227,7 @@ fun LoreProScreen(
                 if (estado.mensajeFeedback != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.exitoSuave,
                         border = BorderStroke(bordeDestacado, colores.exito)
                     ) {
@@ -257,6 +260,7 @@ fun LoreProScreen(
                 Text(
                     text = loreTexto("Elige tu plan", "Choose your plan"),
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
                     color = colores.textoPrincipal
                 )
 
@@ -266,26 +270,32 @@ fun LoreProScreen(
                         val precio = estado.preciosRealesPlay[plan.productId]
                             ?: if (esIngles) plan.precioReferenciaEn else plan.precioReferenciaEs
                         val badgeAhorro = if (esIngles) plan.etiquetaAhorroEn else plan.etiquetaAhorroEs
+                        val interaccion = remember { MutableInteractionSource() }
 
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable {
-                                    feedback.vibrar(PatronHapticoLore.LIGERO)
-                                    planSeleccionado = plan
-                                },
-                            shape = RoundedCornerShape(16.dp),
+                                .loreSpringPress(interaccion, escalaPresionado = 0.98f)
+                                .clip(RoundedCornerShape(LoreRadios.Tarjeta))
+                                .clickable(
+                                    interactionSource = interaccion,
+                                    indication = ripple(),
+                                    onClick = {
+                                        feedback.vibrar(PatronHapticoLore.LIGERO)
+                                        planSeleccionado = plan
+                                    }
+                                ),
+                            shape = RoundedCornerShape(LoreRadios.Tarjeta),
                             color = if (seleccionado) colores.primarioSuave else colores.superficie,
                             border = BorderStroke(
-                                width = if (seleccionado) bordeDestacado else bordeSutil,
-                                color = if (seleccionado) colores.acentoOro else colores.borde
+                                width = if (seleccionado) 2.dp else bordeSutil,
+                                color = if (seleccionado) colores.acentoOro else colores.borde.copy(alpha = 0.7f)
                             )
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -295,7 +305,7 @@ fun LoreProScreen(
                                         .clip(CircleShape)
                                         .background(if (seleccionado) colores.acentoOro else colores.superficieSutil)
                                         .border(
-                                            width = 1.5.dp,
+                                            width = 1.6.dp,
                                             color = if (seleccionado) colores.acentoOro else colores.borde,
                                             shape = CircleShape
                                         ),
@@ -322,12 +332,14 @@ fun LoreProScreen(
                                         Text(
                                             text = loreTexto(plan.tituloEs, plan.tituloEn),
                                             style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = colores.textoPrincipal
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = colores.textoPrincipal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         if (badgeAhorro.isNotBlank()) {
                                             Surface(
-                                                shape = RoundedCornerShape(6.dp),
+                                                shape = CircleShape,
                                                 color = if (plan.destacado) colores.acentoOro else colores.primarioHero
                                             ) {
                                                 Text(
@@ -335,7 +347,8 @@ fun LoreProScreen(
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.ExtraBold,
                                                     color = if (plan.destacado) colores.sobreAcentoOro else colores.sobrePrimarioHero,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                                 )
                                             }
                                         }
@@ -359,7 +372,20 @@ fun LoreProScreen(
                 }
 
                 // Botón CTA principal + Restaurar compras
-                Button(
+                LoreExpressivePrimaryButton(
+                    texto = when {
+                        estado.procesandoCompra -> loreTexto("Conectando con Google Play...", "Connecting to Google Play...")
+                        estado.esPro && !estado.esProPorReferido -> loreTexto("Cambiar a ${planSeleccionado.tituloEs}", "Switch to ${planSeleccionado.tituloEn}")
+                        else -> loreTexto("Activar ${planSeleccionado.tituloEs}", "Activate ${planSeleccionado.tituloEn}")
+                    },
+                    icono = Icons.Rounded.AutoAwesome,
+                    enabled = !estado.procesandoCompra,
+                    cargando = estado.procesandoCompra,
+                    colorInicio = colores.acentoOro,
+                    colorFin = LoreOroElectrico,
+                    colorContenido = colores.sobreAcentoOro,
+                    colorBordeDestacado = null,
+                    altura = 54.dp,
                     onClick = {
                         val activity = context.encontrarActivity()
                         if (activity != null) {
@@ -367,71 +393,38 @@ fun LoreProScreen(
                             onSuscribirse(activity, planSeleccionado)
                         }
                     },
-                    enabled = !estado.procesandoCompra,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.acentoOro,
-                        contentColor = colores.sobreAcentoOro
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                ) {
-                    if (estado.procesandoCompra) {
-                        CircularProgressIndicator(
-                            color = colores.sobreAcentoOro,
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = loreTexto("Conectando con Google Play...", "Connecting to Google Play..."),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    } else {
-                        Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(19.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (estado.esPro && !estado.esProPorReferido) {
-                                loreTexto("Cambiar a ${planSeleccionado.tituloEs}", "Switch to ${planSeleccionado.tituloEn}")
-                            } else {
-                                loreTexto("Activar ${planSeleccionado.tituloEs}", "Activate ${planSeleccionado.tituloEn}")
-                            },
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-                OutlinedButton(
+                LoreExpressiveTonalButton(
+                    texto = loreTexto("Restaurar compras de Google Play", "Restore Google Play purchases"),
+                    enabled = !estado.procesandoCompra,
+                    colorFondo = colores.superficie,
+                    colorContenido = colores.primario,
+                    colorBorde = colores.borde.copy(alpha = 0.7f),
+                    altura = 46.dp,
+                    leadingContent = {
+                        Icon(Icons.Rounded.Restore, null, tint = colores.primario, modifier = Modifier.size(17.dp))
+                    },
                     onClick = {
                         feedback.vibrar(PatronHapticoLore.LIGERO)
                         onRestaurarCompras()
                     },
-                    enabled = !estado.procesandoCompra,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(bordeSutil, colores.borde),
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.Restore, null, tint = colores.primario, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = loreTexto("Restaurar compras de Google Play", "Restore Google Play purchases"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colores.primario
-                    )
-                }
+                )
 
                 // 3. TARJETA VIRAL DE REFERIDOS (+7 DÍAS PRO ACUMULABLES HASTA 30 DÍAS)
-                Card(
+                LoreExpressiveCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                    border = BorderStroke(bordeDestacado, colores.acentoOro)
+                    radio = LoreRadios.Hero,
+                    destacada = true,
+                    colorBordeDestacado = colores.acentoOro,
+                    elevacion = 2.dp
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
@@ -440,7 +433,7 @@ fun LoreProScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(11.dp),
+                                shape = CircleShape,
                                 color = colores.acentoOroSuave,
                                 border = BorderStroke(1.dp, colores.acentoOro)
                             ) {
@@ -449,7 +442,7 @@ fun LoreProScreen(
                                     contentDescription = null,
                                     tint = colores.acentoOro,
                                     modifier = Modifier
-                                        .padding(9.dp)
+                                        .padding(10.dp)
                                         .size(22.dp)
                                 )
                             }
@@ -457,6 +450,7 @@ fun LoreProScreen(
                                 Text(
                                     text = loreTexto("Invita y gana 7 días de Lore Pro", "Invite & earn 7 days of Lore Pro"),
                                     style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
                                     color = colores.textoPrincipal
                                 )
                                 Text(
@@ -470,8 +464,7 @@ fun LoreProScreen(
                             }
                         }
 
-                        // Progreso acumulado de referidos (0 a 30 días)
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -484,23 +477,23 @@ fun LoreProScreen(
                                 Text(
                                     text = "${estado.diasReferidoGanados} / 30",
                                     style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.ExtraBold,
                                     color = colores.primario
                                 )
                             }
                             BarraProgresoLore(
                                 progreso = (estado.diasReferidoGanados / 30f).coerceIn(0f, 1f),
-                                alto = 7.dp,
+                                alto = 8.dp,
                                 colorIndicador = colores.acentoOro,
-                                colorRiel = colores.primarioSuave
+                                colorRiel = colores.primarioSuave,
+                                degradadoIndicador = Brush.horizontalGradient(listOf(colores.acentoOro, LoreOroElectrico))
                             )
                         }
 
-                        // Código propio + Copiar / Compartir
                         if (estado.codigoReferidoPropio.isNotBlank()) {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(LoreRadios.Campo),
                                 color = colores.primarioSuave,
                                 border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.45f))
                             ) {
@@ -549,18 +542,19 @@ fun LoreProScreen(
                                                 feedback.vibrar(PatronHapticoLore.LIGERO)
                                                 onCompartirCodigoReferido()
                                             },
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = CircleShape,
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = colores.primarioHero,
                                                 contentColor = colores.sobrePrimarioHero
                                             ),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp)
                                         ) {
                                             Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(5.dp))
                                             Text(
                                                 text = loreTexto("Invitar", "Invite"),
-                                                style = MaterialTheme.typography.labelMedium
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.ExtraBold
                                             )
                                         }
                                     }
@@ -571,14 +565,14 @@ fun LoreProScreen(
                                 Text(
                                     text = loreTexto("Código copiado al portapapeles.", "Code copied to clipboard."),
                                     style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
                                     color = colores.exito
                                 )
                             }
                         }
 
-                        HorizontalDivider(thickness = bordeSutil, color = colores.borde)
+                        HorizontalDivider(thickness = bordeSutil, color = colores.borde.copy(alpha = 0.65f))
 
-                        // Canjear código de un amigo
                         if (estado.referidoCanjeado) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -599,6 +593,7 @@ fun LoreProScreen(
                                 Text(
                                     text = loreTexto("¿Te invitó un compañero?", "Were you invited by a classmate?"),
                                     style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
                                     color = colores.textoPrincipal
                                 )
                                 Row(
@@ -623,7 +618,7 @@ fun LoreProScreen(
                                                 }
                                             }
                                         ),
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(LoreRadios.Campo),
                                         colors = loreTextFieldColors(),
                                         modifier = Modifier.weight(1f)
                                     )
@@ -633,13 +628,13 @@ fun LoreProScreen(
                                             onCanjearCodigoReferido(codigoAmigoInput)
                                         },
                                         enabled = codigoAmigoInput.trim().length >= 6 && !estado.procesandoReferido,
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = CircleShape,
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = colores.acentoOro,
                                             contentColor = colores.sobreAcentoOro
                                         ),
-                                        contentPadding = PaddingValues(horizontal = 14.dp),
-                                        modifier = Modifier.height(54.dp)
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        modifier = Modifier.height(52.dp)
                                     ) {
                                         if (estado.procesandoReferido) {
                                             CircularProgressIndicator(
@@ -650,7 +645,8 @@ fun LoreProScreen(
                                         } else {
                                             Text(
                                                 text = loreTexto("Canjear", "Redeem"),
-                                                style = MaterialTheme.typography.labelLarge
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.ExtraBold
                                             )
                                         }
                                     }
@@ -672,32 +668,32 @@ fun LoreProScreen(
                 }
 
                 // 4. COMPARATIVA GRATIS VS. LORE PRO
-                Card(
+                LoreExpressiveCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                    border = BorderStroke(bordeSutil, colores.borde)
+                    radio = LoreRadios.Tarjeta
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(11.dp)
                     ) {
                         Text(
                             text = loreTexto("Comparativa Gratis vs. Lore Pro", "Free vs. Lore Pro Comparison"),
                             style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
                             color = colores.textoPrincipal
                         )
 
                         CatalogoBeneficiosLorePro.comparativa.forEachIndexed { idx, item ->
                             if (idx > 0) {
-                                HorizontalDivider(thickness = bordeSutil, color = colores.borde)
+                                HorizontalDivider(thickness = bordeSutil, color = colores.borde.copy(alpha = 0.6f))
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(
                                     text = loreTexto(item.tituloEs, item.tituloEn),
                                     style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
                                     color = colores.textoPrincipal
                                 )
                                 Row(
@@ -706,10 +702,10 @@ fun LoreProScreen(
                                 ) {
                                     Surface(
                                         modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(9.dp),
+                                        shape = RoundedCornerShape(LoreRadios.Campo),
                                         color = colores.superficieSutil
                                     ) {
-                                        Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
                                             Text(
                                                 text = loreTexto("GRATIS", "FREE"),
                                                 style = MaterialTheme.typography.labelSmall,
@@ -726,11 +722,11 @@ fun LoreProScreen(
                                     }
                                     Surface(
                                         modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(9.dp),
+                                        shape = RoundedCornerShape(LoreRadios.Campo),
                                         color = colores.acentoOroSuave,
                                         border = BorderStroke(1.dp, colores.acentoOro)
                                     ) {
-                                        Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
                                             Text(
                                                 text = "LORE PRO",
                                                 style = MaterialTheme.typography.labelSmall,
@@ -757,7 +753,7 @@ fun LoreProScreen(
                 if (esDebug) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.primarioSuave,
                         border = BorderStroke(1.2.dp, colores.primario)
                     ) {

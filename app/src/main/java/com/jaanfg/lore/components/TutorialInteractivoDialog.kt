@@ -22,6 +22,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -31,6 +33,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.jaanfg.lore.audio.EfectoSonidoLore
 import com.jaanfg.lore.audio.LocalLoreFeedback
 import com.jaanfg.lore.audio.PatronHapticoLore
+import com.jaanfg.lore.screens.BarraProgresoLore
 import com.jaanfg.lore.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -43,14 +46,14 @@ fun TutorialInteractivoDialog(
     onCompletar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
+    val bordeDestacado = colores.bordeDestacadoDp.dp
     val feedback = LocalLoreFeedback.current
     val scope = rememberCoroutineScope()
 
     var pasoActual by remember { mutableIntStateOf(0) }
-    val totalPasos = 4
+    val totalPasos = 6
 
-    // Estado interactivo de cada paso
+    // Estado interactivo de los primeros 3 pasos
     var misionAceptada by remember { mutableStateOf(false) }
     var hpJefe by remember { mutableIntStateOf(100) }
     var lanzandoDado by remember { mutableStateOf(false) }
@@ -77,10 +80,10 @@ fun TutorialInteractivoDialog(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 24.dp),
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(grosorBorde + 0.5.dp, colores.acentoOro),
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+            shape = RoundedCornerShape(LoreRadios.Hero),
+            colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
+            border = BorderStroke(bordeDestacado, colores.acentoOro),
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
         ) {
             Column(
@@ -88,27 +91,27 @@ fun TutorialInteractivoDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Cabecera: indicador de paso + botón Saltar siempre accesible
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
                         color = colores.primarioSuave,
                         border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.35f))
                     ) {
                         Text(
                             text = loreTexto(
-                                "Guía Rápida • ${pasoActual + 1}/$totalPasos",
-                                "Quick Guide • ${pasoActual + 1}/$totalPasos"
+                                "Guía Rápida · ${pasoActual + 1}/$totalPasos",
+                                "Quick Guide · ${pasoActual + 1}/$totalPasos"
                             ),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                            fontWeight = FontWeight.ExtraBold,
                             color = colores.primario,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                         )
                     }
 
@@ -117,7 +120,7 @@ fun TutorialInteractivoDialog(
                             feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.55f)
                             onSaltar()
                         },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = loreTexto("Saltar", "Skip"),
@@ -127,24 +130,25 @@ fun TutorialInteractivoDialog(
                     }
                 }
 
-                // Puntos de progreso
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     repeat(totalPasos) { indice ->
                         val activo = indice <= pasoActual
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (activo) colores.acentoOro else colores.borde)
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (activo) colores.acentoOro
+                                    else colores.borde.copy(alpha = 0.6f)
+                                )
                         )
                     }
                 }
 
-                // Contenido animado del paso actual
                 AnimatedContent(
                     targetState = pasoActual,
                     transitionSpec = {
@@ -190,8 +194,7 @@ fun TutorialInteractivoDialog(
                                     lanzandoDado = true
                                     feedback.feedbackEvento(EfectoSonidoLore.DADO_LANZAR, PatronHapticoLore.LIGERO)
                                     if (!reducirAnimaciones) {
-                                        val secuencia = listOf(2, 5, 4, 6, 3)
-                                        for (cara in secuencia) {
+                                        for (cara in listOf(2, 5, 4, 6, 3)) {
                                             valorDado = cara
                                             delay(65L)
                                         }
@@ -210,39 +213,49 @@ fun TutorialInteractivoDialog(
                             }
                         )
 
+                        3 -> PasoTutorialGrimorioYOraculo()
+                        4 -> PasoTutorialAtlasYGremio()
                         else -> PasoTutorialCierre(yaCompletado = yaCompletado)
                     }
                 }
 
-                HorizontalDivider(color = colores.borde)
+                HorizontalDivider(color = colores.borde.copy(alpha = 0.65f))
 
-                // Controles inferiores
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (pasoActual > 0) {
-                        OutlinedButton(
+                        LoreExpressiveTonalButton(
+                            texto = loreTexto("Anterior", "Back"),
+                            colorFondo = colores.superficieSutil,
+                            colorContenido = colores.textoPrincipal,
+                            colorBorde = colores.borde.copy(alpha = 0.7f),
+                            altura = 46.dp,
                             onClick = {
                                 feedback.vibrar(PatronHapticoLore.LIGERO)
                                 pasoActual--
                             },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(grosorBorde, colores.borde),
-                            modifier = Modifier.weight(0.85f).height(46.dp)
-                        ) {
-                            Text(
-                                text = loreTexto("Anterior", "Back"),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colores.textoPrincipal
-                            )
-                        }
+                            modifier = Modifier.weight(0.85f)
+                        )
                     }
 
-                    Button(
+                    val esUltimoPaso = pasoActual == totalPasos - 1
+                    LoreExpressivePrimaryButton(
+                        texto = when {
+                            !esUltimoPaso -> loreTexto("Siguiente", "Next")
+                            yaCompletado -> loreTexto("Terminar", "Finish")
+                            else -> loreTexto("Terminar y reclamar", "Finish & Claim")
+                        },
+                        enabled = puedeAvanzar,
+                        colorInicio = if (esUltimoPaso) colores.acentoOro else colores.primarioHero,
+                        colorFin = if (esUltimoPaso) LoreOroElectrico else colores.primarioHeroFin,
+                        colorContenido = if (esUltimoPaso) colores.sobreAcentoOro else colores.sobrePrimarioHero,
+                        colorBordeDestacado = if (esUltimoPaso) null else colores.acentoOro,
+                        altura = 46.dp,
                         onClick = {
-                            if (pasoActual < totalPasos - 1) {
+                            if (!esUltimoPaso) {
                                 feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
                                 pasoActual++
                             } else {
@@ -250,23 +263,8 @@ fun TutorialInteractivoDialog(
                                 onCompletar()
                             }
                         },
-                        enabled = puedeAvanzar,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (pasoActual == totalPasos - 1) colores.acentoOro else colores.primario,
-                            contentColor = if (pasoActual == totalPasos - 1) colores.sobreAcentoOro else colores.sobrePrimario
-                        ),
-                        modifier = Modifier.weight(1.25f).height(46.dp)
-                    ) {
-                        Text(
-                            text = when {
-                                pasoActual < totalPasos - 1 -> loreTexto("Siguiente", "Next")
-                                yaCompletado -> loreTexto("Terminar", "Finish")
-                                else -> loreTexto("Terminar y reclamar", "Finish & Claim")
-                            },
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
+                        modifier = Modifier.weight(1.25f)
+                    )
                 }
             }
         }
@@ -279,125 +277,48 @@ private fun PasoTutorialMision(
     onAceptar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
-
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(60.dp)
-                .clip(CircleShape)
-                .background(colores.primarioSuave),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = LoreIcons.ListadoMisiones,
-                contentDescription = null,
-                tint = colores.primario,
-                modifier = Modifier.size(30.dp)
-            )
-        }
-
+        IconoPasoTutorial(LoreIcons.ListadoMisiones, colores.primario, colores.primarioSuave)
         Text(
-            text = loreTexto("1. Convierte tus tareas en Misiones", "1. Turn Tasks into Quests"),
+            text = loreTexto("1. Misiones y Asignaturas", "1. Quests & Subjects"),
             style = MaterialTheme.typography.titleLarge,
             color = colores.textoPrincipal,
             textAlign = TextAlign.Center
         )
-
         Text(
             text = loreTexto(
-                "Registra pruebas, trabajos o lecturas con fecha límite y dificultad (Bronce, Plata u Oro) para ganar XP.",
-                "Log exams, assignments, or readings with a due date and difficulty (Bronze, Silver, or Gold) to earn XP."
+                "Registra certámenes y entregas con rango (Bronce, Plata, Oro), escanea tu Syllabus con OCR y usa la Calculadora de Notas (1.0–7.0).",
+                "Log exams and assignments by tier, scan your Syllabus with OCR, and use the Grade Calculator."
             ),
             style = MaterialTheme.typography.bodyMedium,
             color = colores.textoSecundario,
             textAlign = TextAlign.Center
         )
-
-        // Tarjeta interactiva de ejemplo
-        Surface(
+        LoreExpressiveCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = colores.fondo,
-            border = BorderStroke(grosorBorde, if (misionAceptada) colores.exito else colores.borde)
+            colorFondo = colores.superficie,
+            destacada = misionAceptada,
+            colorBordeDestacado = colores.exito
         ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(shape = RoundedCornerShape(6.dp), color = colores.primarioSuave) {
-                        Text(
-                            text = loreTexto("EJEMPLO • ESTUDIO", "SAMPLE • STUDY"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colores.primario,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                    Surface(shape = RoundedCornerShape(6.dp), color = colores.acentoOroSuave) {
-                        Text(
-                            text = "+150 XP",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colores.textoPrincipal,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    LoreDomainBadge(loreTexto("EJEMPLO · ESTUDIO", "SAMPLE · STUDY"), colorFondo = colores.primarioSuave, colorContenido = colores.primario)
+                    LoreDomainBadge("+150 XP", colorFondo = colores.acentoOroSuave, colorContenido = colores.textoPrincipal)
                 }
-
-                Text(
-                    text = loreTexto("Repasar guía de la semana", "Review weekly study guide"),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colores.textoPrincipal
-                )
-
+                Text(loreTexto("Repasar guía de la semana", "Review weekly study guide"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = colores.textoPrincipal)
                 if (misionAceptada) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = colores.exitoSuave,
-                        border = BorderStroke(1.dp, colores.exito)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                    Surface(shape = RoundedCornerShape(LoreRadios.Campo), color = colores.exitoSuave, border = BorderStroke(1.dp, colores.exito), modifier = Modifier.fillMaxWidth()) {
+                        Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(LoreIcons.Completado, null, tint = colores.exito, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = loreTexto(
-                                    "¡Encargo aceptado! Te avisaremos antes de vencer.",
-                                    "Quest accepted! We'll remind you before it's due."
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colores.exito
-                            )
+                            Text(loreTexto("¡Misión aceptada! Te avisaremos antes de vencer.", "Quest accepted!"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colores.exito)
                         }
                     }
                 } else {
-                    Button(
-                        onClick = onAceptar,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.primario,
-                            contentColor = colores.sobrePrimario
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(LoreIcons.Agregar, null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = loreTexto("Aceptar encargo de prueba", "Accept sample quest"),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
+                    LoreExpressivePrimaryButton(texto = loreTexto("Aceptar misión de prueba", "Accept sample quest"), icono = LoreIcons.Agregar, altura = 44.dp, onClick = onAceptar, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -411,126 +332,51 @@ private fun PasoTutorialBatalla(
     onAtacar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
     val derrotado = hpJefe <= 0
     val progresoHp by animateFloatAsState(
         targetValue = (hpJefe / 100f).coerceIn(0f, 1f),
         animationSpec = if (reducirAnimaciones) snap() else tween(280),
         label = "hpTutorialJefe"
     )
-
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(60.dp)
-                .clip(CircleShape)
-                .background(colores.errorSuave),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = LoreIcons.Gremio,
-                contentDescription = null,
-                tint = colores.error,
-                modifier = Modifier.size(30.dp)
-            )
-        }
-
-        Text(
-            text = loreTexto("2. Derrota Jefes enfocándote", "2. Defeat Bosses with Focus"),
-            style = MaterialTheme.typography.titleLarge,
-            color = colores.textoPrincipal,
-            textAlign = TextAlign.Center
-        )
-
+        IconoPasoTutorial(LoreIcons.EspadaRaid, colores.error, colores.errorSuave)
+        Text(text = loreTexto("2. Batallas y Escudo Real", "2. Battles & Royal Shield"), style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal, textAlign = TextAlign.Center)
         Text(
             text = loreTexto(
-                "Dentro de cada misión puedes iniciar una Batalla de Enfoque sin salir de Lore para bajar la vida del jefe y ganar botín completo.",
-                "Inside each quest, start a Focus Battle without leaving Lore to drain the boss's HP and earn full loot."
+                "Enfócate con Live Updates en pantalla de bloqueo, apuesta XP, activa Escudo Real (DND) o desafía al jefe con 3 preguntas IA.",
+                "Focus with lockscreen Live Updates, wager XP, enable Royal Shield (DND), or challenge with 3 AI questions."
             ),
             style = MaterialTheme.typography.bodyMedium,
             color = colores.textoSecundario,
             textAlign = TextAlign.Center
         )
-
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = colores.fondo,
-            border = BorderStroke(grosorBorde, if (derrotado) colores.exito else colores.error)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = loreTexto("Jefe de la Distracción", "Boss of Distraction"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (derrotado) colores.exito else colores.error
-                    )
-                    Text(
-                        text = "$hpJefe / 100 HP",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colores.textoPrincipal
-                    )
+        LoreExpressiveCard(modifier = Modifier.fillMaxWidth(), destacada = true, colorBordeDestacado = if (derrotado) colores.exito else colores.error) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(loreTexto("Jefe de la Distracción", "Boss of Distraction"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = if (derrotado) colores.exito else colores.error)
+                    Text("$hpJefe / 100 HP", style = MaterialTheme.typography.labelLarge.conNumerosTabulares(), color = colores.textoPrincipal)
                 }
-
-                LinearProgressIndicator(
-                    progress = { progresoHp },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(12.dp)
-                        .clip(RoundedCornerShape(8.dp)),
-                    color = if (derrotado) colores.exito else colores.error,
-                    trackColor = colores.errorSuave
-                )
-
+                BarraProgresoLore(progreso = progresoHp, alto = 11.dp, colorIndicador = if (derrotado) colores.exito else colores.error, colorRiel = colores.errorSuave)
                 if (derrotado) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = colores.exitoSuave,
-                        border = BorderStroke(1.dp, colores.exito)
-                    ) {
-                        Text(
-                            text = loreTexto(
-                                "¡Jefe derrotado! Botín: +150 XP, 1 Llave, Monedas y Dados.",
-                                "Boss defeated! Loot: +150 XP, 1 Key, Coins, and Dice."
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colores.exito,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(10.dp)
-                        )
+                    Surface(shape = RoundedCornerShape(LoreRadios.Campo), color = colores.exitoSuave, border = BorderStroke(1.dp, colores.exito), modifier = Modifier.fillMaxWidth()) {
+                        Text(loreTexto("¡Jefe derrotado! +150 XP · 1 Llave · Monedas · Dados.", "Boss defeated!"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colores.exito, textAlign = TextAlign.Center, modifier = Modifier.padding(10.dp))
                     }
                 } else {
-                    Button(
+                    LoreExpressivePrimaryButton(
+                        texto = if (hpJefe == 100) loreTexto("Atacar al Jefe (1/2)", "Strike Boss (1/2)") else loreTexto("Golpe final (2/2)", "Final Strike (2/2)"),
+                        icono = LoreIcons.Iniciar,
+                        colorInicio = colores.error,
+                        colorFin = colores.combate,
+                        colorContenido = Color.White,
+                        colorBordeDestacado = null,
+                        altura = 44.dp,
                         onClick = onAtacar,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.error,
-                            contentColor = colores.fondo
-                        ),
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(LoreIcons.Iniciar, null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (hpJefe == 100) {
-                                loreTexto("Atacar al Jefe (1/2)", "Strike Boss (1/2)")
-                            } else {
-                                loreTexto("Golpe final (2/2)", "Final Strike (2/2)")
-                            },
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -546,153 +392,43 @@ private fun PasoTutorialTablero(
     onLanzarPrueba: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
-
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(60.dp)
-                .clip(CircleShape)
-                .background(colores.acentoOroSuave),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = LoreIcons.Tablero,
-                contentDescription = null,
-                tint = colores.acentoOro,
-                modifier = Modifier.size(30.dp)
-            )
-        }
-
+        IconoPasoTutorial(LoreIcons.Tablero, colores.acentoOro, colores.acentoOroSuave)
+        Text(text = loreTexto("3. Tablero Medieval", "3. Medieval Board"), style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal, textAlign = TextAlign.Center)
         Text(
-            text = loreTexto("3. Avanza en el Tablero Medieval", "3. Advance on the Medieval Board"),
-            style = MaterialTheme.typography.titleLarge,
-            color = colores.textoPrincipal,
-            textAlign = TextAlign.Center
-        )
-
-        Text(
-            text = loreTexto(
-                "Los dados que ganas estudiando mueven tu ficha por 4 biomas con cofres, tabernas, duelos y un Jefe final de Ciudadela.",
-                "Dice earned from studying move your pawn across 4 biomes with chests, taverns, duels, and a final Citadel Boss."
-            ),
+            text = loreTexto("Avanza por 4 regiones con dados cargados, bifurcaciones, llaves, taberna y Jefes de Ciudadela.", "Advance across 4 regions with loaded dice, forks, keys, taverns, and Citadel Bosses."),
             style = MaterialTheme.typography.bodyMedium,
             color = colores.textoSecundario,
             textAlign = TextAlign.Center
         )
-
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = colores.fondo,
-            border = BorderStroke(grosorBorde, if (completado) colores.acentoOro else colores.borde)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val etiquetas = listOf(
-                        loreTexto("Inicio", "Start"),
-                        loreTexto("Camino", "Road"),
-                        loreTexto("Bosque", "Woods"),
-                        loreTexto("Cofre", "Chest")
-                    )
-                    etiquetas.forEachIndexed { indice, texto ->
-                        val estaAqui = posicionFicha == indice
-                        val esCofre = indice == 3
+        LoreExpressiveCard(modifier = Modifier.fillMaxWidth(), destacada = completado, colorBordeDestacado = colores.acentoOro) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(loreTexto("Inicio", "Start"), loreTexto("Camino", "Road"), loreTexto("Bosque", "Woods"), loreTexto("Cofre", "Chest")).forEachIndexed { i, txt ->
+                        val aqui = posicionFicha == i
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    when {
-                                        estaAqui -> colores.primario
-                                        esCofre -> colores.acentoOroSuave
-                                        else -> colores.superficie
-                                    }
-                                )
-                                .border(
-                                    width = if (estaAqui) 2.dp else 1.dp,
-                                    color = if (estaAqui || esCofre) colores.acentoOro else colores.borde,
-                                    shape = RoundedCornerShape(10.dp)
-                                )
+                                .clip(RoundedCornerShape(LoreRadios.Campo))
+                                .background(if (aqui) colores.primarioHero else colores.superficieSutil)
+                                .border(if (aqui) 2.dp else 1.dp, if (aqui) colores.acentoOro else colores.borde.copy(alpha = 0.7f), RoundedCornerShape(LoreRadios.Campo))
                                 .padding(vertical = 10.dp, horizontal = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(
-                                imageVector = when {
-                                    estaAqui -> LoreIcons.Perfil
-                                    esCofre -> LoreIcons.Cofre
-                                    else -> LoreIcons.Explorar
-                                },
-                                contentDescription = null,
-                                tint = when {
-                                    estaAqui -> colores.acentoOro
-                                    esCofre -> colores.acentoOro
-                                    else -> colores.textoSecundario
-                                },
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = texto,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (estaAqui) colores.sobrePrimario else colores.textoPrincipal,
-                                maxLines = 1
-                            )
+                            Text(txt, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, color = if (aqui) colores.sobrePrimarioHero else colores.textoPrincipal, maxLines = 1)
                         }
                     }
                 }
-
                 if (completado) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = colores.acentoOroSuave,
-                        border = BorderStroke(1.dp, colores.acentoOro)
-                    ) {
-                        Text(
-                            text = loreTexto(
-                                "¡Salió un $valorDado! Llegaste al Cofre del Gremio.",
-                                "You rolled a $valorDado! You reached the Guild Chest."
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colores.textoPrincipal,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(10.dp)
-                        )
+                    Surface(shape = RoundedCornerShape(LoreRadios.Campo), color = colores.acentoOroSuave, border = BorderStroke(1.dp, colores.acentoOro), modifier = Modifier.fillMaxWidth()) {
+                        Text(loreTexto("¡Salió un $valorDado! Llegaste al Cofre del Gremio.", "You rolled a $valorDado!"), style = MaterialTheme.typography.labelMedium.conNumerosTabulares(), fontWeight = FontWeight.Bold, color = colores.textoPrincipal, textAlign = TextAlign.Center, modifier = Modifier.padding(10.dp))
                     }
                 } else {
-                    Button(
-                        onClick = onLanzarPrueba,
-                        enabled = !lanzando,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.primario,
-                            contentColor = colores.sobrePrimario
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(LoreIcons.Dados, null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (lanzando) {
-                                loreTexto("Lanzando... ($valorDado)", "Rolling... ($valorDado)")
-                            } else {
-                                loreTexto("Lanzar dado de prueba", "Roll practice die")
-                            },
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
+                    LoreExpressivePrimaryButton(texto = if (lanzando) loreTexto("Lanzando... ($valorDado)", "Rolling... ($valorDado)") else loreTexto("Lanzar dado de prueba", "Roll practice die"), icono = LoreIcons.Dados, enabled = !lanzando, altura = 44.dp, onClick = onLanzarPrueba, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -700,92 +436,48 @@ private fun PasoTutorialTablero(
 }
 
 @Composable
+private fun PasoTutorialGrimorioYOraculo() {
+    val colores = LocalLoreColors.current
+    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        IconoPasoTutorial(LoreIcons.MagiaIa, colores.oraculoInicio, colores.oraculoSuave)
+        Text(text = loreTexto("4. Grimorio y Oráculo IA", "4. Grimoire & AI Oracle"), style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal, textAlign = TextAlign.Center)
+        FilaResumenTutorial(LoreIcons.Grimorio, colores.grimorio, colores.grimorioSuave, loreTexto("Lector PDF/EPUB y OCR", "PDF/EPUB Reader & OCR"), loreTexto("Guarda apuntes, escanea pizarras y conserva tu hoja exacta.", "Save notes, scan whiteboards, and keep your exact page."))
+        FilaResumenTutorial(LoreIcons.Libro, colores.primario, colores.primarioSuave, loreTexto("Bibliografía Multi-Fuente", "Multi-Source Search"), loreTexto("Google Books, papers de OpenAlex y EPUBs gratis de Gutendex + Chrome Custom Tabs.", "Google Books, OpenAlex papers, Gutendex EPUBs + Custom Tabs."))
+        FilaResumenTutorial(LoreIcons.MagiaIa, colores.oraculoInicio, colores.oraculoSuave, loreTexto("Oráculo IA y Flashcards 3D", "AI Oracle & 3D Flashcards"), loreTexto("Genera misiones guiadas y practica con Duelo Quiz o Flashcards 3D.", "Generate guided quests and practice with Quiz Duel or 3D Flashcards."))
+    }
+}
+
+@Composable
+private fun PasoTutorialAtlasYGremio() {
+    val colores = LocalLoreColors.current
+    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        IconoPasoTutorial(LoreIcons.Ubicacion, colores.grimorio, colores.grimorioSuave)
+        Text(text = loreTexto("5. Atlas Vivo y El Gremio", "5. Live Atlas & The Guild"), style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal, textAlign = TextAlign.Center)
+        FilaResumenTutorial(LoreIcons.Ubicacion, colores.grimorio, colores.grimorioSuave, loreTexto("Atlas Vivo (MapLibre)", "Live Atlas (MapLibre)"), loreTexto("Sella asistencia en tu Sede, gana bonos territoriales y explora el Mapa de Calor Pro.", "Stamp campus attendance, earn territory boosts, and use Pro Heatmap."))
+        FilaResumenTutorial(LoreIcons.Social, colores.primario, colores.primarioSuave, loreTexto("El Gremio y Co-op", "Guild & Co-op"), loreTexto("Radar de campus, Raids cooperativas, Body Doubling y chats en tiempo real.", "Campus radar, co-op Raids, Body Doubling, and live chats."))
+        FilaResumenTutorial(LoreIcons.Trofeo, colores.acentoOro, colores.acentoOroSuave, loreTexto("Reino del Saber y NFC", "Realm of Lore & NFC"), loreTexto("Liga Semanal, Jefe Mundial, Lore Wrapped y rituales NFC / HCE.", "Weekly League, World Boss, Lore Wrapped, and NFC / HCE rituals."))
+    }
+}
+
+@Composable
 private fun PasoTutorialCierre(yaCompletado: Boolean) {
     val colores = LocalLoreColors.current
-    val grosorBorde = colores.bordeGrosorDp.dp
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        IconoPasoTutorial(LoreIcons.Trofeo, colores.acentoOro, colores.acentoOroSuave)
+        Text(text = loreTexto("6. Tu Recompensa Inicial", "6. Your Welcome Reward"), style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal, textAlign = TextAlign.Center)
         Box(
             modifier = Modifier
-                .size(60.dp)
-                .clip(CircleShape)
-                .background(colores.acentoOroSuave),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(LoreRadios.Tarjeta))
+                .background(Brush.horizontalGradient(listOf(colores.acentoOroSuave, colores.primarioSuave)))
+                .border(1.5.dp, colores.acentoOro, RoundedCornerShape(LoreRadios.Tarjeta))
+                .padding(16.dp)
         ) {
-            Icon(
-                imageVector = LoreIcons.Trofeo,
-                contentDescription = null,
-                tint = colores.acentoOro,
-                modifier = Modifier.size(32.dp)
-            )
-        }
-
-        Text(
-            text = loreTexto("4. Grimorio, Gremio y tu Premio", "4. Grimoire, Guild & Your Reward"),
-            style = MaterialTheme.typography.titleLarge,
-            color = colores.textoPrincipal,
-            textAlign = TextAlign.Center
-        )
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilaResumenTutorial(
-                icono = LoreIcons.Grimorio,
-                titulo = loreTexto("Grimorio de Estudio", "Study Grimoire"),
-                detalle = loreTexto(
-                    "Guarda crónicas de estudio con libros y tu lugar de estudio.",
-                    "Save study chronicles with books and your study location."
-                )
-            )
-            FilaResumenTutorial(
-                icono = LoreIcons.Social,
-                titulo = loreTexto("El Gremio", "The Guild"),
-                detalle = loreTexto(
-                    "Agrega amigos, celebra hazañas y conversa por chat.",
-                    "Add friends, cheer achievements, and chat."
-                )
-            )
-        }
-
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = colores.acentoOroSuave,
-            border = BorderStroke(grosorBorde, colores.acentoOro)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(if (yaCompletado) loreTexto("RECOMPENSA YA RECLAMADA", "REWARD ALREADY CLAIMED") else loreTexto("RECOMPENSA DE BIENVENIDA", "WELCOME REWARD"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, color = colores.primario)
                 Text(
-                    text = if (yaCompletado) {
-                        loreTexto("RECOMPENSA YA RECLAMADA", "REWARD ALREADY CLAIMED")
-                    } else {
-                        loreTexto("RECOMPENSA DE BIENVENIDA", "WELCOME REWARD")
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = colores.primario
-                )
-                Text(
-                    text = if (yaCompletado) {
-                        loreTexto(
-                            "Ya desbloqueaste el Trofeo de Bronce \"Tutorial Completado\" y tu Dado de bienvenida.",
-                            "You already unlocked the \"Tutorial Completed\" Bronze Trophy and your Welcome Die."
-                        )
-                    } else {
-                        loreTexto(
-                            "Trofeo de Bronce \"Tutorial Completado\" + 1 Dado de bienvenida para el Tablero Medieval.",
-                            "\"Tutorial Completed\" Bronze Trophy + 1 Welcome Die for the Medieval Board."
-                        )
-                    },
+                    text = if (yaCompletado) loreTexto("Ya desbloqueaste el Trofeo de Bronce \"Tutorial Completado\" y tu Dado de bienvenida.", "Already unlocked.")
+                    else loreTexto("Trofeo de Bronce \"Tutorial Completado\" + 1 Dado de bienvenida para el Tablero Medieval.", "Bronze Trophy + 1 Welcome Die."),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Bold,
                     color = colores.textoPrincipal,
@@ -797,33 +489,20 @@ private fun PasoTutorialCierre(yaCompletado: Boolean) {
 }
 
 @Composable
-private fun FilaResumenTutorial(
-    icono: ImageVector,
-    titulo: String,
-    detalle: String
-) {
+private fun IconoPasoTutorial(icono: ImageVector, tint: Color, fondo: Color) {
+    Box(modifier = Modifier.size(58.dp).clip(CircleShape).background(fondo), contentAlignment = Alignment.Center) {
+        Icon(icono, null, tint = tint, modifier = Modifier.size(28.dp))
+    }
+}
+
+@Composable
+private fun FilaResumenTutorial(icono: ImageVector, colorIcono: Color, fondoIcono: Color, titulo: String, detalle: String) {
     val colores = LocalLoreColors.current
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = colores.fondo,
-        border = BorderStroke(1.dp, colores.borde)
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Surface(shape = RoundedCornerShape(10.dp), color = colores.primarioSuave) {
-                Icon(
-                    imageVector = icono,
-                    contentDescription = null,
-                    tint = colores.primario,
-                    modifier = Modifier.padding(7.dp).size(20.dp)
-                )
-            }
+    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(LoreRadios.Campo), color = colores.superficie, border = BorderStroke(1.dp, colores.borde.copy(alpha = 0.7f))) {
+        Row(modifier = Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Surface(shape = CircleShape, color = fondoIcono) { Icon(icono, null, tint = colorIcono, modifier = Modifier.padding(7.dp).size(18.dp)) }
             Column(modifier = Modifier.weight(1f)) {
-                Text(titulo, style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
+                Text(titulo, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = colores.textoPrincipal)
                 Text(detalle, style = MaterialTheme.typography.bodySmall, color = colores.textoSecundario)
             }
         }

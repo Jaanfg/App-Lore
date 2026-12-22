@@ -10,13 +10,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -28,7 +26,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -50,7 +47,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -307,7 +303,6 @@ fun DetalleScreen(
     val colores = LocalLoreColors.current
     val esPro = LocalLorePlan.current.esPro
     val bordeSutil = colores.bordeSutilDp.dp
-    val bordeDestacado = colores.bordeDestacadoDp.dp
     val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
     val esInglesActual by rememberUpdatedState(esIngles)
     val reducirAnimaciones = LocalLorePreferencias.current.reducirAnimaciones
@@ -452,18 +447,10 @@ fun DetalleScreen(
             mensajeContraataque != null -> colores.error
             batallaActiva && faseJefe == 3 -> colores.error
             batallaActiva -> colores.acentoOro
-            else -> colores.borde
+            else -> colores.borde.copy(alpha = 0.7f)
         },
         animationSpec = if (reducirAnimaciones) snap() else tween(280),
         label = "colorBordeArena"
-    )
-
-    val interaccionBatalla = remember { MutableInteractionSource() }
-    val batallaPresionada by interaccionBatalla.collectIsPressedAsState()
-    val escalaBtnBatalla by animateFloatAsState(
-        targetValue = if (batallaPresionada && !reducirAnimaciones) 0.96f else 1f,
-        animationSpec = if (reducirAnimaciones) snap() else spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
-        label = "escalaBtnBatalla"
     )
 
     val restaurarEscudoSiActivo: () -> Unit = {
@@ -506,7 +493,6 @@ fun DetalleScreen(
         }
     }
 
-    // Mantiene la pantalla encendida solo durante la batalla activa
     DisposableEffect(view, batallaActiva) {
         view.keepScreenOn = batallaActiva
         onDispose {
@@ -514,7 +500,6 @@ fun DetalleScreen(
         }
     }
 
-    // Limpieza garantizada al salir de la pantalla
     DisposableEffect(itemId) {
         onDispose {
             restaurarEscudoSiActivo()
@@ -523,7 +508,6 @@ fun DetalleScreen(
         }
     }
 
-    // Animación de impacto cada vez que el héroe golpea al jefe (cronómetro o pregunta IA)
     LaunchedEffect(eventoGolpe?.id, reducirAnimaciones) {
         val golpe = eventoGolpe ?: return@LaunchedEffect
         if (reducirAnimaciones) {
@@ -551,7 +535,6 @@ fun DetalleScreen(
         }
     }
 
-    // Sacudida de la arena en contraataque
     LaunchedEffect(mensajeContraataque, reducirAnimaciones) {
         if (mensajeContraataque != null) {
             ultimoMensajeContraataque = mensajeContraataque ?: ""
@@ -573,7 +556,6 @@ fun DetalleScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 permisoDndConcedido = NotificacionBatallaJefeHelper.tienePermisoDnd(context)
             } else if (event == Lifecycle.Event.ON_PAUSE && batallaActiva) {
-                // Si el estudiante apagó la pantalla para concentrarse con Live Updates activo, no se penaliza
                 val pantallaApagada = !NotificacionBatallaJefeHelper.estaPantallaEncendida(context)
                 if (pantallaApagada && mostrarLiveActual) {
                     return@LifecycleEventObserver
@@ -616,7 +598,6 @@ fun DetalleScreen(
         }
     }
 
-    // Motor de combate: inflige daño continuo, actualiza Live Updates y dispara victoria al llegar a 0
     LaunchedEffect(batallaActiva) {
         if (batallaActiva && mostrarLiveActual) {
             misionActual?.let { m ->
@@ -690,6 +671,7 @@ fun DetalleScreen(
     if (mostrarDialogoEliminar && mision != null) {
         AlertDialog(
             onDismissRequest = { mostrarDialogoEliminar = false },
+            shape = RoundedCornerShape(LoreRadios.Hero),
             containerColor = colores.superficieElevada,
             titleContentColor = colores.textoPrincipal,
             textContentColor = colores.textoSecundario,
@@ -717,6 +699,7 @@ fun DetalleScreen(
                         feedback.vibrar(PatronHapticoLore.ERROR)
                         onEliminarMision(mision)
                     },
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colores.error,
                         contentColor = Color.White
@@ -726,179 +709,26 @@ fun DetalleScreen(
                 }
             },
             dismissButton = {
-                OutlinedButton(
-                    onClick = { mostrarDialogoEliminar = false },
-                    border = BorderStroke(bordeSutil, colores.borde)
-                ) {
-                    Text(loreTexto("Cancelar", "Cancel"), style = MaterialTheme.typography.labelLarge, color = colores.textoPrincipal)
+                TextButton(onClick = { mostrarDialogoEliminar = false }) {
+                    Text(loreTexto("Cancelar", "Cancel"), style = MaterialTheme.typography.labelLarge, color = colores.textoSecundario)
                 }
             }
         )
     }
 
-    // Hoja única de Victoria
     datosVictoriaSheet?.let { victoria ->
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { datosVictoriaSheet = null },
-            sheetState = sheetState,
-            containerColor = colores.superficieElevada,
-            contentColor = colores.textoPrincipal
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 22.dp)
-                    .padding(bottom = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(76.dp)
-                        .clip(CircleShape)
-                        .background(colores.acentoOroSuave),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = LoreIcons.Trofeo,
-                        contentDescription = loreTexto("Victoria", "Victory"),
-                        tint = colores.acentoOro,
-                        modifier = Modifier.size(44.dp)
-                    )
+        HojaVictoriaJefe(
+            victoria = victoria,
+            presumidoEnGremio = presumidoEnGremio,
+            onPresumir = {
+                if (!presumidoEnGremio) {
+                    presumidoEnGremio = true
+                    feedback.feedbackEvento(EfectoSonidoLore.TROFEO, PatronHapticoLore.EXITO, 0.8f)
+                    onPresumirEnGremio(victoria.mision)
                 }
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = loreTexto("¡VICTORIA!", "VICTORY!"),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = colores.acentoOro
-                    )
-                    Text(
-                        text = loreTexto("${victoria.nombreJefe} derrotado", "${victoria.nombreJefe} defeated"),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = colores.textoPrincipal,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = victoria.mision.titulo,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colores.textoSecundario,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ChipBotinVictoria(
-                        icono = LoreIcons.Xp,
-                        valor = "+${victoria.xpBase + victoria.bonoApuestaXp}",
-                        etiqueta = "XP",
-                        color = colores.primario,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ChipBotinVictoria(
-                        icono = LoreIcons.Llave,
-                        valor = "+1",
-                        etiqueta = loreTexto("Llave", "Key"),
-                        color = colores.acentoOro,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ChipBotinVictoria(
-                        icono = LoreIcons.Moneda,
-                        valor = "+${victoria.monedas}",
-                        etiqueta = loreTexto("Monedas", "Coins"),
-                        color = colores.acentoOro,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ChipBotinVictoria(
-                        icono = LoreIcons.Dados,
-                        valor = "+${victoria.dados}",
-                        etiqueta = lorePlural(victoria.dados, "Dado", "Dados", "Die", "Dice"),
-                        color = colores.exito,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                if (victoria.bonoApuestaXp > 0) {
-                    Text(
-                        text = loreTexto(
-                            "Incluye +${victoria.bonoApuestaXp} XP por ganar tu Apuesta de Honor.",
-                            "Includes +${victoria.bonoApuestaXp} XP for winning your Honor Wager."
-                        ),
-                        style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                        color = colores.exito,
-                        textAlign = TextAlign.Center
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        if (!presumidoEnGremio) {
-                            presumidoEnGremio = true
-                            feedback.feedbackEvento(EfectoSonidoLore.TROFEO, PatronHapticoLore.EXITO, 0.8f)
-                            onPresumirEnGremio(victoria.mision)
-                        }
-                    },
-                    enabled = !presumidoEnGremio,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(
-                        bordeDestacado,
-                        if (presumidoEnGremio) colores.exito else colores.primario
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Icon(
-                        imageVector = if (presumidoEnGremio) LoreIcons.Completado else LoreIcons.Tablon,
-                        contentDescription = null,
-                        tint = if (presumidoEnGremio) colores.exito else colores.primario,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (presumidoEnGremio) {
-                            loreTexto("Publicado en El Gremio", "Shared in The Guild")
-                        } else {
-                            loreTexto("Presumir en El Gremio", "Brag in The Guild")
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (presumidoEnGremio) colores.exito else colores.primario
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
-                        datosVictoriaSheet = null
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primarioHero,
-                        contentColor = colores.sobrePrimarioHero
-                    ),
-                    border = BorderStroke(bordeDestacado, colores.acentoOro),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                ) {
-                    Text(
-                        text = loreTexto("Guardar botín", "Store loot"),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-            }
-        }
+            },
+            onCerrar = { datosVictoriaSheet = null }
+        )
     }
 
     FondoPergaminoLore {
@@ -988,7 +818,7 @@ fun DetalleScreen(
                             }
                         }
                     )
-                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde.copy(alpha = 0.7f))
                 }
             }
         ) { paddingValues ->
@@ -1002,12 +832,10 @@ fun DetalleScreen(
             ) {
                 if (mision != null) {
                     // Ficha de la misión
-                    Card(
+                    LoreExpressiveCard(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                        border = BorderStroke(bordeSutil, colores.borde),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        radio = LoreRadios.Hero,
+                        elevacion = 2.dp
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
                             Row(
@@ -1015,51 +843,27 @@ fun DetalleScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = colores.primarioSuave,
+                                LoreDomainBadge(
+                                    texto = mision.asignatura.uppercase(),
+                                    icono = LoreIcons.Asignatura,
+                                    colorFondo = colores.primarioSuave,
+                                    colorContenido = colores.primario,
                                     modifier = Modifier.weight(1f, fill = false)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Icon(LoreIcons.Asignatura, null, tint = colores.primario, modifier = Modifier.size(14.dp))
-                                        Text(
-                                            text = mision.asignatura.uppercase(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colores.primario,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
+                                )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = colores.acentoOroSuave,
-                                    border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.6f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Icon(LoreIcons.Xp, null, tint = colores.acentoOro, modifier = Modifier.size(14.dp))
-                                        Text(
-                                            text = "+${mision.recompensaXp} XP",
-                                            style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
-                                            color = colores.textoPrincipal
-                                        )
-                                    }
-                                }
+                                LoreDomainBadge(
+                                    texto = "+${mision.recompensaXp} XP",
+                                    icono = LoreIcons.Xp,
+                                    colorFondo = colores.acentoOroSuave,
+                                    colorContenido = colores.textoPrincipal,
+                                    colorBorde = colores.acentoOro.copy(alpha = 0.6f)
+                                )
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(mision.titulo, style = MaterialTheme.typography.headlineSmall, color = colores.textoPrincipal)
                             Spacer(modifier = Modifier.height(10.dp))
-                            HorizontalDivider(color = colores.borde)
+                            HorizontalDivider(color = colores.borde.copy(alpha = 0.65f))
                             Spacer(modifier = Modifier.height(10.dp))
 
                             Text(
@@ -1091,7 +895,7 @@ fun DetalleScreen(
                             )
                             if (mision.descripcion.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(10.dp))
-                                Text(loreTexto("Descripción del encargo:", "Quest description:"), style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
+                                Text(loreTexto("Notas y detalles:", "Notes & details:"), style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(mision.descripcion, style = MaterialTheme.typography.bodyMedium, color = colores.textoSecundario)
                             }
@@ -1109,14 +913,14 @@ fun DetalleScreen(
                         if (!estaCompletada) {
                             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 // 1. Arena RPG contra el Jefe del Bestiario
-                                Card(
+                                LoreExpressiveCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .offset(x = sacudidaArenaX.value.dp),
-                                    shape = RoundedCornerShape(18.dp),
-                                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                                    border = BorderStroke(if (batallaActiva) bordeDestacado else bordeSutil, colorBordeArena),
-                                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                                    radio = LoreRadios.Hero,
+                                    destacada = batallaActiva || mensajeContraataque != null,
+                                    colorBordeDestacado = colorBordeArena,
+                                    elevacion = 3.dp
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(16.dp),
@@ -1148,11 +952,13 @@ fun DetalleScreen(
                                                         else -> loreTexto("HP del Jefe", "Boss HP")
                                                     },
                                                     style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.ExtraBold,
                                                     color = colores.error
                                                 )
                                                 Text(
                                                     text = "$hpActual / $hpMaximo HP",
                                                     style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
+                                                    fontWeight = FontWeight.ExtraBold,
                                                     color = colores.textoPrincipal
                                                 )
                                             }
@@ -1161,7 +967,12 @@ fun DetalleScreen(
                                                 progreso = progresoHpAnimado,
                                                 alto = 13.dp,
                                                 colorIndicador = if (faseJefe == 3) colores.acentoOro else colores.error,
-                                                colorRiel = colores.errorSuave
+                                                colorRiel = colores.errorSuave,
+                                                degradadoIndicador = if (faseJefe == 3) {
+                                                    Brush.horizontalGradient(listOf(colores.acentoOro, LoreOroElectrico))
+                                                } else {
+                                                    Brush.horizontalGradient(listOf(colores.rachaLlama, colores.error))
+                                                }
                                             )
 
                                             val fraseJefe = when (faseJefe) {
@@ -1179,9 +990,9 @@ fun DetalleScreen(
                                         // Cronómetro de enfoque + Botín
                                         Surface(
                                             modifier = Modifier.fillMaxWidth(),
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = RoundedCornerShape(LoreRadios.Campo),
                                             color = colores.superficieSutil,
-                                            border = BorderStroke(bordeSutil, colores.borde)
+                                            border = BorderStroke(bordeSutil, colores.borde.copy(alpha = 0.65f))
                                         ) {
                                             Row(
                                                 modifier = Modifier
@@ -1205,6 +1016,7 @@ fun DetalleScreen(
                                                     Text(
                                                         text = String.format(Locale.getDefault(), "%02d:%02d", minutos, segs),
                                                         style = MaterialTheme.typography.headlineMedium.conNumerosTabulares(),
+                                                        fontWeight = FontWeight.ExtraBold,
                                                         color = if (batallaActiva) colores.acentoOro else colores.primario
                                                     )
                                                 }
@@ -1236,7 +1048,7 @@ fun DetalleScreen(
                                             }
                                         }
 
-                                        // Controles previos a la batalla: Duración, Apuesta, Live Lockscreen y Escudo Real (DND)
+                                        // Controles previos a la batalla
                                         AnimatedVisibility(
                                             visible = !batallaActiva,
                                             enter = if (reducirAnimaciones) EnterTransition.None else fadeIn(tween(200)) + expandVertically(tween(220)),
@@ -1276,12 +1088,11 @@ fun DetalleScreen(
                                                     }
                                                 }
 
-                                                // Live Updates en pantalla de bloqueo + Escudo Real (DND)
                                                 Surface(
                                                     modifier = Modifier.fillMaxWidth(),
-                                                    shape = RoundedCornerShape(12.dp),
+                                                    shape = RoundedCornerShape(LoreRadios.Campo),
                                                     color = colores.superficieSutil,
-                                                    border = BorderStroke(bordeSutil, colores.borde)
+                                                    border = BorderStroke(bordeSutil, colores.borde.copy(alpha = 0.65f))
                                                 ) {
                                                     Column(
                                                         modifier = Modifier
@@ -1349,7 +1160,7 @@ fun DetalleScreen(
                                                                     )
                                                                     if (!esPro) {
                                                                         Surface(
-                                                                            shape = RoundedCornerShape(5.dp),
+                                                                            shape = CircleShape,
                                                                             color = colores.acentoOro
                                                                         ) {
                                                                             Text(
@@ -1357,7 +1168,7 @@ fun DetalleScreen(
                                                                                 style = MaterialTheme.typography.labelSmall,
                                                                                 fontWeight = FontWeight.ExtraBold,
                                                                                 color = colores.sobreAcentoOro,
-                                                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
                                                                             )
                                                                         }
                                                                     }
@@ -1464,16 +1275,15 @@ fun DetalleScreen(
                                             }
                                         }
 
-                                        // Indicador compacto cuando Escudo Real está activo en plena batalla
                                         if (batallaActiva && filtroDndPrevio != null) {
                                             Surface(
-                                                shape = RoundedCornerShape(10.dp),
+                                                shape = CircleShape,
                                                 color = colores.acentoOroSuave,
                                                 border = BorderStroke(1.dp, colores.acentoOro),
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Row(
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
@@ -1484,6 +1294,7 @@ fun DetalleScreen(
                                                             "Royal Shield active · Alerts silenced until pause or victory."
                                                         ),
                                                         style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
                                                         color = colores.textoPrincipal
                                                     )
                                                 }
@@ -1503,9 +1314,21 @@ fun DetalleScreen(
 
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Button(
+                                            LoreExpressivePrimaryButton(
+                                                texto = if (batallaActiva) {
+                                                    loreTexto("Pausar Batalla", "Pause Battle")
+                                                } else {
+                                                    loreTexto("Iniciar Batalla", "Start Battle")
+                                                },
+                                                icono = if (batallaActiva) LoreIcons.Pausar else LoreIcons.EspadaRaid,
+                                                colorInicio = if (batallaActiva) colores.acentoOro else colores.primarioHero,
+                                                colorFin = if (batallaActiva) LoreOroElectrico else colores.primarioHeroFin,
+                                                colorContenido = if (batallaActiva) colores.sobreAcentoOro else colores.sobrePrimarioHero,
+                                                colorBordeDestacado = if (batallaActiva) null else colores.acentoOro,
+                                                altura = 50.dp,
                                                 onClick = {
                                                     val vaAIniciar = !batallaActiva
                                                     mensajeContraataque = null
@@ -1523,34 +1346,10 @@ fun DetalleScreen(
                                                         feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
                                                     }
                                                 },
-                                                interactionSource = interaccionBatalla,
-                                                shape = RoundedCornerShape(12.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = if (batallaActiva) colores.acentoOro else colores.primarioHero,
-                                                    contentColor = if (batallaActiva) colores.sobreAcentoOro else colores.sobrePrimarioHero
-                                                ),
-                                                border = BorderStroke(
-                                                    bordeDestacado,
-                                                    if (batallaActiva) colores.primario else colores.acentoOro
-                                                ),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(50.dp)
-                                                    .scale(escalaBtnBatalla)
-                                            ) {
-                                                Icon(if (batallaActiva) LoreIcons.Pausar else LoreIcons.EspadaRaid, null)
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = if (batallaActiva) {
-                                                        loreTexto("Pausar Batalla", "Pause Battle")
-                                                    } else {
-                                                        loreTexto("Iniciar Batalla", "Start Battle")
-                                                    },
-                                                    style = MaterialTheme.typography.labelLarge
-                                                )
-                                            }
+                                                modifier = Modifier.weight(1f)
+                                            )
 
-                                            OutlinedButton(
+                                            FilledTonalIconButton(
                                                 onClick = {
                                                     batallaActiva = false
                                                     comboActual = 0
@@ -1562,13 +1361,11 @@ fun DetalleScreen(
                                                     hpActual = hpMaximo
                                                     feedback.vibrar(PatronHapticoLore.LIGERO)
                                                 },
-                                                shape = RoundedCornerShape(12.dp),
-                                                border = BorderStroke(bordeSutil, colores.borde),
-                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                colors = IconButtonDefaults.filledTonalIconButtonColors(
                                                     containerColor = colores.superficieSutil,
                                                     contentColor = colores.primario
                                                 ),
-                                                modifier = Modifier.height(50.dp)
+                                                modifier = Modifier.size(50.dp)
                                             ) {
                                                 Icon(LoreIcons.Reintentar, loreTexto("Reiniciar", "Reset"))
                                             }
@@ -1654,14 +1451,15 @@ fun DetalleScreen(
                             }
                         } else {
                             // Vista compacta de misión completada
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = colores.exitoSuave),
-                                border = BorderStroke(bordeDestacado, colores.exito),
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.fillMaxWidth()
+                            LoreExpressiveCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                radio = LoreRadios.Hero,
+                                colorFondo = colores.exitoSuave,
+                                destacada = true,
+                                colorBordeDestacado = colores.exito
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(16.dp),
+                                    modifier = Modifier.padding(18.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Row(
@@ -1670,7 +1468,7 @@ fun DetalleScreen(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(46.dp)
+                                                .size(48.dp)
                                                 .clip(CircleShape)
                                                 .background(colores.exito.copy(alpha = 0.2f)),
                                             contentAlignment = Alignment.Center
@@ -1692,6 +1490,7 @@ fun DetalleScreen(
                                                     )
                                                 },
                                                 color = colores.exito,
+                                                fontWeight = FontWeight.ExtraBold,
                                                 style = MaterialTheme.typography.titleSmall.conNumerosTabulares()
                                             )
                                             Text(
@@ -1716,7 +1515,25 @@ fun DetalleScreen(
                                     }
 
                                     if (mision.jefeDerrotado) {
-                                        OutlinedButton(
+                                        LoreExpressiveTonalButton(
+                                            texto = if (presumidoEnGremio) {
+                                                loreTexto("Publicado en El Gremio", "Shared in The Guild")
+                                            } else {
+                                                loreTexto("Presumir en El Gremio", "Brag in The Guild")
+                                            },
+                                            enabled = !presumidoEnGremio,
+                                            colorFondo = if (presumidoEnGremio) colores.superficie else colores.primarioSuave,
+                                            colorContenido = if (presumidoEnGremio) colores.exito else colores.primario,
+                                            colorBorde = if (presumidoEnGremio) colores.exito else colores.primario.copy(alpha = 0.5f),
+                                            altura = 46.dp,
+                                            leadingContent = {
+                                                Icon(
+                                                    imageVector = if (presumidoEnGremio) LoreIcons.Completado else LoreIcons.Tablon,
+                                                    contentDescription = null,
+                                                    tint = if (presumidoEnGremio) colores.exito else colores.primario,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
                                             onClick = {
                                                 if (!presumidoEnGremio) {
                                                     presumidoEnGremio = true
@@ -1724,28 +1541,8 @@ fun DetalleScreen(
                                                     onPresumirEnGremio(mision)
                                                 }
                                             },
-                                            enabled = !presumidoEnGremio,
-                                            shape = RoundedCornerShape(12.dp),
-                                            border = BorderStroke(1.dp, if (presumidoEnGremio) colores.exito else colores.primario),
                                             modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Icon(
-                                                imageVector = if (presumidoEnGremio) LoreIcons.Completado else LoreIcons.Tablon,
-                                                contentDescription = null,
-                                                tint = if (presumidoEnGremio) colores.exito else colores.primario,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = if (presumidoEnGremio) {
-                                                    loreTexto("Publicado en El Gremio", "Shared in The Guild")
-                                                } else {
-                                                    loreTexto("Presumir en El Gremio", "Brag in The Guild")
-                                                },
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = if (presumidoEnGremio) colores.exito else colores.primario
-                                            )
-                                        }
+                                        )
                                     }
                                 }
                             }
@@ -1759,6 +1556,157 @@ fun DetalleScreen(
                     )
                 }
             }
+        }
+    }
+}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HojaVictoriaJefe(
+    victoria: DatosVictoriaJefe,
+    presumidoEnGremio: Boolean,
+    onPresumir: () -> Unit,
+    onCerrar: () -> Unit
+) {
+    val colores = LocalLoreColors.current
+    val feedback = LocalLoreFeedback.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onCerrar,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = LoreRadios.Hero, topEnd = LoreRadios.Hero),
+        containerColor = colores.superficieElevada,
+        contentColor = colores.textoPrincipal
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(78.dp)
+                    .clip(CircleShape)
+                    .background(colores.acentoOroSuave),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = LoreIcons.Trofeo,
+                    contentDescription = loreTexto("Victoria", "Victory"),
+                    tint = colores.acentoOro,
+                    modifier = Modifier.size(44.dp)
+                )
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = loreTexto("¡VICTORIA!", "VICTORY!"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = colores.acentoOro
+                )
+                Text(
+                    text = loreTexto("${victoria.nombreJefe} derrotado", "${victoria.nombreJefe} defeated"),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colores.textoPrincipal,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = victoria.mision.titulo,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colores.textoSecundario,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ChipBotinVictoria(
+                    icono = LoreIcons.Xp,
+                    valor = "+${victoria.xpBase + victoria.bonoApuestaXp}",
+                    etiqueta = "XP",
+                    color = colores.primario,
+                    modifier = Modifier.weight(1f)
+                )
+                ChipBotinVictoria(
+                    icono = LoreIcons.Llave,
+                    valor = "+1",
+                    etiqueta = loreTexto("Llave", "Key"),
+                    color = colores.acentoOro,
+                    modifier = Modifier.weight(1f)
+                )
+                ChipBotinVictoria(
+                    icono = LoreIcons.Moneda,
+                    valor = "+${victoria.monedas}",
+                    etiqueta = loreTexto("Monedas", "Coins"),
+                    color = colores.acentoOro,
+                    modifier = Modifier.weight(1f)
+                )
+                ChipBotinVictoria(
+                    icono = LoreIcons.Dados,
+                    valor = "+${victoria.dados}",
+                    etiqueta = lorePlural(victoria.dados, "Dado", "Dados", "Die", "Dice"),
+                    color = colores.grimorio,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (victoria.bonoApuestaXp > 0) {
+                Text(
+                    text = loreTexto(
+                        "Incluye +${victoria.bonoApuestaXp} XP por ganar tu Apuesta de Honor.",
+                        "Includes +${victoria.bonoApuestaXp} XP for winning your Honor Wager."
+                    ),
+                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                    fontWeight = FontWeight.Bold,
+                    color = colores.exito,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            LoreExpressiveTonalButton(
+                texto = if (presumidoEnGremio) {
+                    loreTexto("Publicado en El Gremio", "Shared in The Guild")
+                } else {
+                    loreTexto("Presumir en El Gremio", "Brag in The Guild")
+                },
+                enabled = !presumidoEnGremio,
+                colorFondo = if (presumidoEnGremio) colores.exitoSuave else colores.primarioSuave,
+                colorContenido = if (presumidoEnGremio) colores.exito else colores.primario,
+                colorBorde = if (presumidoEnGremio) colores.exito else colores.primario.copy(alpha = 0.45f),
+                altura = 48.dp,
+                leadingContent = {
+                    Icon(
+                        imageVector = if (presumidoEnGremio) LoreIcons.Completado else LoreIcons.Tablon,
+                        contentDescription = null,
+                        tint = if (presumidoEnGremio) colores.exito else colores.primario,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                onClick = onPresumir,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            LoreExpressivePrimaryButton(
+                texto = loreTexto("Guardar botín", "Store loot"),
+                altura = 50.dp,
+                onClick = {
+                    feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
+                    onCerrar()
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
@@ -1787,16 +1735,12 @@ private fun TarjetaCombatePreguntasIaJefe(
 ) {
     val colores = LocalLoreColors.current
     val bordeSutil = colores.bordeSutilDp.dp
-    val bordeDestacado = colores.bordeDestacadoDp.dp
 
-    Card(
+    LoreExpressiveCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.superficie),
-        border = BorderStroke(
-            width = if (quizAbierto && !quizTerminado) bordeDestacado else bordeSutil,
-            color = if (quizAbierto && !quizTerminado) colores.acentoOro else colores.borde
-        )
+        radio = LoreRadios.Hero,
+        destacada = quizAbierto && !quizTerminado,
+        colorBordeDestacado = colores.oraculoInicio
     ) {
         Column(
             modifier = Modifier
@@ -1814,30 +1758,26 @@ private fun TarjetaCombatePreguntasIaJefe(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(LoreIcons.MagiaIa, null, tint = colores.primario, modifier = Modifier.size(20.dp))
+                    Surface(shape = CircleShape, color = colores.oraculoSuave) {
+                        Icon(LoreIcons.MagiaIa, null, tint = colores.oraculoInicio, modifier = Modifier.padding(7.dp).size(18.dp))
+                    }
                     Text(
                         text = loreTexto("Asalto de Preguntas IA", "AI Quiz Assault"),
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
                         color = colores.textoPrincipal
                     )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(7.dp),
-                    color = if (esPro) colores.acentoOroSuave else colores.primarioSuave
-                ) {
-                    Text(
-                        text = if (esPro) {
-                            loreTexto("PRO · ILIMITADO", "PRO · UNLIMITED")
-                        } else {
-                            loreTexto("Hoy: $consultasRestantes", "Left: $consultasRestantes")
-                        },
-                        style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                        fontWeight = FontWeight.Bold,
-                        color = if (esPro) colores.textoPrincipal else colores.primario,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
-                }
+                LoreDomainBadge(
+                    texto = if (esPro) {
+                        loreTexto("PRO · ∞", "PRO · ∞")
+                    } else {
+                        loreTexto("Hoy: $consultasRestantes", "Left: $consultasRestantes")
+                    },
+                    colorFondo = if (esPro) colores.acentoOroSuave else colores.oraculoSuave,
+                    colorContenido = if (esPro) colores.textoPrincipal else colores.oraculoInicio
+                )
             }
 
             if (errorFuente != null) {
@@ -1853,7 +1793,7 @@ private fun TarjetaCombatePreguntasIaJefe(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        CircularProgressIndicator(color = colores.primario, strokeWidth = 2.5.dp)
+                        CircularProgressIndicator(color = colores.oraculoInicio, strokeWidth = 2.5.dp)
                         Text(
                             text = loreTexto("El Oráculo está leyendo tus apuntes...", "The Oracle is reading your notes..."),
                             style = MaterialTheme.typography.bodySmall,
@@ -1876,26 +1816,28 @@ private fun TarjetaCombatePreguntasIaJefe(
                                     "Question ${indicePregunta + 1} of ${preguntas.size}"
                                 ),
                                 style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
-                                color = colores.primario
+                                color = colores.oraculoInicio
                             )
                             Text(
                                 text = loreTexto("Aciertos: $aciertos", "Hits: $aciertos"),
                                 style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
+                                fontWeight = FontWeight.ExtraBold,
                                 color = colores.exito
                             )
                         }
 
                         BarraProgresoLore(
                             progreso = ((indicePregunta + 1).toFloat() / preguntas.size.toFloat()).coerceIn(0f, 1f),
-                            alto = 6.dp,
-                            colorIndicador = colores.acentoOro,
-                            colorRiel = colores.primarioSuave
+                            alto = 7.dp,
+                            colorIndicador = colores.oraculoInicio,
+                            colorRiel = colores.oraculoSuave,
+                            degradadoIndicador = Brush.horizontalGradient(listOf(colores.oraculoInicio, colores.oraculoFin))
                         )
 
                         Text(
                             text = actual.enunciado,
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = colores.textoPrincipal
                         )
 
@@ -1913,22 +1855,22 @@ private fun TarjetaCombatePreguntasIaJefe(
                                 val borde = when {
                                     yaRespondio && esCorrecta -> colores.exito
                                     yaRespondio && esElegida && !esCorrecta -> colores.error
-                                    else -> colores.borde
+                                    else -> colores.borde.copy(alpha = 0.7f)
                                 }
 
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(LoreRadios.Campo))
                                         .clickable(enabled = !yaRespondio) { onResponderOpcion(idx) },
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(LoreRadios.Campo),
                                     color = fondo,
-                                    border = BorderStroke(if (yaRespondio && (esCorrecta || esElegida)) 1.5.dp else 1.dp, borde)
+                                    border = BorderStroke(if (yaRespondio && (esCorrecta || esElegida)) 1.6.dp else 1.dp, borde)
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            .padding(horizontal = 13.dp, vertical = 11.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
@@ -1949,47 +1891,42 @@ private fun TarjetaCombatePreguntasIaJefe(
                         if (opcionSeleccionada != null) {
                             if (actual.explicacion.isNotBlank()) {
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = colores.primarioSuave,
+                                    shape = RoundedCornerShape(LoreRadios.Campo),
+                                    color = colores.oraculoSuave,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
                                         text = actual.explicacion,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colores.textoPrincipal,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
                                     )
                                 }
                             }
 
-                            Button(
+                            LoreExpressivePrimaryButton(
+                                texto = if (indicePregunta + 1 < preguntas.size) {
+                                    loreTexto("Siguiente pregunta", "Next question")
+                                } else {
+                                    loreTexto("Finalizar asalto", "Finish assault")
+                                },
+                                colorInicio = colores.oraculoInicio,
+                                colorFin = colores.oraculoFin,
+                                colorContenido = Color.White,
+                                colorBordeDestacado = null,
+                                altura = 46.dp,
                                 onClick = onAvanzar,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colores.primarioHero,
-                                    contentColor = colores.sobrePrimarioHero
-                                ),
-                                border = BorderStroke(1.dp, colores.acentoOro),
                                 modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = if (indicePregunta + 1 < preguntas.size) {
-                                        loreTexto("Siguiente pregunta", "Next question")
-                                    } else {
-                                        loreTexto("Finalizar asalto", "Finish assault")
-                                    },
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
+                            )
                         }
                     }
                 }
 
                 quizTerminado -> {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (aciertos >= preguntas.size && preguntas.isNotEmpty()) colores.exitoSuave else colores.primarioSuave,
-                        border = BorderStroke(1.dp, if (aciertos >= preguntas.size && preguntas.isNotEmpty()) colores.exito else colores.primario),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
+                        color = if (aciertos >= preguntas.size && preguntas.isNotEmpty()) colores.exitoSuave else colores.oraculoSuave,
+                        border = BorderStroke(1.dp, if (aciertos >= preguntas.size && preguntas.isNotEmpty()) colores.exito else colores.oraculoInicio),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -2002,6 +1939,7 @@ private fun TarjetaCombatePreguntasIaJefe(
                                     "Score: $aciertos / ${preguntas.size} correct"
                                 ),
                                 style = MaterialTheme.typography.titleSmall.conNumerosTabulares(),
+                                fontWeight = FontWeight.ExtraBold,
                                 color = colores.textoPrincipal
                             )
                             Text(
@@ -2021,16 +1959,18 @@ private fun TarjetaCombatePreguntasIaJefe(
                             )
                         }
                     }
-                    OutlinedButton(
+                    LoreExpressiveTonalButton(
+                        texto = loreTexto("Elegir otro apunte", "Pick another note"),
+                        colorFondo = colores.oraculoSuave,
+                        colorContenido = colores.oraculoInicio,
+                        colorBorde = colores.oraculoInicio.copy(alpha = 0.45f),
+                        altura = 44.dp,
+                        leadingContent = {
+                            Icon(LoreIcons.Reintentar, null, tint = colores.oraculoInicio, modifier = Modifier.size(16.dp))
+                        },
                         onClick = onReintentarQuiz,
-                        shape = RoundedCornerShape(11.dp),
-                        border = BorderStroke(1.dp, colores.primario),
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(LoreIcons.Reintentar, null, tint = colores.primario, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(loreTexto("Elegir otro apunte", "Pick another note"), color = colores.primario)
-                    }
+                    )
                 }
 
                 else -> {
@@ -2045,9 +1985,9 @@ private fun TarjetaCombatePreguntasIaJefe(
 
                     if (cronicas.isEmpty()) {
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(LoreRadios.Campo),
                             color = colores.superficieSutil,
-                            border = BorderStroke(bordeSutil, colores.borde),
+                            border = BorderStroke(bordeSutil, colores.borde.copy(alpha = 0.7f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -2057,7 +1997,7 @@ private fun TarjetaCombatePreguntasIaJefe(
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colores.textoSecundario,
-                                modifier = Modifier.padding(10.dp)
+                                modifier = Modifier.padding(11.dp)
                             )
                         }
                     } else {
@@ -2068,10 +2008,12 @@ private fun TarjetaCombatePreguntasIaJefe(
                                 FilterChip(
                                     selected = seleccionada,
                                     onClick = { onSeleccionarCronica(cronica) },
+                                    shape = CircleShape,
                                     label = {
                                         Text(
                                             text = if (cronica.tieneDocumentoAdjunto) "PDF · $etiqueta" else etiqueta,
                                             style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (seleccionada) FontWeight.ExtraBold else FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -2079,40 +2021,37 @@ private fun TarjetaCombatePreguntasIaJefe(
                                     colors = FilterChipDefaults.filterChipColors(
                                         containerColor = colores.superficieSutil,
                                         labelColor = colores.textoPrincipal,
-                                        selectedContainerColor = colores.primarioHero,
-                                        selectedLabelColor = colores.sobrePrimarioHero
+                                        selectedContainerColor = colores.oraculoInicio,
+                                        selectedLabelColor = Color.White
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = seleccionada,
+                                        borderColor = colores.borde.copy(alpha = 0.7f),
+                                        selectedBorderColor = colores.oraculoInicio,
+                                        borderWidth = bordeSutil,
+                                        selectedBorderWidth = 1.5.dp
                                     )
                                 )
                             }
                         }
 
-                        Button(
-                            onClick = { cronicaSeleccionada?.let(onDesafiarConIa) },
+                        LoreExpressivePrimaryButton(
+                            texto = if (puedeConsultar) {
+                                loreTexto("Desafiar con 3 preguntas IA", "Challenge with 3 AI questions")
+                            } else {
+                                loreTexto("Desbloquear Oráculo Ilimitado (Pro)", "Unlock Unlimited Oracle (Pro)")
+                            },
+                            icono = if (puedeConsultar) Icons.Rounded.AutoAwesome else Icons.Rounded.Lock,
                             enabled = cronicaSeleccionada != null,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (puedeConsultar) colores.acentoOro else colores.primarioHero,
-                                contentColor = if (puedeConsultar) colores.sobreAcentoOro else colores.sobrePrimarioHero
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (puedeConsultar) Icons.Rounded.AutoAwesome else Icons.Rounded.Lock,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (puedeConsultar) {
-                                    loreTexto("Desafiar con 3 preguntas IA", "Challenge with 3 AI questions")
-                                } else {
-                                    loreTexto("Desbloquear Oráculo Ilimitado (Pro)", "Unlock Unlimited Oracle (Pro)")
-                                },
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
+                            colorInicio = if (puedeConsultar) colores.oraculoInicio else colores.acentoOro,
+                            colorFin = if (puedeConsultar) colores.oraculoFin else LoreOroElectrico,
+                            colorContenido = if (puedeConsultar) Color.White else colores.sobreAcentoOro,
+                            colorBordeDestacado = null,
+                            altura = 46.dp,
+                            onClick = { cronicaSeleccionada?.let(onDesafiarConIa) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
 
                     if (!avisoFuente.isNullOrBlank()) {
@@ -2139,9 +2078,9 @@ private fun ChipBotinVictoria(
     val colores = LocalLoreColors.current
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(LoreRadios.Campo),
         color = colores.superficieSutil,
-        border = BorderStroke(colores.bordeSutilDp.dp, colores.borde)
+        border = BorderStroke(colores.bordeSutilDp.dp, colores.borde.copy(alpha = 0.7f))
     ) {
         Column(
             modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
@@ -2214,7 +2153,7 @@ private fun EscenarioJefeBestiario(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(LoreRadios.Tarjeta))
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
@@ -2237,26 +2176,27 @@ private fun EscenarioJefeBestiario(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = CircleShape,
                     color = colorAura.copy(alpha = 0.22f),
                     border = BorderStroke(1.dp, colorAura.copy(alpha = 0.7f))
                 ) {
                     Text(
                         text = loreTexto(jefe.arquetipo.etiquetaEs, jefe.arquetipo.etiquetaEn).uppercase(),
                         style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
                         color = Color(0xFFF8F4EC),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                     )
                 }
 
                 if (comboActual > 0) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
                         color = colores.acentoOro.copy(alpha = 0.24f),
                         border = BorderStroke(1.dp, colores.acentoOro)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
@@ -2264,6 +2204,7 @@ private fun EscenarioJefeBestiario(
                             Text(
                                 text = "COMBO x$comboActual",
                                 style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                fontWeight = FontWeight.ExtraBold,
                                 color = colores.acentoOro
                             )
                         }
@@ -2295,7 +2236,7 @@ private fun EscenarioJefeBestiario(
                     val alphaDano = (1f - progresoDanoFlotante).coerceIn(0f, 1f)
                     val offsetDanoY = (-10f - progresoDanoFlotante * 36f)
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = CircleShape,
                         color = if (eventoGolpe.esCritico) Color(0xFFFFB300) else Color(0xFFE53935),
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -2316,7 +2257,7 @@ private fun EscenarioJefeBestiario(
                             style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
                             fontWeight = FontWeight.ExtraBold,
                             color = if (eventoGolpe.esCritico) Color(0xFF1B1E36) else Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -2594,6 +2535,7 @@ private fun TarjetaSelectorArena(
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
+    val interaccion = remember { MutableInteractionSource() }
     val fondo = when {
         !habilitada -> colores.superficieSutil.copy(alpha = 0.6f)
         seleccionada -> colorSeleccion
@@ -2602,7 +2544,7 @@ private fun TarjetaSelectorArena(
     val borde = when {
         !habilitada -> colores.borde.copy(alpha = 0.45f)
         seleccionada -> colorBordeSeleccion
-        else -> colores.borde
+        else -> colores.borde.copy(alpha = 0.7f)
     }
     val colorTitulo = when {
         !habilitada -> colores.textoSecundario.copy(alpha = 0.5f)
@@ -2617,25 +2559,32 @@ private fun TarjetaSelectorArena(
 
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = habilitada, onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
+            .loreSpringPress(interaccion, escalaPresionado = 0.96f)
+            .clip(RoundedCornerShape(LoreRadios.Campo))
+            .clickable(
+                enabled = habilitada,
+                interactionSource = interaccion,
+                indication = ripple(),
+                onClick = onClick
+            ),
+        shape = RoundedCornerShape(LoreRadios.Campo),
         color = fondo,
         border = BorderStroke(
-            width = if (seleccionada) colores.bordeDestacadoDp.dp else colores.bordeSutilDp.dp,
+            width = if (seleccionada) 1.8.dp else colores.bordeSutilDp.dp,
             color = borde
         )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 9.dp),
+                .padding(horizontal = 6.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = titulo,
                 style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
+                fontWeight = if (seleccionada) FontWeight.ExtraBold else FontWeight.SemiBold,
                 color = colorTitulo,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

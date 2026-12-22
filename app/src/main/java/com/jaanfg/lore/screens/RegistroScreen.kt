@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -32,10 +34,12 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.jaanfg.lore.R
+import com.jaanfg.lore.audio.EfectoSonidoLore
+import com.jaanfg.lore.audio.LocalLoreFeedback
+import com.jaanfg.lore.audio.PatronHapticoLore
 import com.jaanfg.lore.model.CatalogoTiendaGremio
 import com.jaanfg.lore.model.DatosRegistroLore
 import com.jaanfg.lore.model.IdiomaLore
@@ -48,6 +52,48 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+
+internal val InstitucionesSugeridasLore: List<String> = listOf(
+    "INACAP",
+    "Duoc UC",
+    "PUCV",
+    "USM",
+    "Universidad de Chile",
+    "Pontificia Universidad Católica",
+    "Universidad de Concepción",
+    "USACH",
+    "Universidad de Valparaíso",
+    "Universidad Andrés Bello",
+    "Universidad Adolfo Ibáñez",
+    "Universidad Diego Portales",
+    "Universidad San Sebastián",
+    "Universidad Mayor",
+    "Universidad Austral de Chile",
+    "Universidad Católica del Norte",
+    "Universidad de Talca",
+    "AIEP",
+    "IP Santo Tomás",
+    "UNAM",
+    "UBA"
+)
+
+internal val CarrerasSugeridasLore: List<String> = listOf(
+    "Ingeniería en Informática",
+    "Analista Programador",
+    "Ingeniería Civil Industrial",
+    "Ingeniería Comercial",
+    "Ingeniería en Ciberseguridad",
+    "Derecho",
+    "Medicina",
+    "Enfermería",
+    "Psicología",
+    "Arquitectura",
+    "Diseño Gráfico",
+    "Kinesiología",
+    "Contador Auditor",
+    "Pedagogía",
+    "Periodismo"
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,6 +114,7 @@ fun RegistroScreen(
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
+    val feedback = LocalLoreFeedback.current
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -84,7 +131,6 @@ fun RegistroScreen(
     var nombre by remember(authState.uid) { mutableStateOf(authState.datosPrivados.nombre) }
     var apellido by remember(authState.uid) { mutableStateOf(authState.datosPrivados.apellido) }
     var fechaNacimiento by remember(authState.uid) { mutableStateOf(authState.datosPrivados.fechaNacimiento) }
-    var edadTexto by remember(authState.uid) { mutableStateOf(if (authState.datosPrivados.edad > 0) "${authState.datosPrivados.edad}" else "") }
     var pais by remember(authState.uid) { mutableStateOf(authState.datosPrivados.pais.ifBlank { "Chile" }) }
     var ciudad by remember(authState.uid) { mutableStateOf(authState.datosPrivados.ciudad) }
     var carrera by remember(authState.uid) { mutableStateOf(authState.datosPrivados.carrera) }
@@ -105,9 +151,6 @@ fun RegistroScreen(
         if (fechaNacimiento.isBlank() && authState.datosPrivados.fechaNacimiento.isNotBlank()) {
             fechaNacimiento = authState.datosPrivados.fechaNacimiento
         }
-        if (edadTexto.isBlank() && authState.datosPrivados.edad > 0) {
-            edadTexto = "${authState.datosPrivados.edad}"
-        }
         if (ciudad.isBlank() && authState.datosPrivados.ciudad.isNotBlank()) {
             ciudad = authState.datosPrivados.ciudad
         }
@@ -117,6 +160,11 @@ fun RegistroScreen(
         if (institucion.isBlank() && authState.datosPrivados.institucion.isNotBlank()) {
             institucion = authState.datosPrivados.institucion
         }
+    }
+
+    val edadCalculada = remember(fechaNacimiento, authState.datosPrivados.edad) {
+        CatalogoTiendaGremio.calcularEdadDesdeFecha(fechaNacimiento)
+            ?: authState.datosPrivados.edad.takeIf { it in 5..110 }
     }
 
     var errorLocal by remember { mutableStateOf<String?>(null) }
@@ -174,9 +222,13 @@ fun RegistroScreen(
                     onClick = {
                         estadoPicker.selectedDateMillis?.let { millis ->
                             val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = millis }
-                            val texto = String.format(Locale.US, "%02d-%02d-%04d", cal.get(Calendar.DAY_OF_MONTH), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.YEAR))
-                            fechaNacimiento = texto
-                            CatalogoTiendaGremio.calcularEdadDesdeFecha(texto)?.let { edadTexto = "$it" }
+                            fechaNacimiento = String.format(
+                                Locale.US,
+                                "%02d-%02d-%04d",
+                                cal.get(Calendar.DAY_OF_MONTH),
+                                cal.get(Calendar.MONTH) + 1,
+                                cal.get(Calendar.YEAR)
+                            )
                             errorLocal = null
                         }
                         mostrarCalendarioNacimiento = false
@@ -199,9 +251,8 @@ fun RegistroScreen(
                 .fillMaxSize()
                 .systemBarsPadding()
                 .imePadding()
-                .padding(vertical = 14.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (colores.esModoNocturno) {
@@ -215,8 +266,8 @@ fun RegistroScreen(
                         contentDescription = loreTexto("Logotipo Lore", "Lore Logo"),
                         modifier = Modifier
                             .padding(horizontal = 14.dp, vertical = 6.dp)
-                            .fillMaxWidth(0.58f)
-                            .height(54.dp),
+                            .fillMaxWidth(0.56f)
+                            .height(52.dp),
                         contentScale = ContentScale.Fit
                     )
                 }
@@ -224,31 +275,31 @@ fun RegistroScreen(
                 Image(
                     painter = painterResource(id = R.drawable.logo_lore),
                     contentDescription = loreTexto("Logotipo Lore", "Lore Logo"),
-                    modifier = Modifier.fillMaxWidth(0.64f).height(62.dp),
+                    modifier = Modifier.fillMaxWidth(0.60f).height(60.dp),
                     contentScale = ContentScale.Fit
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            DivisorMedieval()
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             if (!esCompletarPerfilGoogle) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IndicadorPasoRegistro("1", loreTexto("Cuenta", "Account"), pasoActual == 1, pasoActual > 1, Modifier.weight(1f))
                     IndicadorPasoRegistro("2", loreTexto("Tu Perfil", "Your Profile"), pasoActual == 2, false, Modifier.weight(1f))
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
             }
 
-            Card(
+            LoreExpressiveCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                border = BorderStroke(bordeSutil, colores.borde),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                radio = LoreRadios.Hero,
+                colorFondo = colores.superficie,
+                elevacion = 3.dp
             ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
                     if (pasoActual == 1 && !esCompletarPerfilGoogle) {
                         Text(loreTexto("Crear Cuenta", "Create Account"), style = MaterialTheme.typography.headlineSmall, color = colores.textoPrincipal)
 
@@ -303,7 +354,7 @@ fun RegistroScreen(
                             keyboardActions = KeyboardActions(
                                 onNext = { focusManager.moveFocus(FocusDirection.Down) }
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(LoreRadios.Campo),
                             colors = loreTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -328,7 +379,7 @@ fun RegistroScreen(
                             keyboardActions = KeyboardActions(
                                 onNext = { focusManager.moveFocus(FocusDirection.Down) }
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(LoreRadios.Campo),
                             colors = loreTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -358,7 +409,7 @@ fun RegistroScreen(
                             keyboardActions = KeyboardActions(
                                 onDone = { focusManager.clearFocus() }
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(LoreRadios.Campo),
                             colors = loreTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -367,7 +418,10 @@ fun RegistroScreen(
                             AvisoEstadoLore(mensaje = errorVisible, esError = true)
                         }
 
-                        Button(
+                        LoreExpressivePrimaryButton(
+                            texto = loreTexto("Siguiente: Tu Perfil", "Next: Your Profile"),
+                            icono = LoreIcons.FlechaDerecha,
+                            enabled = !authState.cargando,
                             onClick = {
                                 focusManager.clearFocus()
                                 when {
@@ -389,31 +443,28 @@ fun RegistroScreen(
                                     else -> {
                                         errorLocal = null
                                         onLimpiarError()
+                                        feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.55f)
                                         pasoActual = 2
                                     }
                                 }
                             },
-                            enabled = !authState.cargando,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colores.primarioHero,
-                                contentColor = colores.sobrePrimarioHero
-                            ),
-                            border = BorderStroke(bordeDestacado, colores.acentoOro),
-                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(loreTexto("Siguiente: Tu Perfil", "Next: Your Profile"), style = MaterialTheme.typography.labelLarge)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(LoreIcons.FlechaDerecha, null)
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = colores.borde.copy(alpha = 0.8f))
+                            Text(loreTexto("o continúa con", "or continue with"), style = MaterialTheme.typography.labelMedium, color = colores.textoSecundario)
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = colores.borde.copy(alpha = 0.8f))
                         }
 
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = colores.borde)
-                            Text(loreTexto("o usa tu cuenta", "or use your account"), style = MaterialTheme.typography.labelSmall, color = colores.textoSecundario)
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = colores.borde)
-                        }
-
-                        OutlinedButton(
+                        LoreExpressiveTonalButton(
+                            texto = loreTexto("Registrarse con Google", "Sign up with Google"),
+                            enabled = !authState.cargando,
+                            leadingContent = { LoreGoogleLogo(modifier = Modifier.size(20.dp)) },
                             onClick = {
                                 focusManager.clearFocus()
                                 errorLocal = null
@@ -422,19 +473,8 @@ fun RegistroScreen(
                                     lanzarInicioConGoogle(context, esIngles, onIniciarConGoogle, onErrorGoogle)
                                 }
                             },
-                            enabled = !authState.cargando,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(bordeSutil, colores.borde),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = colores.superficieSutil,
-                                contentColor = colores.textoPrincipal
-                            ),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Icon(LoreIcons.Cuenta, null, tint = colores.primario, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(loreTexto("Registrarse con Google", "Sign up with Google"), style = MaterialTheme.typography.labelLarge)
-                        }
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
                         TextButton(
                             onClick = {
@@ -445,7 +485,14 @@ fun RegistroScreen(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(loreTexto("Ya tengo cuenta, iniciar sesión", "Already have an account? Sign in"), style = MaterialTheme.typography.labelLarge, color = colores.primario)
+                            Text(
+                                text = textoConNegrita(
+                                    loreTexto("¿Ya tienes cuenta? **Iniciar sesión**", "Already have an account? **Sign in**"),
+                                    colorDestacado = colores.primario
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colores.textoSecundario
+                            )
                         }
                     } else {
                         Text(
@@ -523,7 +570,7 @@ fun RegistroScreen(
                                 keyboardActions = KeyboardActions(
                                     onNext = { focusManager.moveFocus(FocusDirection.Next) }
                                 ),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(LoreRadios.Campo),
                                 colors = loreTextFieldColors(),
                                 modifier = Modifier.weight(1f)
                             )
@@ -539,54 +586,23 @@ fun RegistroScreen(
                                 keyboardActions = KeyboardActions(
                                     onNext = { focusManager.moveFocus(FocusDirection.Down) }
                                 ),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(LoreRadios.Campo),
                                 colors = loreTextFieldColors(),
                                 modifier = Modifier.weight(1f)
                             )
                         }
 
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = fechaNacimiento,
-                                onValueChange = { nueva ->
-                                    fechaNacimiento = nueva
-                                    CatalogoTiendaGremio.calcularEdadDesdeFecha(nueva)?.let { edadTexto = "$it" }
-                                    errorLocal = null; onLimpiarError()
-                                },
-                                label = { Text(loreTexto("Nacimiento *", "Birth date *")) },
-                                placeholder = { Text("dd-mm-aaaa") },
-                                trailingIcon = {
-                                    IconButton(onClick = { mostrarCalendarioNacimiento = true }) {
-                                        Icon(LoreIcons.Cumpleanos, loreTexto("Elegir fecha", "Pick date"), tint = colores.primario)
-                                    }
-                                },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                keyboardActions = KeyboardActions(
-                                    onNext = { focusManager.moveFocus(FocusDirection.Next) }
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = loreTextFieldColors(),
-                                modifier = Modifier.weight(1.45f)
-                            )
-
-                            OutlinedTextField(
-                                value = edadTexto,
-                                onValueChange = { edadTexto = it.filter { c -> c.isDigit() }.take(3); errorLocal = null; onLimpiarError() },
-                                label = { Text(loreTexto("Edad *", "Age *")) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Number,
-                                    imeAction = ImeAction.Next
-                                ),
-                                keyboardActions = KeyboardActions(
-                                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = loreTextFieldColors(),
-                                modifier = Modifier.weight(0.75f)
-                            )
-                        }
+                        CampoFechaNacimientoConEdadCalculada(
+                            fechaNacimiento = fechaNacimiento,
+                            edadCalculada = edadCalculada,
+                            onCambioFecha = { nueva ->
+                                fechaNacimiento = nueva
+                                errorLocal = null
+                                onLimpiarError()
+                            },
+                            onAbrirCalendario = { mostrarCalendarioNacimiento = true },
+                            onSiguiente = { focusManager.moveFocus(FocusDirection.Down) }
+                        )
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
@@ -602,7 +618,7 @@ fun RegistroScreen(
                                 keyboardActions = KeyboardActions(
                                     onNext = { focusManager.moveFocus(FocusDirection.Next) }
                                 ),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(LoreRadios.Campo),
                                 colors = loreTextFieldColors(),
                                 modifier = Modifier.weight(1f)
                             )
@@ -619,49 +635,33 @@ fun RegistroScreen(
                                 keyboardActions = KeyboardActions(
                                     onNext = { focusManager.moveFocus(FocusDirection.Down) }
                                 ),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(LoreRadios.Campo),
                                 colors = loreTextFieldColors(),
                                 modifier = Modifier.weight(1f)
                             )
                         }
 
-                        OutlinedTextField(
-                            value = carrera,
-                            onValueChange = { carrera = it; errorLocal = null; onLimpiarError() },
-                            label = { Text(loreTexto("Carrera *", "Major / Degree *")) },
-                            leadingIcon = { Icon(LoreIcons.Asignatura, null, tint = colores.primario) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Words,
-                                imeAction = ImeAction.Next
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = loreTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
+                        CampoConSugerenciasAcademicas(
+                            valor = carrera,
+                            onValorCambio = { carrera = it; errorLocal = null; onLimpiarError() },
+                            etiqueta = loreTexto("Carrera *", "Major / Degree *"),
+                            icono = LoreIcons.Asignatura,
+                            sugerencias = CarrerasSugeridasLore,
+                            imeAction = ImeAction.Next,
+                            onAccionTeclado = { focusManager.moveFocus(FocusDirection.Down) }
                         )
 
-                        OutlinedTextField(
-                            value = institucion,
-                            onValueChange = { institucion = it; errorLocal = null; onLimpiarError() },
-                            label = { Text(loreTexto("Institución *", "Institution *")) },
-                            leadingIcon = { Icon(LoreIcons.Institucion, null, tint = colores.primario) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Words,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = { focusManager.clearFocus() }
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = loreTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
+                        CampoConSugerenciasAcademicas(
+                            valor = institucion,
+                            onValorCambio = { institucion = it; errorLocal = null; onLimpiarError() },
+                            etiqueta = loreTexto("Institución *", "Institution *"),
+                            icono = LoreIcons.Institucion,
+                            sugerencias = InstitucionesSugeridasLore,
+                            imeAction = ImeAction.Done,
+                            onAccionTeclado = { focusManager.clearFocus() }
                         )
 
-                        HorizontalDivider(color = colores.borde)
+                        HorizontalDivider(color = colores.borde.copy(alpha = 0.7f))
 
                         SelectorPrivacidadCompacto(privacidad = privacidad, onCambio = { privacidad = it })
 
@@ -676,7 +676,7 @@ fun RegistroScreen(
                                     onLimpiarError()
                                     pasoActual = 1
                                 },
-                                shape = RoundedCornerShape(10.dp),
+                                shape = CircleShape,
                                 border = BorderStroke(bordeDestacado, colores.primario),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -690,37 +690,41 @@ fun RegistroScreen(
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (!esCompletarPerfilGoogle) {
-                                OutlinedButton(
+                                LoreExpressiveTonalButton(
+                                    texto = loreTexto("Atrás", "Back"),
+                                    enabled = !authState.cargando,
+                                    colorFondo = colores.superficieSutil,
+                                    colorContenido = colores.textoPrincipal,
+                                    colorBorde = colores.borde,
                                     onClick = {
                                         errorLocal = null
                                         onLimpiarError()
                                         pasoActual = 1
                                     },
-                                    enabled = !authState.cargando,
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(bordeSutil, colores.borde),
-                                    modifier = Modifier.weight(0.8f).height(50.dp)
-                                ) {
-                                    Text(loreTexto("Atrás", "Back"), style = MaterialTheme.typography.labelLarge, color = colores.textoPrincipal)
-                                }
+                                    modifier = Modifier.weight(0.78f)
+                                )
                             } else {
-                                OutlinedButton(
-                                    onClick = onCerrarSesionGoogle,
+                                LoreExpressiveTonalButton(
+                                    texto = loreTexto("Salir", "Cancel"),
                                     enabled = !authState.cargando,
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(bordeDestacado, colores.error),
-                                    modifier = Modifier.weight(0.8f).height(50.dp)
-                                ) {
-                                    Text(loreTexto("Salir", "Cancel"), style = MaterialTheme.typography.labelLarge, color = colores.error)
-                                }
+                                    colorFondo = colores.errorSuave,
+                                    colorContenido = colores.error,
+                                    colorBorde = colores.error.copy(alpha = 0.7f),
+                                    onClick = onCerrarSesionGoogle,
+                                    modifier = Modifier.weight(0.78f)
+                                )
                             }
 
-                            Button(
+                            LoreExpressivePrimaryButton(
+                                texto = if (esCompletarPerfilGoogle) loreTexto("Guardar Perfil", "Save Profile")
+                                else loreTexto("Crear Cuenta", "Create Account"),
+                                enabled = !authState.cargando,
+                                cargando = authState.cargando,
                                 onClick = {
                                     focusManager.clearFocus()
                                     if (!usuarioValido) {
                                         alertaFaltantesUsuario = faltantesUsuario
-                                        return@Button
+                                        return@LoreExpressivePrimaryButton
                                     }
                                     if (authState.usuarioDisponible == false) {
                                         errorLocal = if (esIngles) {
@@ -728,10 +732,17 @@ fun RegistroScreen(
                                         } else {
                                             "El usuario @$usuarioLimpio ya está en uso. Elige otro nombre de usuario."
                                         }
-                                        return@Button
+                                        return@LoreExpressivePrimaryButton
                                     }
-                                    val edadFinal = edadTexto.toIntOrNull()
-                                        ?: CatalogoTiendaGremio.calcularEdadDesdeFecha(fechaNacimiento) ?: 0
+                                    val edadFinal = edadCalculada ?: 0
+                                    if (edadFinal !in 5..110) {
+                                        errorLocal = if (esIngles) {
+                                            "Enter a valid birth date (dd-mm-yyyy) to calculate your age."
+                                        } else {
+                                            "Ingresa una fecha de nacimiento válida (dd-mm-aaaa) para calcular tu edad."
+                                        }
+                                        return@LoreExpressivePrimaryButton
+                                    }
                                     val datos = DatosRegistroLore(
                                         nombreUsuario = usuarioLimpio,
                                         nombre = nombre.trim(),
@@ -748,26 +759,150 @@ fun RegistroScreen(
                                     if (esCompletarPerfilGoogle) onCompletarPerfilGoogle(datos, fotoSeleccionadaUri)
                                     else onRegistrarLore(correoLimpio, datos, contrasena, confirmarContrasena, fotoSeleccionadaUri)
                                 },
-                                enabled = !authState.cargando,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colores.primarioHero,
-                                    contentColor = colores.sobrePrimarioHero
-                                ),
-                                border = BorderStroke(bordeDestacado, colores.acentoOro),
-                                modifier = Modifier.weight(1.4f).height(50.dp)
-                            ) {
-                                if (authState.cargando) {
-                                    CircularProgressIndicator(color = colores.acentoOro, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
-                                } else {
-                                    Text(
-                                        text = if (esCompletarPerfilGoogle) loreTexto("Guardar Perfil", "Save Profile")
-                                        else loreTexto("Crear Cuenta", "Create Account"),
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                }
-                            }
+                                modifier = Modifier.weight(1.42f)
+                            )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Campo de fecha de nacimiento con cálculo automático de edad en píldora (sin campo manual redundante).
+ */
+@Composable
+internal fun CampoFechaNacimientoConEdadCalculada(
+    fechaNacimiento: String,
+    edadCalculada: Int?,
+    onCambioFecha: (String) -> Unit,
+    onAbrirCalendario: () -> Unit,
+    onSiguiente: () -> Unit
+) {
+    val colores = LocalLoreColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedTextField(
+            value = fechaNacimiento,
+            onValueChange = onCambioFecha,
+            label = { Text(loreTexto("Nacimiento *", "Birth date *")) },
+            placeholder = { Text("dd-mm-aaaa") },
+            trailingIcon = {
+                IconButton(onClick = onAbrirCalendario) {
+                    Icon(LoreIcons.Cumpleanos, loreTexto("Elegir fecha", "Pick date"), tint = colores.primario)
+                }
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = { onSiguiente() }),
+            shape = RoundedCornerShape(LoreRadios.Campo),
+            colors = loreTextFieldColors(),
+            modifier = Modifier.weight(1f)
+        )
+
+        Surface(
+            shape = RoundedCornerShape(LoreRadios.Campo),
+            color = if (edadCalculada != null) colores.primarioSuave else colores.superficieSutil,
+            border = BorderStroke(
+                1.dp,
+                if (edadCalculada != null) colores.primario.copy(alpha = 0.45f) else colores.borde
+            ),
+            modifier = Modifier
+                .padding(top = 6.dp)
+                .height(54.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = edadCalculada?.toString() ?: "--",
+                    style = MaterialTheme.typography.titleMedium.conNumerosTabulares(),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (edadCalculada != null) colores.primario else colores.textoSecundario
+                )
+                Text(
+                    text = loreTexto("años", "yrs"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colores.textoSecundario
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Campo con autocompletado rápido en chips para Universidades/IPs de Chile y Carreras, manteniendo texto libre.
+ */
+@Composable
+internal fun CampoConSugerenciasAcademicas(
+    valor: String,
+    onValorCambio: (String) -> Unit,
+    etiqueta: String,
+    icono: ImageVector,
+    sugerencias: List<String>,
+    imeAction: ImeAction,
+    onAccionTeclado: () -> Unit
+) {
+    val colores = LocalLoreColors.current
+    val consulta = valor.trim()
+    val coincidencias = remember(consulta, sugerencias) {
+        if (consulta.isBlank()) {
+            sugerencias.take(6)
+        } else {
+            val yaExacta = sugerencias.any { it.equals(consulta, ignoreCase = true) }
+            if (yaExacta) emptyList()
+            else sugerencias.filter { it.contains(consulta, ignoreCase = true) }.take(5)
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedTextField(
+            value = valor,
+            onValueChange = onValorCambio,
+            label = { Text(etiqueta) },
+            leadingIcon = { Icon(icono, null, tint = colores.primario) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Words,
+                imeAction = imeAction
+            ),
+            keyboardActions = KeyboardActions(
+                onNext = { onAccionTeclado() },
+                onDone = { onAccionTeclado() }
+            ),
+            shape = RoundedCornerShape(LoreRadios.Campo),
+            colors = loreTextFieldColors(),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (coincidencias.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                coincidencias.forEach { opcion ->
+                    Surface(
+                        onClick = { onValorCambio(opcion) },
+                        shape = CircleShape,
+                        color = colores.primarioSuave.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.25f))
+                    ) {
+                        Text(
+                            text = opcion,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colores.primario,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                        )
                     }
                 }
             }
@@ -784,6 +919,7 @@ private fun DialogoFaltantesRequisitos(
     val colores = LocalLoreColors.current
     AlertDialog(
         onDismissRequest = onCerrar,
+        shape = RoundedCornerShape(LoreRadios.Hero),
         containerColor = colores.superficieElevada,
         icon = { Icon(LoreIcons.Advertencia, null, tint = colores.error) },
         title = { Text(titulo, style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal) },
@@ -803,15 +939,11 @@ private fun DialogoFaltantesRequisitos(
             }
         },
         confirmButton = {
-            Button(
-                onClick = onCerrar,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colores.primarioHero,
-                    contentColor = colores.sobrePrimarioHero
-                )
-            ) {
-                Text(loreTexto("Entendido", "Got it"), style = MaterialTheme.typography.labelLarge)
-            }
+            LoreExpressivePrimaryButton(
+                texto = loreTexto("Entendido", "Got it"),
+                altura = 44.dp,
+                onClick = onCerrar
+            )
         }
     )
 }
@@ -847,7 +979,7 @@ private fun CampoNombreUsuarioConVerificacion(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { onSiguienteCampo() }),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(LoreRadios.Campo),
                 colors = loreTextFieldColors(),
                 modifier = Modifier.weight(1f)
             )
@@ -855,7 +987,7 @@ private fun CampoNombreUsuarioConVerificacion(
             OutlinedButton(
                 onClick = onVerificarClick,
                 enabled = !verificandoUsuario && nombreUsuario.isNotBlank(),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(LoreRadios.Campo),
                 border = BorderStroke(bordeDestacado, colores.primario),
                 contentPadding = PaddingValues(horizontal = 12.dp),
                 modifier = Modifier
@@ -877,7 +1009,7 @@ private fun CampoNombreUsuarioConVerificacion(
             val colorEstado = if (disponible) colores.exito else colores.error
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(LoreRadios.Chip),
                 color = if (disponible) colores.exitoSuave else colores.errorSuave,
                 border = BorderStroke(1.dp, colorEstado.copy(alpha = 0.6f))
             ) {
@@ -929,7 +1061,7 @@ private fun PanelRequisitosUsuario(usuario: String, faltantes: List<String>) {
     if (faltantes.isNotEmpty()) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(LoreRadios.Chip),
             color = colores.errorSuave,
             border = BorderStroke(colores.bordeSutilDp.dp, colores.error)
         ) {
@@ -968,14 +1100,14 @@ private fun PanelRequisitosContrasena(contrasena: String) {
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(LoreRadios.Campo),
         color = if (todoCumplido) colores.exitoSuave else colores.superficieSutil,
         border = BorderStroke(
             colores.bordeSutilDp.dp,
             when {
                 todoCumplido -> colores.exito.copy(alpha = 0.7f)
                 tieneEspacios -> colores.error
-                else -> colores.borde
+                else -> colores.borde.copy(alpha = 0.7f)
             }
         )
     ) {
@@ -1004,9 +1136,9 @@ private fun PanelRequisitosContrasena(contrasena: String) {
 
             BarraProgresoLore(
                 progreso = progreso,
-                alto = 5.dp,
+                alto = 6.dp,
                 colorIndicador = colorBarra,
-                colorRiel = colores.borde.copy(alpha = 0.55f)
+                colorRiel = colores.borde.copy(alpha = 0.45f)
             )
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1102,11 +1234,17 @@ private fun FilaRequisitoContrasena(
 }
 
 @Composable
-private fun IndicadorPasoRegistro(numero: String, etiqueta: String, activo: Boolean, completado: Boolean, modifier: Modifier = Modifier) {
+private fun IndicadorPasoRegistro(
+    numero: String,
+    etiqueta: String,
+    activo: Boolean,
+    completado: Boolean,
+    modifier: Modifier = Modifier
+) {
     val colores = LocalLoreColors.current
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = CircleShape,
         color = when {
             activo -> colores.primarioHero
             completado -> colores.exitoSuave
@@ -1117,14 +1255,19 @@ private fun IndicadorPasoRegistro(numero: String, etiqueta: String, activo: Bool
             when {
                 activo -> colores.acentoOro
                 completado -> colores.exito
-                else -> colores.borde
+                else -> colores.borde.copy(alpha = 0.7f)
             }
         )
     ) {
-        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
             Text(
                 text = if (completado) "✓ $etiqueta" else "$numero. $etiqueta",
                 style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.ExtraBold,
                 color = when {
                     activo -> colores.sobrePrimarioHero
                     completado -> colores.exito
@@ -1136,7 +1279,7 @@ private fun IndicadorPasoRegistro(numero: String, etiqueta: String, activo: Bool
 }
 
 /**
- * Controles de privacidad: el usuario elige exactamente qué pueden ver otros usuarios.
+ * Controles de privacidad con Connected Button Group (sin etiquetas cortadas).
  */
 @Composable
 internal fun SelectorPrivacidadCompacto(
@@ -1144,10 +1287,9 @@ internal fun SelectorPrivacidadCompacto(
     onCambio: (PrivacidadPerfil) -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val bordeSutil = colores.bordeSutilDp.dp
-    val bordeDestacado = colores.bordeDestacadoDp.dp
+    val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(LoreIcons.Seguridad, null, tint = colores.primario, modifier = Modifier.size(20.dp))
             Text(loreTexto("Privacidad frente a otros usuarios", "Privacy for other users"), style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
@@ -1161,41 +1303,24 @@ internal fun SelectorPrivacidadCompacto(
 
         Text(loreTexto("Nombre visible para amigos:", "Name visible to friends:"), style = MaterialTheme.typography.labelMedium, color = colores.textoPrincipal)
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            VisibilidadNombre.entries.forEach { opcion ->
-                val seleccionada = privacidad.visibilidadNombre == opcion
-                FilterChip(
-                    selected = seleccionada,
-                    onClick = { onCambio(privacidad.copy(visibilidadNombre = opcion)) },
-                    label = {
-                        Text(
-                            text = loreTexto(opcion.es, opcion.en),
-                            style = MaterialTheme.typography.labelSmall,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = colores.superficieSutil,
-                        labelColor = colores.textoPrincipal,
-                        selectedContainerColor = colores.primarioHero,
-                        selectedLabelColor = colores.sobrePrimarioHero
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = seleccionada,
-                        borderColor = colores.borde,
-                        selectedBorderColor = colores.acentoOro,
-                        borderWidth = bordeSutil,
-                        selectedBorderWidth = bordeDestacado
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
+        LoreConnectedButtonGroup(
+            opciones = VisibilidadNombre.entries,
+            seleccionada = privacidad.visibilidadNombre,
+            etiqueta = { opcion ->
+                val base = if (esIngles) opcion.en else opcion.es
+                when {
+                    base.contains("@") -> if (esIngles) "@handle" else "@usuario"
+                    base.contains("completo", ignoreCase = true) || base.contains("full", ignoreCase = true) ->
+                        if (esIngles) "Full" else "Completo"
+                    base.contains("nombre", ignoreCase = true) || base.contains("first", ignoreCase = true) ->
+                        if (esIngles) "First" else "Nombre"
+                    else -> base
+                }
+            },
+            onSeleccionar = { onCambio(privacidad.copy(visibilidadNombre = it)) },
+            colorActivoFondo = colores.primarioHero,
+            colorActivoTexto = colores.sobrePrimarioHero
+        )
 
         FilaCheckPrivacidad(
             etiqueta = loreTexto("Mostrar mi edad (nunca fecha de nacimiento)", "Show my age (never birth date)"),

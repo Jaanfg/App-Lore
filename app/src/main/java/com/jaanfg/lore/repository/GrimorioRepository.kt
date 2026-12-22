@@ -1,21 +1,29 @@
 package com.jaanfg.lore.repository
 
+import android.content.Context
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.jaanfg.lore.data.location.ProveedorUbicacionGps
 import com.jaanfg.lore.data.location.ResultadoUbicacion
+import com.jaanfg.lore.data.remote.BibliotecaMultiFuenteClient
 import com.jaanfg.lore.data.remote.OpenLibraryApi
 import com.jaanfg.lore.data.remote.OpenLibraryClient
 import com.jaanfg.lore.model.CronicaGrimorio
+import com.jaanfg.lore.model.FiltroBibliografia
+import com.jaanfg.lore.model.FuenteBibliografia
 import com.jaanfg.lore.model.LibroReferencia
+import com.jaanfg.lore.util.DocumentoImportadoGrimorio
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.Locale
 
 class GrimorioRepository(
     private val proveedorUbicacion: ProveedorUbicacionGps,
@@ -26,11 +34,14 @@ class GrimorioRepository(
     private fun coleccionCronicas(uid: String) =
         firestore.collection("usuarios").document(uid).collection("cronicas")
 
-    // CONSUMO DE API EXTERNA (Open Library)
+    // =========================================================================
+    // CONSUMO MULTI-FUENTE (Google Books + OpenAlex + Gutendex + respaldo OL)
+    // =========================================================================
 
     suspend fun buscarLibrosEnApi(
         consulta: String,
-        soloLeibles: Boolean = false
+        soloLeibles: Boolean = false,
+        filtro: FiltroBibliografia = FiltroBibliografia.TODO
     ): Result<List<LibroReferencia>> {
         val termino = consulta.trim()
         if (termino.isBlank()) {
@@ -39,37 +50,96 @@ class GrimorioRepository(
 
         return withContext(Dispatchers.IO) {
             try {
-                val respuesta = api.buscarLibros(
-                    consulta = termino,
-                    limite = if (soloLeibles) 25 else 15,
-                    modo = if (soloLeibles) "ebooks" else null
-                )
-                val librosMapeados = respuesta.documentos.mapNotNull { doc ->
-                    val tituloLimpio = doc.title?.trim().orEmpty()
-                    if (tituloLimpio.isBlank()) {
-                        null
-                    } else {
-                        LibroReferencia(
-                            claveApi = doc.key.orEmpty(),
-                            titulo = tituloLimpio,
-                            autor = doc.authorName?.firstOrNull()?.trim() ?: "Autor desconocido",
-                            anioPublicacion = doc.firstPublishYear,
-                            coverId = doc.coverId,
-                            iaId = doc.ia?.firstOrNull()?.trim().orEmpty(),
-                            accesoEbook = doc.ebookAccess?.trim().orEmpty()
-                        )
+                val combinados = coroutineScope {
+                    when (filtro) {
+                        FiltroBibliografia.TODO -> {
+                            val dGoogle = async {
+                                runCatching {
+                                    BibliotecaMultiFuenteClient.buscarGoogleBooks(
+                                        consulta = termino,
+                                        limite = 8,
+                                        soloEbooksLibres = soloLeibles
+                                    )
+                                }.getOrDefault(emptyList())
+                            }
+                            val dOpenAlex = async {
+                                runCatching {
+                                    BibliotecaMultiFuenteClient.buscarOpenAlex(
+                                        consulta = termino,
+                                        limite = 6,
+                                        soloPdfAbierto = soloLeibles
+                                    )
+                                }.getOrDefault(emptyList())
+                            }
+                            val dGutendex = async {
+                                runCatching {
+                                    BibliotecaMultiFuenteClient.buscarGutendex(
+                                        consulta = termino,
+                                        limite = 6
+                                    )
+                                }.getOrDefault(emptyList())
+                            }
+
+                            var libros = dGoogle.await()
+                            if (libros.size < 3) {
+                                val respaldo = buscarRespaldoOpenLibrary(termino, soloLeibles, 6)
+                                libros = libros + respaldo
+                            }
+                            val papers = dOpenAlex.await()
+                            val epubs = dGutendex.await()
+
+                            intercalarResultados(libros, papers, epubs)
+                        }
+
+                        FiltroBibliografia.LIBROS -> {
+                            val gBooks = runCatching {
+                                BibliotecaMultiFuenteClient.buscarGoogleBooks(
+                                    consulta = termino,
+                                    limite = 14,
+                                    soloEbooksLibres = soloLeibles
+                                )
+                            }.getOrDefault(emptyList())
+
+                            if (gBooks.size >= 4) {
+                                gBooks
+                            } else {
+                                gBooks + buscarRespaldoOpenLibrary(termino, soloLeibles, 12)
+                            }
+                        }
+
+                        FiltroBibliografia.PAPERS -> {
+                            val papers = BibliotecaMultiFuenteClient.buscarOpenAlex(
+                                consulta = termino,
+                                limite = 16,
+                                soloPdfAbierto = soloLeibles
+                            )
+                            if (soloLeibles) {
+                                papers.sortedByDescending { it.tieneDescargaDirecta }
+                            } else {
+                                papers
+                            }
+                        }
+
+                        FiltroBibliografia.EPUB_GRATIS -> {
+                            val epubs = BibliotecaMultiFuenteClient.buscarGutendex(
+                                consulta = termino,
+                                limite = 16
+                            )
+                            epubs.filter { it.tieneDescargaDirecta }
+                        }
                     }
                 }
 
-                val librosFinales = if (soloLeibles) {
-                    librosMapeados
-                        .filter { it.tieneLecturaOnline }
-                        .sortedByDescending { it.esLecturaLibre }
+                val filtrados = if (soloLeibles) {
+                    combinados
+                        .filter { it.tieneDescargaDirecta || it.tieneLecturaOnline }
+                        .sortedByDescending { it.tieneDescargaDirecta }
                 } else {
-                    librosMapeados
+                    combinados
                 }
 
-                Result.success(librosFinales)
+                val sinDuplicados = deduplicarPorTitulo(filtrados).take(18)
+                Result.success(sinDuplicados)
             } catch (e: IOException) {
                 Result.failure(
                     Exception("Sin conexión a internet. Revisa tu red e intenta nuevamente.")
@@ -79,6 +149,74 @@ class GrimorioRepository(
                     Exception("No se pudo consultar la biblioteca externa. Intenta de nuevo.")
                 )
             }
+        }
+    }
+
+    suspend fun descargarRecursoALector(
+        context: Context,
+        uid: String,
+        libro: LibroReferencia,
+        onProgreso: (Int) -> Unit = {}
+    ): Result<DocumentoImportadoGrimorio> {
+        return BibliotecaMultiFuenteClient.descargarEImportarALector(
+            context = context,
+            uid = uid,
+            libro = libro,
+            onProgreso = onProgreso
+        )
+    }
+
+    private suspend fun buscarRespaldoOpenLibrary(
+        termino: String,
+        soloLeibles: Boolean,
+        limite: Int
+    ): List<LibroReferencia> {
+        return runCatching {
+            val respuesta = api.buscarLibros(
+                consulta = termino,
+                limite = limite,
+                modo = if (soloLeibles) "ebooks" else null
+            )
+            respuesta.documentos.mapNotNull { doc ->
+                val tituloLimpio = doc.title?.trim().orEmpty()
+                if (tituloLimpio.isBlank()) {
+                    null
+                } else {
+                    LibroReferencia(
+                        claveApi = doc.key.orEmpty(),
+                        titulo = tituloLimpio,
+                        autor = doc.authorName?.firstOrNull()?.trim() ?: "Autor desconocido",
+                        anioPublicacion = doc.firstPublishYear,
+                        coverId = doc.coverId,
+                        iaId = doc.ia?.firstOrNull()?.trim().orEmpty(),
+                        accesoEbook = doc.ebookAccess?.trim().orEmpty(),
+                        fuente = FuenteBibliografia.OPEN_LIBRARY.clave
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun intercalarResultados(
+        libros: List<LibroReferencia>,
+        papers: List<LibroReferencia>,
+        epubs: List<LibroReferencia>
+    ): List<LibroReferencia> {
+        val resultado = mutableListOf<LibroReferencia>()
+        val maxLen = maxOf(libros.size, papers.size, epubs.size)
+        for (i in 0 until maxLen) {
+            if (i < libros.size) resultado.add(libros[i])
+            if (i < papers.size) resultado.add(papers[i])
+            if (i < epubs.size) resultado.add(epubs[i])
+        }
+        return resultado
+    }
+
+    private fun deduplicarPorTitulo(lista: List<LibroReferencia>): List<LibroReferencia> {
+        val vistos = mutableSetOf<String>()
+        return lista.filter { item ->
+            val clave = "${item.titulo.trim().lowercase(Locale.ROOT)}_${item.fuente}"
+            vistos.add(clave)
         }
     }
 

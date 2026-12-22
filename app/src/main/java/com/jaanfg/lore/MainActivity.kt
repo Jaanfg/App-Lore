@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModelProvider
 import com.jaanfg.lore.audio.LocalLoreFeedback
 import com.jaanfg.lore.audio.rememberLoreFeedbackManager
@@ -56,6 +57,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
 
         // Canales de notificaciones locales y push FCM + permiso en Android 13+
@@ -90,7 +92,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val preferencias by preferenciasViewModel.preferencias.collectAsState()
             val feedbackManager = rememberLoreFeedbackManager(preferencias = preferencias)
-            var mostrarLoading by rememberSaveable { mutableStateOf(true) }
+            var mostrarLoading by rememberSaveable { mutableStateOf(!splashMostradoEnProceso) }
 
             LoreTheme(preferencias = preferencias) {
                 CompositionLocalProvider(LocalLoreFeedback provides feedbackManager) {
@@ -108,13 +110,16 @@ class MainActivity : ComponentActivity() {
                             enter = EnterTransition.None,
                             exit = fadeOut(
                                 animationSpec = tween(
-                                    durationMillis = if (preferencias.reducirAnimaciones) 80 else 280
+                                    durationMillis = if (preferencias.reducirAnimaciones) 70 else 240
                                 )
                             )
                         ) {
                             LoadingScreen(
                                 reducirAnimaciones = preferencias.reducirAnimaciones,
-                                onFinalizado = { mostrarLoading = false }
+                                onFinalizado = {
+                                    splashMostradoEnProceso = true
+                                    mostrarLoading = false
+                                }
                             )
                         }
                     }
@@ -133,5 +138,10 @@ class MainActivity : ComponentActivity() {
                 lanzadorPermisoNotificaciones.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+    }
+
+    companion object {
+        @Volatile
+        private var splashMostradoEnProceso: Boolean = false
     }
 }

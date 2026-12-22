@@ -4,10 +4,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,10 +25,14 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.jaanfg.lore.audio.EfectoSonidoLore
+import com.jaanfg.lore.audio.LocalLoreFeedback
+import com.jaanfg.lore.audio.PatronHapticoLore
 import com.jaanfg.lore.data.Item
 import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.ui.theme.*
@@ -53,6 +59,24 @@ private val OpcionesDificultadFormulario = listOf(
     OpcionDificultadForm("Plata (Media)", "Plata", "Silver", "+300 XP"),
     OpcionDificultadForm("Oro (Difícil)", "Oro", "Gold", "+500 XP")
 )
+
+private enum class TipoEntregaRapida(
+    val es: String,
+    val en: String,
+    val dificultadSugerida: String
+) {
+    CERTAMEN("Certamen / Solemne", "Midterm / Exam", "Oro (Difícil)"),
+    CONTROL("Control / Quiz", "Quiz", "Plata (Media)"),
+    LABORATORIO("Laboratorio", "Lab", "Plata (Media)"),
+    INFORME("Informe / Proyecto", "Report / Project", "Oro (Difícil)"),
+    ESTUDIO("Estudio / Guía", "Study / Guide", "Bronce (Fácil)")
+}
+
+private enum class AccesoRapidoFecha(val es: String, val en: String, val diasExtra: Int) {
+    HOY("Hoy", "Today", 0),
+    MANANA("Mañana", "Tomorrow", 1),
+    SEMANA("+7 días", "+7 days", 7)
+}
 
 private val MesesFormularioEs = listOf(
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -91,8 +115,8 @@ fun FormularioScreen(
 ) {
     val colores = LocalLoreColors.current
     val bordeSutil = colores.bordeSutilDp.dp
-    val bordeDestacado = colores.bordeDestacadoDp.dp
     val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
+    val feedback = LocalLoreFeedback.current
     val focusManager = LocalFocusManager.current
     val esEdicion = misionAEditar != null
 
@@ -105,12 +129,23 @@ fun FormularioScreen(
     var dificultad by remember(misionAEditar) {
         mutableStateOf(misionAEditar?.dificultad ?: "Plata (Media)")
     }
+    var tipoEntrega by remember(misionAEditar) { mutableStateOf<TipoEntregaRapida?>(null) }
+    var ponderacionTexto by remember(misionAEditar) { mutableStateOf("") }
     var fechaEntrega by remember(misionAEditar, fechaPreseleccionada) {
-        mutableStateOf(misionAEditar?.fechaEntrega ?: fechaPreseleccionada ?: "")
+        mutableStateOf(misionAEditar?.fechaEntrega ?: fechaPreseleccionada ?: fechaHoy)
     }
     var descripcion by remember(misionAEditar) { mutableStateOf(misionAEditar?.descripcion ?: "") }
     var mensajeError by remember { mutableStateOf<String?>(null) }
     var mostrarSelectorFecha by remember { mutableStateOf(false) }
+
+    val accesoFechaSeleccionado = remember(fechaEntrega, fechaHoy, fechaManana, fechaProximaSemana) {
+        when (fechaEntrega) {
+            fechaHoy -> AccesoRapidoFecha.HOY
+            fechaManana -> AccesoRapidoFecha.MANANA
+            fechaProximaSemana -> AccesoRapidoFecha.SEMANA
+            else -> null
+        }
+    }
 
     if (mostrarSelectorFecha) {
         DialogoSelectorFechaChile(
@@ -148,14 +183,14 @@ fun FormularioScreen(
                                 text = if (esEdicion) {
                                     loreTexto("Editar Misión", "Edit Quest")
                                 } else {
-                                    loreTexto("Crear Nueva Misión", "Create New Quest")
+                                    loreTexto("Nueva Misión", "New Quest")
                                 },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = colores.textoPrincipal
                             )
                         }
                     )
-                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde.copy(alpha = 0.7f))
                 }
             }
         ) { paddingValues ->
@@ -168,17 +203,68 @@ fun FormularioScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Card(
+                LoreExpressiveCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                    border = BorderStroke(bordeSutil, colores.borde),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    radio = LoreRadios.Hero,
+                    colorFondo = colores.superficie,
+                    elevacion = 2.dp
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
+                        // Chips rápidos de tipo de entrega (auto-sugieren dificultad)
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(
+                                text = loreTexto("Tipo de entrega (auto-sugiere XP):", "Evaluation type (auto-suggests XP):"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colores.textoSecundario
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                items(TipoEntregaRapida.entries, key = { it.name }) { tipo ->
+                                    val activo = tipoEntrega == tipo
+                                    FilterChip(
+                                        selected = activo,
+                                        onClick = {
+                                            feedback.vibrar(PatronHapticoLore.LIGERO)
+                                            if (activo) {
+                                                tipoEntrega = null
+                                            } else {
+                                                tipoEntrega = tipo
+                                                dificultad = tipo.dificultadSugerida
+                                            }
+                                        },
+                                        shape = CircleShape,
+                                        label = {
+                                            Text(
+                                                text = loreTexto(tipo.es, tipo.en),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (activo) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = colores.superficieSutil,
+                                            labelColor = colores.textoPrincipal,
+                                            selectedContainerColor = colores.primarioSuave,
+                                            selectedLabelColor = colores.primario
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = activo,
+                                            borderColor = colores.borde.copy(alpha = 0.65f),
+                                            selectedBorderColor = colores.primario,
+                                            borderWidth = bordeSutil,
+                                            selectedBorderWidth = 1.5.dp
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
                         OutlinedTextField(
                             value = titulo,
                             onValueChange = {
@@ -189,8 +275,8 @@ fun FormularioScreen(
                             placeholder = {
                                 Text(
                                     loreTexto(
-                                        "Ej: Certamen 2, Ensayo o Exposición",
-                                        "E.g.: Midterm Exam, Essay, or Presentation"
+                                        "Ej: Certamen 2 de Bases de Datos",
+                                        "E.g.: Databases Midterm 2"
                                     )
                                 )
                             },
@@ -202,11 +288,12 @@ fun FormularioScreen(
                             keyboardActions = KeyboardActions(
                                 onNext = { focusManager.moveFocus(FocusDirection.Down) }
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(LoreRadios.Campo),
                             colors = loreTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
 
+                        // Asignatura + chips rápidos de ramos cursando
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = asignatura,
@@ -218,11 +305,12 @@ fun FormularioScreen(
                                 placeholder = {
                                     Text(
                                         loreTexto(
-                                            "Ej: Anatomía, Derecho, Cálculo, Historia...",
-                                            "E.g.: Anatomy, Law, Calculus, History..."
+                                            "Ej: Cálculo II, Anatomía, Derecho...",
+                                            "E.g.: Calculus II, Anatomy, Law..."
                                         )
                                     )
                                 },
+                                leadingIcon = { Icon(LoreIcons.Asignatura, null, tint = colores.primario) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
                                     capitalization = KeyboardCapitalization.Words,
@@ -234,7 +322,7 @@ fun FormularioScreen(
                                         mostrarSelectorFecha = true
                                     }
                                 ),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(LoreRadios.Campo),
                                 colors = loreTextFieldColors(),
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -249,30 +337,33 @@ fun FormularioScreen(
                                         FilterChip(
                                             selected = seleccionado,
                                             onClick = {
+                                                feedback.vibrar(PatronHapticoLore.LIGERO)
                                                 asignatura = ramo
                                                 mensajeError = null
                                             },
+                                            shape = CircleShape,
                                             label = {
                                                 Text(
                                                     text = ramo,
                                                     style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (seleccionado) FontWeight.ExtraBold else FontWeight.SemiBold,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             },
                                             colors = FilterChipDefaults.filterChipColors(
-                                                containerColor = colores.superficieSutil,
+                                                containerColor = colores.grimorioSuave.copy(alpha = 0.65f),
                                                 labelColor = colores.textoPrincipal,
-                                                selectedContainerColor = colores.primarioHero,
-                                                selectedLabelColor = colores.sobrePrimarioHero
+                                                selectedContainerColor = colores.grimorio,
+                                                selectedLabelColor = Color.White
                                             ),
                                             border = FilterChipDefaults.filterChipBorder(
                                                 enabled = true,
                                                 selected = seleccionado,
-                                                borderColor = colores.borde,
-                                                selectedBorderColor = colores.acentoOro,
-                                                borderWidth = bordeSutil,
-                                                selectedBorderWidth = bordeDestacado
+                                                borderColor = colores.grimorio.copy(alpha = 0.35f),
+                                                selectedBorderColor = colores.grimorio,
+                                                borderWidth = 1.dp,
+                                                selectedBorderWidth = 1.5.dp
                                             )
                                         )
                                     }
@@ -280,93 +371,98 @@ fun FormularioScreen(
                             }
                         }
 
+                        // Fecha límite + Ponderación % (opcional)
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                OutlinedTextField(
-                                    value = fechaEntrega,
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    label = {
-                                        Text(loreTexto("Fecha límite *", "Due date *"))
-                                    },
-                                    placeholder = { Text(loreTexto("Seleccionar fecha", "Select date")) },
-                                    trailingIcon = {
-                                        Icon(
-                                            imageVector = LoreIcons.Calendario,
-                                            contentDescription = loreTexto("Seleccionar fecha", "Select date"),
-                                            tint = colores.primario
-                                        )
-                                    },
-                                    textStyle = MaterialTheme.typography.bodyLarge.conNumerosTabulares(),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = loreTextFieldColors(),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            focusManager.clearFocus()
-                                            mostrarSelectorFecha = true
-                                        }
-                                )
-                            }
-
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                listOf(
-                                    Triple(loreTexto("Hoy", "Today"), fechaHoy, 0),
-                                    Triple(loreTexto("Mañana", "Tomorrow"), fechaManana, 1),
-                                    Triple(loreTexto("+7 días", "+7 days"), fechaProximaSemana, 7)
-                                ).forEach { (etiqueta, fechaValor, _) ->
-                                    val seleccionada = fechaEntrega == fechaValor
-                                    FilterChip(
-                                        selected = seleccionada,
-                                        onClick = {
-                                            focusManager.clearFocus()
-                                            fechaEntrega = fechaValor
-                                            mensajeError = null
-                                        },
-                                        label = {
-                                            Text(
-                                                text = etiqueta,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                textAlign = TextAlign.Center,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.fillMaxWidth()
+                                Box(modifier = Modifier.weight(1.45f)) {
+                                    OutlinedTextField(
+                                        value = fechaEntrega,
+                                        onValueChange = {},
+                                        readOnly = true,
+                                        label = { Text(loreTexto("Fecha límite *", "Due date *")) },
+                                        placeholder = { Text(loreTexto("Elegir fecha", "Pick date")) },
+                                        trailingIcon = {
+                                            Icon(
+                                                imageVector = LoreIcons.Calendario,
+                                                contentDescription = loreTexto("Seleccionar fecha", "Select date"),
+                                                tint = colores.primario
                                             )
                                         },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = colores.superficieSutil,
-                                            labelColor = colores.textoPrincipal,
-                                            selectedContainerColor = colores.primarioHero,
-                                            selectedLabelColor = colores.sobrePrimarioHero
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = true,
-                                            selected = seleccionada,
-                                            borderColor = colores.borde,
-                                            selectedBorderColor = colores.acentoOro,
-                                            borderWidth = bordeSutil,
-                                            selectedBorderWidth = bordeDestacado
-                                        ),
-                                        modifier = Modifier.weight(1f)
+                                        textStyle = MaterialTheme.typography.bodyMedium.conNumerosTabulares(),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(LoreRadios.Campo),
+                                        colors = loreTextFieldColors(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .clip(RoundedCornerShape(LoreRadios.Campo))
+                                            .clickable {
+                                                focusManager.clearFocus()
+                                                mostrarSelectorFecha = true
+                                            }
                                     )
                                 }
+
+                                OutlinedTextField(
+                                    value = ponderacionTexto,
+                                    onValueChange = { entrada ->
+                                        val limpio = entrada.filter { it.isDigit() }.take(3)
+                                        val num = limpio.toIntOrNull()
+                                        if (limpio.isEmpty() || (num != null && num in 0..100)) {
+                                            ponderacionTexto = limpio
+                                        }
+                                    },
+                                    label = { Text(loreTexto("Peso %", "Weight %")) },
+                                    placeholder = { Text("25") },
+                                    suffix = { Text("%", color = colores.textoSecundario) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Number,
+                                        imeAction = ImeAction.Next
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                                    ),
+                                    shape = RoundedCornerShape(LoreRadios.Campo),
+                                    colors = loreTextFieldColors(),
+                                    modifier = Modifier.weight(0.78f)
+                                )
                             }
+
+                            LoreConnectedButtonGroup(
+                                opciones = AccesoRapidoFecha.entries,
+                                seleccionada = accesoFechaSeleccionado,
+                                etiqueta = { opcion ->
+                                    opcion?.let { if (esIngles) it.en else it.es }.orEmpty()
+                                },
+                                onSeleccionar = { opcion ->
+                                    if (opcion != null) {
+                                        focusManager.clearFocus()
+                                        feedback.vibrar(PatronHapticoLore.LIGERO)
+                                        fechaEntrega = when (opcion) {
+                                            AccesoRapidoFecha.HOY -> fechaHoy
+                                            AccesoRapidoFecha.MANANA -> fechaManana
+                                            AccesoRapidoFecha.SEMANA -> fechaProximaSemana
+                                        }
+                                        mensajeError = null
+                                    }
+                                },
+                                colorActivoFondo = colores.primarioHero,
+                                colorActivoTexto = colores.sobrePrimarioHero
+                            )
                         }
 
+                        // Nivel de dificultad metálico M3 Expressive
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = loreTexto(
-                                    "Nivel de dificultad y recompensa:",
-                                    "Difficulty tier and reward:"
+                                    "Rango de dificultad y XP:",
+                                    "Difficulty tier & XP:"
                                 ),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = colores.textoPrincipal
@@ -378,6 +474,7 @@ fun FormularioScreen(
                             ) {
                                 OpcionesDificultadFormulario.forEach { opcion ->
                                     val seleccionada = dificultad == opcion.valor
+                                    val interaccion = remember { MutableInteractionSource() }
                                     val colorMetal = when {
                                         opcion.valor.contains("Oro", ignoreCase = true) -> colores.rangoOro
                                         opcion.valor.contains("Plata", ignoreCase = true) -> colores.rangoPlata
@@ -387,29 +484,42 @@ fun FormularioScreen(
                                     Surface(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable {
-                                                focusManager.clearFocus()
-                                                dificultad = opcion.valor
-                                            },
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (seleccionada) colores.primarioHero else colores.superficieSutil,
+                                            .loreSpringPress(interaccion, escalaPresionado = 0.96f)
+                                            .clip(RoundedCornerShape(LoreRadios.Campo))
+                                            .clickable(
+                                                interactionSource = interaccion,
+                                                indication = ripple(),
+                                                onClick = {
+                                                    focusManager.clearFocus()
+                                                    feedback.vibrar(PatronHapticoLore.LIGERO)
+                                                    dificultad = opcion.valor
+                                                }
+                                            ),
+                                        shape = RoundedCornerShape(LoreRadios.Campo),
+                                        color = if (seleccionada) colorMetal.copy(alpha = 0.18f) else colores.superficieSutil,
                                         border = BorderStroke(
-                                            width = if (seleccionada) bordeDestacado else bordeSutil,
-                                            color = if (seleccionada) colores.acentoOro else colores.borde
+                                            width = if (seleccionada) 2.dp else bordeSutil,
+                                            color = if (seleccionada) colorMetal else colores.borde.copy(alpha = 0.65f)
                                         )
                                     ) {
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 6.dp, vertical = 10.dp),
+                                                .padding(horizontal = 6.dp, vertical = 11.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
+                                            Icon(
+                                                imageVector = LoreIcons.Trofeo,
+                                                contentDescription = null,
+                                                tint = colorMetal,
+                                                modifier = Modifier.size(18.dp)
+                                            )
                                             Text(
                                                 text = loreTexto(opcion.tituloEs, opcion.tituloEn),
                                                 style = MaterialTheme.typography.labelLarge,
-                                                color = if (seleccionada) colores.sobrePrimarioHero else colores.textoPrincipal,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = colores.textoPrincipal,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -417,7 +527,7 @@ fun FormularioScreen(
                                                 text = opcion.xpTexto,
                                                 style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = if (seleccionada) colores.acentoOro else colorMetal,
+                                                color = colorMetal,
                                                 maxLines = 1
                                             )
                                         }
@@ -426,26 +536,27 @@ fun FormularioScreen(
                             }
                         }
 
+                        // Descripción OPCIONAL (cero fricción)
                         OutlinedTextField(
                             value = descripcion,
                             onValueChange = {
                                 descripcion = it
                                 mensajeError = null
                             },
-                            label = { Text(loreTexto("Descripción del encargo *", "Quest description *")) },
+                            label = { Text(loreTexto("Notas o temas (opcional)", "Notes or topics (optional)")) },
                             placeholder = {
                                 Text(
                                     loreTexto(
-                                        "Detalla los temas a estudiar, leer o entregar...",
-                                        "Describe the topics to study, read, or submit..."
+                                        "Ej: Capítulos 3 y 4, llevar calculadora...",
+                                        "E.g.: Chapters 3 & 4, bring calculator..."
                                     )
                                 )
                             },
-                            minLines = 3,
+                            minLines = 2,
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.Sentences
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(LoreRadios.Campo),
                             colors = loreTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -454,70 +565,66 @@ fun FormularioScreen(
                             AvisoEstadoLore(mensaje = mensajeError!!, esError = true)
                         }
 
-                        Button(
+                        LoreExpressivePrimaryButton(
+                            texto = if (esEdicion) {
+                                loreTexto("Guardar Cambios", "Save Changes")
+                            } else {
+                                loreTexto("Guardar Misión", "Save Quest")
+                            },
+                            icono = LoreIcons.Guardar,
                             onClick = {
                                 focusManager.clearFocus()
                                 when {
-                                    titulo.trim().length < 3 -> {
+                                    titulo.trim().length < 2 -> {
                                         mensajeError = if (esIngles) {
-                                            "Title must be at least 3 characters long."
+                                            "Enter a title (at least 2 characters)."
                                         } else {
-                                            "El título debe tener al menos 3 caracteres."
+                                            "Ingresa un título de al menos 2 caracteres."
                                         }
                                     }
-                                    asignatura.trim().length < 3 -> {
+                                    asignatura.trim().length < 2 -> {
                                         mensajeError = if (esIngles) {
-                                            "Enter a valid subject (minimum 3 characters)."
+                                            "Enter a subject name."
                                         } else {
-                                            "Ingresa una asignatura válida (mínimo 3 caracteres)."
+                                            "Ingresa una asignatura."
                                         }
                                     }
-                                    fechaEntrega.trim().length < 3 -> {
+                                    fechaEntrega.trim().length < 6 -> {
                                         mensajeError = if (esIngles) {
                                             "Select a due date from the calendar."
                                         } else {
-                                            "Selecciona una fecha límite en el calendario."
-                                        }
-                                    }
-                                    descripcion.trim().length < 3 -> {
-                                        mensajeError = if (esIngles) {
-                                            "Add a description of at least 3 characters."
-                                        } else {
-                                            "Agrega una descripción de al menos 3 caracteres."
+                                            "Selecciona una fecha límite."
                                         }
                                     }
                                     else -> {
+                                        feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.EXITO, 0.65f)
+                                        val prefijos = buildList {
+                                            tipoEntrega?.let { add(if (esIngles) it.en else it.es) }
+                                            ponderacionTexto.toIntOrNull()?.takeIf { it > 0 }?.let {
+                                                add(if (esIngles) "Weight: $it%" else "Ponderación: $it%")
+                                            }
+                                        }
+                                        val notasLimpias = descripcion.trim()
+                                        val descripcionFinal = when {
+                                            prefijos.isNotEmpty() && notasLimpias.isNotBlank() ->
+                                                "${prefijos.joinToString(" · ")}\n$notasLimpias"
+                                            prefijos.isNotEmpty() ->
+                                                prefijos.joinToString(" · ")
+                                            notasLimpias.isNotBlank() -> notasLimpias
+                                            else -> if (esIngles) "Quest for ${asignatura.trim()}" else "Entrega de ${asignatura.trim()}"
+                                        }
                                         onGuardarMision(
-                                            titulo,
-                                            asignatura,
+                                            titulo.trim(),
+                                            asignatura.trim(),
                                             dificultad,
-                                            descripcion,
-                                            fechaEntrega
+                                            descripcionFinal,
+                                            fechaEntrega.trim()
                                         )
                                     }
                                 }
                             },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colores.primarioHero,
-                                contentColor = colores.sobrePrimarioHero
-                            ),
-                            border = BorderStroke(bordeDestacado, colores.acentoOro),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                        ) {
-                            Icon(LoreIcons.Guardar, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (esEdicion) {
-                                    loreTexto("Guardar Cambios", "Save Changes")
-                                } else {
-                                    loreTexto("Guardar Misión", "Save Quest")
-                                },
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -588,7 +695,7 @@ private fun DialogoSelectorFechaChile(
 
     Dialog(onDismissRequest = onCerrar) {
         Card(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(LoreRadios.Hero),
             colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
             border = BorderStroke(bordeDestacado, colores.primario),
             elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
@@ -631,7 +738,7 @@ private fun DialogoSelectorFechaChile(
                     }
                 }
 
-                HorizontalDivider(color = colores.borde)
+                HorizontalDivider(color = colores.borde.copy(alpha = 0.7f))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -718,7 +825,7 @@ private fun DialogoSelectorFechaChile(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(38.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(CircleShape)
                                         .background(
                                             when {
                                                 esSeleccionado -> colores.primarioHero
@@ -729,14 +836,14 @@ private fun DialogoSelectorFechaChile(
                                         .then(
                                             when {
                                                 esSeleccionado -> Modifier.border(
-                                                    1.dp,
+                                                    1.2.dp,
                                                     colores.acentoOro,
-                                                    RoundedCornerShape(10.dp)
+                                                    CircleShape
                                                 )
                                                 esHoy -> Modifier.border(
-                                                    1.dp,
+                                                    1.2.dp,
                                                     colores.primario,
-                                                    RoundedCornerShape(10.dp)
+                                                    CircleShape
                                                 )
                                                 else -> Modifier
                                             }
@@ -764,7 +871,8 @@ private fun DialogoSelectorFechaChile(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = onCerrar) {
                         Text(
@@ -774,19 +882,11 @@ private fun DialogoSelectorFechaChile(
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { onConfirmarFecha(fechaTemp) },
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.primarioHero,
-                            contentColor = colores.sobrePrimarioHero
-                        )
-                    ) {
-                        Text(
-                            text = loreTexto("Aceptar", "Accept"),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
+                    LoreExpressivePrimaryButton(
+                        texto = loreTexto("Aceptar", "Accept"),
+                        altura = 44.dp,
+                        onClick = { onConfirmarFecha(fechaTemp) }
+                    )
                 }
             }
         }

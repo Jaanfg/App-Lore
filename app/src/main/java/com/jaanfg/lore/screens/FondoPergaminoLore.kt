@@ -1,5 +1,8 @@
 package com.jaanfg.lore.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,13 +15,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -34,91 +34,59 @@ fun FondoPergaminoLore(
     content: @Composable BoxScope.() -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val dibujarMarco = mostrarMarco && !colores.esAltoContraste
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colores.fondo)
             .drawWithCache {
-                val mostrarDegradado = !colores.esAltoContraste
-                val pincelAtmosfera = if (mostrarDegradado) {
-                    Brush.verticalGradient(
+                val mostrarAtmosfera = !colores.esAltoContraste
+                val brilloSuperior = if (mostrarAtmosfera) {
+                    Brush.radialGradient(
                         colors = if (colores.esModoNocturno) {
                             listOf(
-                                colores.fondo,
-                                colores.superficie.copy(alpha = 0.42f),
-                                colores.fondo
+                                colores.primarioHero.copy(alpha = if (marcoDoble) 0.24f else 0.14f),
+                                Color.Transparent
                             )
                         } else {
                             listOf(
-                                colores.fondo,
-                                colores.acentoOroSuave.copy(alpha = 0.24f),
-                                colores.fondo
+                                colores.primarioSuave.copy(alpha = if (marcoDoble) 0.72f else 0.44f),
+                                Color.Transparent
                             )
-                        }
+                        },
+                        center = Offset(size.width * 0.5f, 0f),
+                        radius = size.maxDimension * 0.62f
                     )
                 } else {
                     null
                 }
+
+                val brilloSecundario = if (mostrarAtmosfera && mostrarMarco) {
+                    Brush.radialGradient(
+                        colors = if (colores.esModoNocturno) {
+                            listOf(
+                                colores.acentoOro.copy(alpha = 0.08f),
+                                Color.Transparent
+                            )
+                        } else {
+                            listOf(
+                                colores.acentoOroSuave.copy(alpha = 0.55f),
+                                Color.Transparent
+                            )
+                        },
+                        center = Offset(size.width * 0.88f, size.height * 0.86f),
+                        radius = size.maxDimension * 0.50f
+                    )
+                } else {
+                    null
+                }
+
                 onDrawBehind {
-                    pincelAtmosfera?.let { drawRect(brush = it) }
+                    brilloSuperior?.let { drawRect(brush = it) }
+                    brilloSecundario?.let { drawRect(brush = it) }
                 }
             }
     ) {
-        if (dibujarMarco) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .systemBarsPadding()
-                    .drawWithCache {
-                        val margenExterno = if (marcoDoble) 10.dp.toPx() else 6.dp.toPx()
-                        val margenInterno = 15.dp.toPx()
-                        val radioExterno = CornerRadius(if (marcoDoble) 18.dp.toPx() else 14.dp.toPx())
-                        val radioInterno = CornerRadius(14.dp.toPx())
-                        val trazoExterno = Stroke(
-                            width = if (marcoDoble) colores.bordeDestacadoDp.dp.toPx() else colores.bordeSutilDp.dp.toPx()
-                        )
-                        val trazoInterno = Stroke(width = 1.dp.toPx())
-                        val colorExterno = colores.borde.copy(
-                            alpha = when {
-                                marcoDoble -> 0.85f
-                                colores.esModoNocturno -> 0.45f
-                                else -> 0.65f
-                            }
-                        )
-                        val colorInterno = colores.acentoOro.copy(alpha = 0.38f)
-
-                        onDrawBehind {
-                            val anchoExt = (size.width - margenExterno * 2).coerceAtLeast(0f)
-                            val altoExt = (size.height - margenExterno * 2).coerceAtLeast(0f)
-                            if (anchoExt > 0f && altoExt > 0f) {
-                                drawRoundRect(
-                                    color = colorExterno,
-                                    topLeft = Offset(margenExterno, margenExterno),
-                                    size = Size(anchoExt, altoExt),
-                                    cornerRadius = radioExterno,
-                                    style = trazoExterno
-                                )
-                            }
-                            if (marcoDoble) {
-                                val anchoInt = (size.width - margenInterno * 2).coerceAtLeast(0f)
-                                val altoInt = (size.height - margenInterno * 2).coerceAtLeast(0f)
-                                if (anchoInt > 0f && altoInt > 0f) {
-                                    drawRoundRect(
-                                        color = colorInterno,
-                                        topLeft = Offset(margenInterno, margenInterno),
-                                        size = Size(anchoInt, altoInt),
-                                        cornerRadius = radioInterno,
-                                        style = trazoInterno
-                                    )
-                                }
-                            }
-                        }
-                    }
-            )
-        }
-
         content()
     }
 }
@@ -128,19 +96,19 @@ fun DivisorMedieval(modifier: Modifier = Modifier) {
     val colores = LocalLoreColors.current
 
     Row(
-        modifier = modifier.fillMaxWidth(0.68f),
+        modifier = modifier.fillMaxWidth(0.64f),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
         HorizontalDivider(
             modifier = Modifier.weight(1f),
             thickness = 1.2.dp,
-            color = colores.acentoOro.copy(alpha = 0.65f)
+            color = colores.acentoOro.copy(alpha = 0.55f)
         )
         Box(
             modifier = Modifier
                 .padding(horizontal = 10.dp)
-                .size(10.dp)
+                .size(9.dp)
                 .drawWithCache {
                     val rombo = Path().apply {
                         moveTo(size.width / 2f, 0f)
@@ -158,7 +126,7 @@ fun DivisorMedieval(modifier: Modifier = Modifier) {
         HorizontalDivider(
             modifier = Modifier.weight(1f),
             thickness = 1.2.dp,
-            color = colores.acentoOro.copy(alpha = 0.65f)
+            color = colores.acentoOro.copy(alpha = 0.55f)
         )
     }
 }
@@ -172,32 +140,41 @@ fun EtiquetaPilar(
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = CircleShape,
         color = colores.superficie,
-        border = BorderStroke(colores.bordeSutilDp.dp, colores.borde)
+        border = BorderStroke(colores.bordeSutilDp.dp, colores.borde.copy(alpha = 0.8f))
     ) {
         Text(
             text = texto,
             color = colores.textoSecundario,
             style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
 }
 
 /**
- * Barra de progreso continua y redondeada sin el indicador de punto final de Material 3.
+ * Barra de progreso continua, animada y redondeada en estilo M3 Expressive.
  */
 @Composable
 fun BarraProgresoLore(
     progreso: Float,
     modifier: Modifier = Modifier,
-    alto: Dp = 8.dp,
+    alto: Dp = 9.dp,
     colorIndicador: Color = LocalLoreColors.current.acentoOro,
-    colorRiel: Color = LocalLoreColors.current.borde.copy(alpha = 0.65f)
+    colorRiel: Color = LocalLoreColors.current.borde.copy(alpha = 0.45f),
+    degradadoIndicador: Brush? = null
 ) {
-    val progresoSeguro = progreso.coerceIn(0f, 1f)
-    val forma = RoundedCornerShape(percent = 50)
+    val reducir = LocalLorePreferencias.current.reducirAnimaciones
+    val progresoAnimado by animateFloatAsState(
+        targetValue = progreso.coerceIn(0f, 1f),
+        animationSpec = tween(
+            durationMillis = if (reducir) 60 else 420,
+            easing = FastOutSlowInEasing
+        ),
+        label = "progresoLore"
+    )
+    val forma = CircleShape
 
     Box(
         modifier = modifier
@@ -206,13 +183,19 @@ fun BarraProgresoLore(
             .clip(forma)
             .background(colorRiel)
     ) {
-        if (progresoSeguro > 0f) {
+        if (progresoAnimado > 0f) {
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .fillMaxWidth(progresoSeguro)
+                    .fillMaxWidth(progresoAnimado)
                     .clip(forma)
-                    .background(colorIndicador)
+                    .then(
+                        if (degradadoIndicador != null) {
+                            Modifier.background(degradadoIndicador)
+                        } else {
+                            Modifier.background(colorIndicador)
+                        }
+                    )
             )
         }
     }
@@ -249,7 +232,7 @@ fun InsigniaContadorLore(
 }
 
 /**
- * Aviso unificado para estados de error o confirmación en formularios y pantallas de acceso.
+ * Aviso unificado M3 Expressive para estados de error o confirmación.
  */
 @Composable
 fun AvisoEstadoLore(
@@ -264,20 +247,23 @@ fun AvisoEstadoLore(
 
     Surface(
         color = colorFondo,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(colores.bordeDestacadoDp.dp, colorPrincipal),
+        shape = RoundedCornerShape(LoreRadios.Campo),
+        border = BorderStroke(
+            width = if (colores.esAltoContraste) colores.bordeDestacadoDp.dp else 1.2.dp,
+            color = colorPrincipal.copy(alpha = 0.65f)
+        ),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
                 imageVector = icono,
                 contentDescription = null,
                 tint = colorPrincipal,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(19.dp)
             )
             Text(
                 text = mensaje,
@@ -291,7 +277,6 @@ fun AvisoEstadoLore(
 
 /**
  * Avatar circular compartido entre Inicio, Registro, Perfil y visor de Amigos.
- * Muestra las iniciales automáticamente si no hay imagen o si falla la carga.
  */
 @Composable
 internal fun AvatarCircularLore(
@@ -356,9 +341,9 @@ fun loreTextFieldColors(): TextFieldColors {
     val colores = LocalLoreColors.current
     return OutlinedTextFieldDefaults.colors(
         focusedBorderColor = colores.primario,
-        unfocusedBorderColor = colores.borde,
+        unfocusedBorderColor = colores.borde.copy(alpha = 0.85f),
         errorBorderColor = colores.error,
-        disabledBorderColor = colores.borde.copy(alpha = 0.5f),
+        disabledBorderColor = colores.borde.copy(alpha = 0.45f),
         focusedLabelColor = colores.primario,
         unfocusedLabelColor = colores.textoSecundario,
         errorLabelColor = colores.error,
@@ -379,7 +364,7 @@ fun loreTextFieldColors(): TextFieldColors {
         focusedSupportingTextColor = colores.textoSecundario,
         unfocusedSupportingTextColor = colores.textoSecundario,
         errorSupportingTextColor = colores.error,
-        focusedContainerColor = colores.superficie,
+        focusedContainerColor = colores.superficieElevada,
         unfocusedContainerColor = colores.superficie,
         errorContainerColor = colores.superficie,
         disabledContainerColor = colores.superficieSutil,

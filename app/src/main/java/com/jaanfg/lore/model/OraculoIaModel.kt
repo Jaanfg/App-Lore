@@ -7,10 +7,10 @@ enum class ProveedorOraculo(
     val descripcionEn: String
 ) {
     CLOUD_PROXY(
-        tituloEs = "Servidor Lore IA",
-        tituloEn = "Lore AI Server",
-        descripcionEs = "Usa tu backend seguro en Vercel con respaldo local automático.",
-        descripcionEn = "Uses your secure Vercel backend with automatic local fallback."
+        tituloEs = "IA en la Nube (Recomendado)",
+        tituloEn = "Cloud AI (Recommended)",
+        descripcionEs = "Generación inteligente con respaldo rápido sin conexión.",
+        descripcionEn = "Smart AI generation with automatic offline fallback."
     ),
     OLLAMA_LOCAL(
         tituloEs = "Ollama (Red local)",
@@ -19,10 +19,10 @@ enum class ProveedorOraculo(
         descripcionEn = "Connects to a self-hosted model on your PC or private server."
     ),
     SOLO_LOCAL(
-        tituloEs = "Motor sin conexión",
-        tituloEn = "Offline Engine",
-        descripcionEs = "Generación inmediata en tu dispositivo sin usar internet.",
-        descripcionEn = "Instant on-device generation with no internet required."
+        tituloEs = "Modo Rápido Sin Conexión",
+        tituloEn = "Fast Offline Mode",
+        descripcionEs = "Generación inmediata en tu dispositivo sin usar internet ni cuota.",
+        descripcionEn = "Instant on-device generation with no internet or quota needed."
     )
 }
 
@@ -38,7 +38,8 @@ data class ContextoOraculoUsuario(
     val nivelActual: Int = 1,
     val asignaturasCursando: List<String> = emptyList(),
     val entregasProximas: List<String> = emptyList(),
-    val lugarActual: String = ""
+    val lugarActual: String = "",
+    val enfoquePrompt: String = ""
 )
 
 data class MisionSugeridaOraculo(

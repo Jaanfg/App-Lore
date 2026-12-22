@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.MoreVert
@@ -44,10 +45,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.jaanfg.lore.audio.EfectoSonidoLore
+import com.jaanfg.lore.audio.LocalLoreFeedback
+import com.jaanfg.lore.audio.PatronHapticoLore
+import com.jaanfg.lore.components.CalculadoraNotasSheet
+import com.jaanfg.lore.components.CalculadoraNotasStore
 import com.jaanfg.lore.data.Item
 import com.jaanfg.lore.model.AsignaturaLore
 import com.jaanfg.lore.model.ColoresAsignatura
 import com.jaanfg.lore.model.ContextoPaywallPro
+import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.model.PropuestaMisionSyllabus
 import com.jaanfg.lore.ui.theme.*
 import com.jaanfg.lore.util.OcrEscanerHelper
@@ -96,6 +103,8 @@ fun AsignaturasScreen(
     val planLore = LocalLorePlan.current
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
+    val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
+    val feedback = LocalLoreFeedback.current
     val context = LocalContext.current
 
     var pestanaActiva by remember { mutableStateOf(PestanaAsignaturas.CURSANDO) }
@@ -105,6 +114,11 @@ fun AsignaturasScreen(
     var asignaturaParaArchivar by remember { mutableStateOf<AsignaturaLore?>(null) }
     var asignaturaObjetivoSyllabus by remember { mutableStateOf<AsignaturaLore?>(null) }
     var propuestaAEditar by remember { mutableStateOf<PropuestaMisionSyllabus?>(null) }
+
+    // Calculadora de Notas y Escala (global o enfocada en un ramo)
+    var mostrarCalculadora by remember { mutableStateOf(false) }
+    var asignaturaCalculadora by remember { mutableStateOf<AsignaturaLore?>(null) }
+    var versionPromedios by remember { mutableIntStateOf(0) }
 
     val lanzadorSyllabusPdf = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -161,10 +175,25 @@ fun AsignaturasScreen(
         PestanaAsignaturas.CURSADAS -> uiState.cursadas
     }
 
+    if (mostrarCalculadora) {
+        val ramoCalc = asignaturaCalculadora
+        CalculadoraNotasSheet(
+            clavePersistencia = ramoCalc?.id ?: "general",
+            tituloAsignatura = ramoCalc?.nombre,
+            colorAcento = ramoCalc?.let { Color(it.colorHex) } ?: colores.primario,
+            onCambioResumen = { versionPromedios++ },
+            onCerrar = {
+                mostrarCalculadora = false
+                asignaturaCalculadora = null
+            }
+        )
+    }
+
     // Diálogo de análisis de Syllabus (0% - 100%)
     if (uiState.analizandoSyllabus) {
         AlertDialog(
             onDismissRequest = {},
+            shape = RoundedCornerShape(LoreRadios.Hero),
             containerColor = colores.superficieElevada,
             icon = { Icon(LoreIcons.MagiaIa, null, tint = colores.acentoOro) },
             title = {
@@ -207,7 +236,7 @@ fun AsignaturasScreen(
         )
     }
 
-    // Diálogo crear / editar asignatura
+    // Diálogo crear / editar asignatura (sin código del ramo)
     if (mostrarDialogoFormulario) {
         DialogoFormularioAsignatura(
             asignatura = asignaturaAEditar,
@@ -217,8 +246,8 @@ fun AsignaturasScreen(
                 AsignaturaLore.ESTADO_CURSANDO
             },
             guardando = uiState.guardando,
-            onGuardar = { id, nombre, codigo, semestre, profesor, colorHex, estado, nota ->
-                onGuardarAsignatura(id, nombre, codigo, semestre, profesor, colorHex, estado, nota)
+            onGuardar = { id, nombre, semestre, profesor, colorHex, estado, nota ->
+                onGuardarAsignatura(id, nombre, "", semestre, profesor, colorHex, estado, nota)
                 mostrarDialogoFormulario = false
                 asignaturaAEditar = null
             },
@@ -231,9 +260,13 @@ fun AsignaturasScreen(
 
     // Diálogo archivar a Cursadas (con nota opcional)
     asignaturaParaArchivar?.let { ramo ->
-        var notaTexto by remember(ramo.id) { mutableStateOf(ramo.notaFinal) }
+        val promedioCalc = remember(ramo.id, versionPromedios) {
+            CalculadoraNotasStore.obtenerPromedioGuardado(context, ramo.id).orEmpty()
+        }
+        var notaTexto by remember(ramo.id) { mutableStateOf(ramo.notaFinal.ifBlank { promedioCalc }) }
         AlertDialog(
             onDismissRequest = { asignaturaParaArchivar = null },
+            shape = RoundedCornerShape(LoreRadios.Hero),
             containerColor = colores.superficieElevada,
             icon = { Icon(Icons.Rounded.Archive, null, tint = colores.primario) },
             title = {
@@ -259,25 +292,21 @@ fun AsignaturasScreen(
                         label = { Text(loreTexto("Nota final (opcional)", "Final grade (optional)")) },
                         placeholder = { Text(loreTexto("Ej: 6.2 o Aprobada", "E.g.: 6.2 or Passed")) },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         colors = loreTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
             confirmButton = {
-                Button(
+                LoreExpressivePrimaryButton(
+                    texto = loreTexto("Mover a Cursadas", "Move to Completed"),
+                    altura = 44.dp,
                     onClick = {
                         onCambiarEstado(ramo, AsignaturaLore.ESTADO_CURSADA, notaTexto)
                         asignaturaParaArchivar = null
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primarioHero,
-                        contentColor = colores.sobrePrimarioHero
-                    )
-                ) {
-                    Text(loreTexto("Mover a Cursadas", "Move to Completed"), style = MaterialTheme.typography.labelLarge)
-                }
+                    }
+                )
             },
             dismissButton = {
                 TextButton(onClick = { asignaturaParaArchivar = null }) {
@@ -291,6 +320,7 @@ fun AsignaturasScreen(
     asignaturaAEliminar?.let { ramo ->
         AlertDialog(
             onDismissRequest = { asignaturaAEliminar = null },
+            shape = RoundedCornerShape(LoreRadios.Hero),
             containerColor = colores.superficieElevada,
             icon = { Icon(LoreIcons.Eliminar, null, tint = colores.error) },
             title = {
@@ -304,8 +334,8 @@ fun AsignaturasScreen(
                 Text(
                     text = textoConNegrita(
                         loreTexto(
-                            "¿Seguro que deseas eliminar **\"${ramo.nombre}\"**? Las misiones que ya creaste en el Tablero se mantendrán intactas.",
-                            "Delete **\"${ramo.nombre}\"**? Any quests already created on your Board will remain intact."
+                            "¿Seguro que deseas eliminar **\"${ramo.nombre}\"**? Las misiones que ya creaste se mantendrán intactas.",
+                            "Delete **\"${ramo.nombre}\"**? Any quests already created will remain intact."
                         ),
                         colores.textoPrincipal
                     ),
@@ -319,17 +349,15 @@ fun AsignaturasScreen(
                         onEliminarAsignatura(ramo)
                         asignaturaAEliminar = null
                     },
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = colores.error, contentColor = Color.White)
                 ) {
                     Text(loreTexto("Eliminar", "Delete"), style = MaterialTheme.typography.labelLarge)
                 }
             },
             dismissButton = {
-                OutlinedButton(
-                    onClick = { asignaturaAEliminar = null },
-                    border = BorderStroke(bordeSutil, colores.borde)
-                ) {
-                    Text(loreTexto("Cancelar", "Cancel"), color = colores.textoPrincipal)
+                TextButton(onClick = { asignaturaAEliminar = null }) {
+                    Text(loreTexto("Cancelar", "Cancel"), color = colores.textoSecundario)
                 }
             }
         )
@@ -347,7 +375,7 @@ fun AsignaturasScreen(
         )
     }
 
-    // Hoja de propuestas detectadas del Syllabus -> crear misiones en el Tablero
+    // Hoja de propuestas detectadas del Syllabus -> crear misiones
     if (uiState.mostrarHojaPropuestas && uiState.asignaturaSyllabusActiva != null) {
         val ramoActivo = uiState.asignaturaSyllabusActiva
         val seleccionadas = uiState.propuestasSyllabus.filter { it.seleccionada }
@@ -356,6 +384,7 @@ fun AsignaturasScreen(
         ModalBottomSheet(
             onDismissRequest = onCerrarHojaPropuestas,
             sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = LoreRadios.Hero, topEnd = LoreRadios.Hero),
             containerColor = colores.superficieElevada,
             contentColor = colores.textoPrincipal
         ) {
@@ -364,7 +393,7 @@ fun AsignaturasScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 18.dp)
-                    .padding(bottom = 22.dp),
+                    .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -412,8 +441,8 @@ fun AsignaturasScreen(
                 } else {
                     Text(
                         text = loreTexto(
-                            "Marca las evaluaciones que quieres enviar al Tablero de Misiones (toca editar para ajustar fecha o título):",
-                            "Check the evaluations to send to your Quests Board (tap edit to adjust date or title):"
+                            "Marca las evaluaciones que quieres enviar a Misiones (toca editar para ajustar fecha o título):",
+                            "Check the evaluations to add to Quests (tap edit to adjust date or title):"
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = colores.textoSecundario
@@ -433,7 +462,7 @@ fun AsignaturasScreen(
                             }
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(LoreRadios.Campo),
                                 color = if (prop.seleccionada) colores.superficie else colores.superficieSutil.copy(alpha = 0.6f),
                                 border = BorderStroke(
                                     width = if (prop.seleccionada) 1.5.dp else bordeSutil,
@@ -496,29 +525,16 @@ fun AsignaturasScreen(
                     }
                 }
 
-                Button(
-                    onClick = { onConfirmarPropuestas(ramoActivo, seleccionadas) },
-                    enabled = seleccionadas.isNotEmpty(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primarioHero,
-                        contentColor = colores.sobrePrimarioHero
+                LoreExpressivePrimaryButton(
+                    texto = loreTexto(
+                        "Agregar ${lorePlural(seleccionadas.size, "misión", "misiones", "quest", "quests")}",
+                        "Add ${lorePlural(seleccionadas.size, "misión", "misiones", "quest", "quests")}"
                     ),
-                    border = if (seleccionadas.isNotEmpty()) BorderStroke(bordeDestacado, colores.acentoOro) else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                ) {
-                    Icon(LoreIcons.Misiones, null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = loreTexto(
-                            "Crear ${lorePlural(seleccionadas.size, "misión", "misiones", "quest", "quests")} en el Tablero",
-                            "Create ${lorePlural(seleccionadas.size, "misión", "misiones", "quest", "quests")} on Board"
-                        ),
-                        style = MaterialTheme.typography.labelLarge.conNumerosTabulares()
-                    )
-                }
+                    icono = LoreIcons.Misiones,
+                    enabled = seleccionadas.isNotEmpty(),
+                    onClick = { onConfirmarPropuestas(ramoActivo, seleccionadas) },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -543,28 +559,60 @@ fun AsignaturasScreen(
                         },
                         title = {
                             Text(
-                                text = loreTexto("Asignaturas del Semestre", "Semester Subjects"),
+                                text = loreTexto("Asignaturas", "Subjects"),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = colores.textoPrincipal
                             )
+                        },
+                        actions = {
+                            FilledTonalButton(
+                                onClick = {
+                                    feedback.vibrar(PatronHapticoLore.LIGERO)
+                                    asignaturaCalculadora = null
+                                    mostrarCalculadora = true
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = colores.acentoOroSuave,
+                                    contentColor = colores.textoPrincipal
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(end = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Calculate,
+                                    contentDescription = null,
+                                    tint = colores.acentoOro,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = loreTexto("Notas / Escala", "Grades"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
                         }
                     )
-                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde.copy(alpha = 0.7f))
                 }
             },
             floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = {
-                        asignaturaAEditar = null
-                        mostrarDialogoFormulario = true
-                    },
-                    containerColor = colores.primarioHero,
-                    contentColor = colores.sobrePrimarioHero,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.border(bordeDestacado, colores.acentoOro, RoundedCornerShape(16.dp)),
-                    icon = { Icon(LoreIcons.Agregar, null) },
-                    text = { Text(loreTexto("Nueva asignatura", "Add subject"), style = MaterialTheme.typography.labelLarge) }
-                )
+                if (listaMostrada.isNotEmpty()) {
+                    ExtendedFloatingActionButton(
+                        onClick = {
+                            feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.55f)
+                            asignaturaAEditar = null
+                            mostrarDialogoFormulario = true
+                        },
+                        containerColor = colores.primarioHero,
+                        contentColor = colores.sobrePrimarioHero,
+                        shape = CircleShape,
+                        modifier = Modifier.border(1.4.dp, colores.acentoOro, CircleShape),
+                        icon = { Icon(LoreIcons.Agregar, null) },
+                        text = { Text(loreTexto("Nuevo ramo", "Add subject"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold) }
+                    )
+                }
             }
         ) { paddingValues ->
             Column(
@@ -574,71 +622,50 @@ fun AsignaturasScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Pestañas: Cursando vs. Cursadas
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(13.dp),
-                    color = colores.superficieSutil,
-                    border = BorderStroke(bordeSutil, colores.borde)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        listOf(
-                            Triple(PestanaAsignaturas.CURSANDO, loreTexto("Cursando", "Current"), uiState.cursando.size),
-                            Triple(PestanaAsignaturas.CURSADAS, loreTexto("Cursadas", "Completed"), uiState.cursadas.size)
-                        ).forEach { (tab, etiqueta, cantidad) ->
-                            val seleccionada = pestanaActiva == tab
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (seleccionada) colores.primarioHero else Color.Transparent)
-                                    .then(
-                                        if (seleccionada) Modifier.border(1.dp, colores.acentoOro, RoundedCornerShape(10.dp))
-                                        else Modifier
-                                    )
-                                    .clickable { pestanaActiva = tab }
-                                    .padding(vertical = 9.dp, horizontal = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "$etiqueta ($cantidad)",
-                                    style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
-                                    fontWeight = if (seleccionada) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (seleccionada) colores.sobrePrimarioHero else colores.textoSecundario,
-                                    maxLines = 1
-                                )
-                            }
+                // Connected Button Group: Cursando vs Cursadas
+                LoreConnectedButtonGroup(
+                    opciones = PestanaAsignaturas.entries,
+                    seleccionada = pestanaActiva,
+                    etiqueta = { tab ->
+                        when (tab) {
+                            PestanaAsignaturas.CURSANDO ->
+                                if (esIngles) "Current (${uiState.cursando.size})" else "Cursando (${uiState.cursando.size})"
+                            PestanaAsignaturas.CURSADAS ->
+                                if (esIngles) "Completed (${uiState.cursadas.size})" else "Cursadas (${uiState.cursadas.size})"
                         }
-                    }
-                }
+                    },
+                    onSeleccionar = {
+                        feedback.vibrar(PatronHapticoLore.LIGERO)
+                        pestanaActiva = it
+                    },
+                    colorActivoFondo = colores.primarioHero,
+                    colorActivoTexto = colores.sobrePrimarioHero
+                )
 
-                // Indicador de cuota mensual OCR (Opción A: 5/mes Gratis, ilimitado en Lore Pro)
+                // Indicador de cuota mensual OCR
                 if (pestanaActiva == PestanaAsignaturas.CURSANDO) {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(CircleShape)
                             .clickable(enabled = !planLore.esPro) {
                                 onAbrirPaywall(ContextoPaywallPro.LIMITE_OCR)
                             },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         color = if (planLore.esPro) colores.acentoOroSuave else colores.superficie,
                         border = BorderStroke(
                             width = if (!planLore.puedeUsarOcr) bordeDestacado else bordeSutil,
                             color = when {
                                 planLore.esPro -> colores.acentoOro
                                 !planLore.puedeUsarOcr -> colores.error
-                                else -> colores.borde
+                                else -> colores.borde.copy(alpha = 0.7f)
                             }
                         )
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -655,29 +682,27 @@ fun AsignaturasScreen(
                                         "Lore Pro · Unlimited OCR Scanner"
                                     )
                                     planLore.puedeUsarOcr -> loreTexto(
-                                        "Escaneos OCR este mes: ${planLore.escaneosOcrRestantesMes}/${planLore.limiteOcrMensualGratis} disponibles",
-                                        "OCR scans this month: ${planLore.escaneosOcrRestantesMes}/${planLore.limiteOcrMensualGratis} left"
+                                        "Escaneos OCR este mes: ${planLore.escaneosOcrRestantesMes}/${planLore.limiteOcrMensualGratis}",
+                                        "OCR scans this month: ${planLore.escaneosOcrRestantesMes}/${planLore.limiteOcrMensualGratis}"
                                     )
                                     else -> loreTexto(
-                                        "Límite mensual OCR alcanzado (5/5) · Syllabus PDF sigue libre",
-                                        "Monthly OCR limit reached (5/5) · PDF upload stays free"
+                                        "Límite OCR mensual alcanzado · PDF sigue libre",
+                                        "Monthly OCR limit reached · PDF upload stays free"
                                     )
                                 },
                                 style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                fontWeight = FontWeight.Bold,
                                 color = if (!planLore.puedeUsarOcr) colores.error else colores.textoPrincipal,
                                 modifier = Modifier.weight(1f)
                             )
                             if (!planLore.esPro) {
-                                Surface(
-                                    shape = RoundedCornerShape(7.dp),
-                                    color = colores.acentoOro
-                                ) {
+                                Surface(shape = CircleShape, color = colores.acentoOro) {
                                     Text(
                                         text = "PRO",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = colores.sobreAcentoOro,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
                             }
@@ -688,7 +713,7 @@ fun AsignaturasScreen(
                 if (uiState.mensajeFeedback != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.acentoOroSuave,
                         border = BorderStroke(bordeDestacado, colores.acentoOro)
                     ) {
@@ -727,51 +752,63 @@ fun AsignaturasScreen(
 
                     listaMostrada.isEmpty() -> {
                         Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                            Card(
+                            LoreExpressiveCard(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                                border = BorderStroke(bordeSutil, colores.borde)
+                                radio = LoreRadios.Hero,
+                                colorFondo = colores.superficie,
+                                elevacion = 2.dp
                             ) {
                                 Column(
-                                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(26.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Surface(shape = RoundedCornerShape(14.dp), color = colores.primarioSuave) {
+                                    Surface(shape = CircleShape, color = colores.grimorioSuave) {
                                         Icon(
                                             imageVector = LoreIcons.Asignatura,
                                             contentDescription = null,
-                                            tint = colores.primario,
-                                            modifier = Modifier.padding(14.dp).size(32.dp)
+                                            tint = colores.grimorio,
+                                            modifier = Modifier.padding(16.dp).size(34.dp)
                                         )
                                     }
                                     Text(
                                         text = if (pestanaActiva == PestanaAsignaturas.CURSANDO) {
                                             loreTexto("Sin asignaturas en curso", "No current subjects")
                                         } else {
-                                            loreTexto("Aún no tienes asignaturas cursadas", "No completed subjects yet")
+                                            loreTexto("Aún no tienes ramos cursados", "No completed subjects yet")
                                         },
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleLarge,
                                         color = colores.textoPrincipal,
                                         textAlign = TextAlign.Center
                                     )
                                     Text(
                                         text = if (pestanaActiva == PestanaAsignaturas.CURSANDO) {
                                             loreTexto(
-                                                "Agrega los ramos de tu semestre para subir o escanear su syllabus y generar misiones automáticamente en tu Tablero.",
-                                                "Add your semester subjects to upload or scan a syllabus and automatically generate quests on your Board."
+                                                "Agrega los ramos de tu semestre para calcular promedios, simular notas y escanear tu syllabus.",
+                                                "Add your semester subjects to calculate grades, simulate finals, and scan your syllabus."
                                             )
                                         } else {
                                             loreTexto(
-                                                "Cuando termines un semestre, archiva aquí tus asignaturas aprobadas para mantener limpio tu historial.",
-                                                "When you finish a semester, archive completed subjects here to keep a clean academic history."
+                                                "Cuando termines un semestre, archiva aquí tus ramos aprobados con su nota final.",
+                                                "When you finish a semester, archive completed subjects here with their final grade."
                                             )
                                         },
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = colores.textoSecundario,
                                         textAlign = TextAlign.Center
                                     )
+                                    if (pestanaActiva == PestanaAsignaturas.CURSANDO) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        LoreExpressivePrimaryButton(
+                                            texto = loreTexto("Agregar mi primer ramo", "Add my first subject"),
+                                            icono = LoreIcons.Agregar,
+                                            onClick = {
+                                                asignaturaAEditar = null
+                                                mostrarDialogoFormulario = true
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -781,7 +818,7 @@ fun AsignaturasScreen(
                         LazyColumn(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(bottom = 88.dp)
+                            contentPadding = PaddingValues(bottom = 92.dp)
                         ) {
                             items(listaMostrada, key = { it.id }) { ramo ->
                                 val misionesDelRamo = remember(misionesUsuario, ramo.nombre) {
@@ -789,11 +826,20 @@ fun AsignaturasScreen(
                                         it.asignatura.trim().equals(ramo.nombre.trim(), ignoreCase = true)
                                     }
                                 }
+                                val promedioGuardado = remember(ramo.id, versionPromedios) {
+                                    CalculadoraNotasStore.obtenerPromedioGuardado(context, ramo.id)
+                                }
                                 TarjetaAsignaturaSemestre(
                                     asignatura = ramo,
                                     totalMisiones = misionesDelRamo.size,
                                     completadas = misionesDelRamo.count { it.completada },
+                                    promedioGuardado = promedioGuardado,
                                     ocrDisponible = planLore.puedeUsarOcr,
+                                    onAbrirCalculadora = {
+                                        feedback.vibrar(PatronHapticoLore.LIGERO)
+                                        asignaturaCalculadora = ramo
+                                        mostrarCalculadora = true
+                                    },
                                     onSubirSyllabusPdf = {
                                         asignaturaObjetivoSyllabus = ramo
                                         lanzadorSyllabusPdf.launch(arrayOf("application/pdf"))
@@ -826,7 +872,9 @@ private fun TarjetaAsignaturaSemestre(
     asignatura: AsignaturaLore,
     totalMisiones: Int,
     completadas: Int,
+    promedioGuardado: String?,
     ocrDisponible: Boolean,
+    onAbrirCalculadora: () -> Unit,
     onSubirSyllabusPdf: () -> Unit,
     onEscanearSyllabus: () -> Unit,
     onEditar: () -> Unit,
@@ -834,22 +882,30 @@ private fun TarjetaAsignaturaSemestre(
     onEliminar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val bordeSutil = colores.bordeSutilDp.dp
     val colorRamo = Color(asignatura.colorHex)
     var menuAbierto by remember { mutableStateOf(false) }
 
     val progreso = if (totalMisiones > 0) (completadas.toFloat() / totalMisiones.toFloat()).coerceIn(0f, 1f) else 0f
+    val fondoTonal = if (colores.esModoNocturno) {
+        colores.superficie
+    } else {
+        colorRamo.copy(alpha = 0.06f)
+    }
 
-    Card(
+    LoreExpressiveCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.superficie),
-        border = BorderStroke(bordeSutil, if (asignatura.estaCursando) colorRamo.copy(alpha = 0.55f) else colores.borde),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        radio = LoreRadios.Tarjeta,
+        colorFondo = colores.superficie,
+        destacada = asignatura.estaCursando,
+        colorBordeDestacado = colorRamo.copy(alpha = 0.55f),
+        elevacion = 2.dp
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(fondoTonal)
+                .padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -858,16 +914,16 @@ private fun TarjetaAsignaturaSemestre(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(11.dp))
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
                         .background(colorRamo.copy(alpha = 0.18f))
-                        .border(1.5.dp, colorRamo, RoundedCornerShape(11.dp)),
+                        .border(1.5.dp, colorRamo, RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(LoreIcons.Asignatura, null, tint = colorRamo, modifier = Modifier.size(21.dp))
+                    Icon(LoreIcons.Asignatura, null, tint = colorRamo, modifier = Modifier.size(22.dp))
                 }
 
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         text = asignatura.nombre,
                         style = MaterialTheme.typography.titleMedium,
@@ -875,8 +931,8 @@ private fun TarjetaAsignaturaSemestre(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+
                     val meta = listOf(
-                        asignatura.codigo.takeIf { it.isNotBlank() },
                         asignatura.semestre.takeIf { it.isNotBlank() },
                         asignatura.profesor.takeIf { it.isNotBlank() }
                     ).filterNotNull().joinToString(" · ")
@@ -891,18 +947,24 @@ private fun TarjetaAsignaturaSemestre(
                     }
                 }
 
-                if (!asignatura.estaCursando && asignatura.notaFinal.isNotBlank()) {
+                val notaBadge = if (!asignatura.estaCursando && asignatura.notaFinal.isNotBlank()) {
+                    asignatura.notaFinal
+                } else {
+                    promedioGuardado?.let { loreTexto("Prom $it", "Avg $it") }
+                }
+                if (!notaBadge.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = colores.exitoSuave,
-                        border = BorderStroke(1.dp, colores.exito)
+                        onClick = onAbrirCalculadora,
+                        shape = CircleShape,
+                        color = colores.grimorioSuave,
+                        border = BorderStroke(1.dp, colores.grimorio)
                     ) {
                         Text(
-                            text = asignatura.notaFinal,
+                            text = notaBadge,
                             style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                            fontWeight = FontWeight.Bold,
-                            color = colores.exito,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            fontWeight = FontWeight.ExtraBold,
+                            color = colores.grimorio,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -916,6 +978,11 @@ private fun TarjetaAsignaturaSemestre(
                         onDismissRequest = { menuAbierto = false },
                         containerColor = colores.superficieElevada
                     ) {
+                        DropdownMenuItem(
+                            text = { Text(loreTexto("Calculadora de notas", "Grade calculator"), color = colores.textoPrincipal) },
+                            leadingIcon = { Icon(Icons.Rounded.Calculate, null, tint = colores.acentoOro) },
+                            onClick = { menuAbierto = false; onAbrirCalculadora() }
+                        )
                         DropdownMenuItem(
                             text = { Text(loreTexto("Editar asignatura", "Edit subject"), color = colores.textoPrincipal) },
                             leadingIcon = { Icon(LoreIcons.Editar, null, tint = colores.primario) },
@@ -951,7 +1018,7 @@ private fun TarjetaAsignaturaSemestre(
                 }
             }
 
-            // Progreso de misiones vinculadas a esta asignatura
+            // Progreso de misiones vinculadas
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -968,9 +1035,9 @@ private fun TarjetaAsignaturaSemestre(
                     )
                     if (asignatura.tieneSyllabus) {
                         Text(
-                            text = loreTexto("Syllabus cargado", "Syllabus loaded"),
+                            text = loreTexto("Syllabus ✓", "Syllabus ✓"),
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = colores.exito
                         )
                     }
@@ -983,33 +1050,54 @@ private fun TarjetaAsignaturaSemestre(
                 )
             }
 
-            // Acciones de Syllabus -> Misiones: Subir PDF o Escanear con cámara OCR
+            // Acciones en píldoras: Notas + Syllabus PDF + Escanear OCR
             if (asignatura.estaCursando) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onSubirSyllabusPdf,
-                        shape = RoundedCornerShape(11.dp),
-                        border = BorderStroke(1.2.dp, colorRamo),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colorRamo),
+                    FilledTonalButton(
+                        onClick = onAbrirCalculadora,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colores.acentoOroSuave,
+                            contentColor = colores.textoPrincipal
+                        ),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Rounded.UploadFile, null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Icon(Icons.Rounded.Calculate, null, tint = colores.acentoOro, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = loreTexto("Syllabus PDF", "Syllabus PDF"),
-                            style = MaterialTheme.typography.labelMedium,
+                            text = loreTexto("Notas", "Grades"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
+                    OutlinedButton(
+                        onClick = onSubirSyllabusPdf,
+                        shape = CircleShape,
+                        border = BorderStroke(1.2.dp, colorRamo),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colorRamo),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.UploadFile, null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "PDF",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                    }
+
                     Button(
                         onClick = onEscanearSyllabus,
-                        shape = RoundedCornerShape(11.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (ocrDisponible) colorRamo else colores.acentoOro,
                             contentColor = if (ocrDisponible) Color.White else colores.sobreAcentoOro
@@ -1020,18 +1108,14 @@ private fun TarjetaAsignaturaSemestre(
                         Icon(
                             imageVector = if (ocrDisponible) Icons.Rounded.DocumentScanner else Icons.Rounded.WorkspacePremium,
                             contentDescription = null,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (ocrDisponible) {
-                                loreTexto("Escanear OCR", "Scan OCR")
-                            } else {
-                                loreTexto("OCR · Pro", "OCR · Pro")
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = if (ocrDisponible) "OCR" else "Pro",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
                         )
                     }
                 }
@@ -1045,7 +1129,7 @@ private fun DialogoFormularioAsignatura(
     asignatura: AsignaturaLore?,
     estadoInicialPorDefecto: String,
     guardando: Boolean,
-    onGuardar: (String?, String, String, String, String, Long, String, String) -> Unit,
+    onGuardar: (String?, String, String, String, Long, String, String) -> Unit,
     onCerrar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
@@ -1057,7 +1141,6 @@ private fun DialogoFormularioAsignatura(
     }
 
     var nombre by remember(asignatura?.id) { mutableStateOf(asignatura?.nombre.orEmpty()) }
-    var codigo by remember(asignatura?.id) { mutableStateOf(asignatura?.codigo.orEmpty()) }
     var semestre by remember(asignatura?.id) { mutableStateOf(asignatura?.semestre?.ifBlank { semestreSugerido } ?: semestreSugerido) }
     var profesor by remember(asignatura?.id) { mutableStateOf(asignatura?.profesor.orEmpty()) }
     var colorHex by remember(asignatura?.id) { mutableLongStateOf(asignatura?.colorHex ?: ColoresAsignatura.paleta.first()) }
@@ -1065,10 +1148,12 @@ private fun DialogoFormularioAsignatura(
     var notaFinal by remember(asignatura?.id) { mutableStateOf(asignatura?.notaFinal.orEmpty()) }
     var errorNombre by remember { mutableStateOf<String?>(null) }
 
+    val filasColores = remember { ColoresAsignatura.paleta.chunked(4) }
+
     Dialog(onDismissRequest = onCerrar) {
         Card(
             modifier = Modifier.fillMaxWidth().imePadding(),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(LoreRadios.Hero),
             colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
             border = BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro)
         ) {
@@ -1076,8 +1161,8 @@ private fun DialogoFormularioAsignatura(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
                 Text(
                     text = if (asignatura == null) loreTexto("Nueva Asignatura", "New Subject") else loreTexto("Editar Asignatura", "Edit Subject"),
@@ -1089,43 +1174,29 @@ private fun DialogoFormularioAsignatura(
                     value = nombre,
                     onValueChange = { nombre = it; errorNombre = null },
                     label = { Text(loreTexto("Nombre de la asignatura *", "Subject name *")) },
-                    placeholder = { Text(loreTexto("Ej: Anatomía, Cálculo II, Derecho Civil...", "E.g.: Anatomy, Calculus II, Civil Law...")) },
+                    placeholder = { Text(loreTexto("Ej: Bases de Datos, Cálculo II...", "E.g.: Databases, Calculus II...")) },
                     isError = errorNombre != null,
                     supportingText = errorNombre?.let { msg -> { Text(msg) } },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     colors = loreTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = codigo,
-                        onValueChange = { codigo = it.take(16) },
-                        label = { Text(loreTexto("Código", "Code")) },
-                        placeholder = { Text("Ej: BIO-102") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = loreTextFieldColors(),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = semestre,
-                        onValueChange = { semestre = it.take(18) },
-                        label = { Text(loreTexto("Semestre", "Term")) },
-                        placeholder = { Text(semestreSugerido) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = loreTextFieldColors(),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                OutlinedTextField(
+                    value = semestre,
+                    onValueChange = { semestre = it.take(18) },
+                    label = { Text(loreTexto("Semestre", "Term")) },
+                    placeholder = { Text(semestreSugerido) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
+                    colors = loreTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 OutlinedTextField(
                     value = profesor,
@@ -1134,7 +1205,7 @@ private fun DialogoFormularioAsignatura(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     colors = loreTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1145,7 +1216,7 @@ private fun DialogoFormularioAsignatura(
                         onValueChange = { notaFinal = it.take(10) },
                         label = { Text(loreTexto("Nota final (opcional)", "Final grade (optional)")) },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         colors = loreTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1156,55 +1227,68 @@ private fun DialogoFormularioAsignatura(
                     style = MaterialTheme.typography.labelMedium,
                     color = colores.textoPrincipal
                 )
-                Row(
+
+                // Grilla 2x4 centrada y respirable
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    ColoresAsignatura.paleta.forEach { hex ->
-                        val seleccionado = colorHex == hex
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(Color(hex))
-                                .then(
-                                    if (seleccionado) Modifier.border(2.5.dp, colores.textoPrincipal, CircleShape)
-                                    else Modifier
-                                )
-                                .clickable { colorHex = hex },
-                            contentAlignment = Alignment.Center
+                    filasColores.forEach { fila ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (seleccionado) {
-                                Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            fila.forEach { hex ->
+                                val seleccionado = colorHex == hex
+                                val tono = Color(hex)
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .then(
+                                            if (seleccionado) Modifier.border(2.5.dp, tono, CircleShape)
+                                            else Modifier
+                                        )
+                                        .padding(4.dp)
+                                        .clip(CircleShape)
+                                        .background(tono)
+                                        .clickable { colorHex = hex },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (seleccionado) {
+                                        Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     TextButton(onClick = onCerrar) {
                         Text(loreTexto("Cancelar", "Cancel"), color = colores.textoSecundario)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Button(
+                    LoreExpressivePrimaryButton(
+                        texto = loreTexto("Guardar", "Save"),
+                        enabled = !guardando,
+                        cargando = guardando,
+                        altura = 44.dp,
                         onClick = {
                             val limpio = nombre.trim()
                             if (limpio.length < 2) {
                                 errorNombre = "Ingresa al menos 2 caracteres."
-                                return@Button
+                                return@LoreExpressivePrimaryButton
                             }
-                            onGuardar(asignatura?.id, limpio, codigo, semestre, profesor, colorHex, estado, notaFinal)
-                        },
-                        enabled = !guardando,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.primarioHero,
-                            contentColor = colores.sobrePrimarioHero
-                        ),
-                        border = BorderStroke(1.dp, colores.acentoOro)
-                    ) {
-                        Text(loreTexto("Guardar", "Save"), style = MaterialTheme.typography.labelLarge)
-                    }
+                            onGuardar(asignatura?.id, limpio, semestre, profesor, colorHex, estado, notaFinal)
+                        }
+                    )
                 }
             }
         }
@@ -1227,6 +1311,7 @@ private fun DialogoEditarPropuestaSyllabus(
 
     AlertDialog(
         onDismissRequest = onCerrar,
+        shape = RoundedCornerShape(LoreRadios.Hero),
         containerColor = colores.superficieElevada,
         title = { Text(loreTexto("Ajustar misión", "Edit quest"), style = MaterialTheme.typography.titleLarge, color = colores.textoPrincipal) },
         text = {
@@ -1236,7 +1321,7 @@ private fun DialogoEditarPropuestaSyllabus(
                     onValueChange = { titulo = it },
                     label = { Text(loreTexto("Título *", "Title *")) },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     colors = loreTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1245,41 +1330,33 @@ private fun DialogoEditarPropuestaSyllabus(
                     onValueChange = { fecha = it },
                     label = { Text(loreTexto("Fecha (dd-m-aaaa) *", "Date (dd-m-yyyy) *")) },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     colors = loreTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    opciones.forEach { op ->
-                        val activa = dificultad == op
-                        FilterChip(
-                            selected = activa,
-                            onClick = { dificultad = op },
-                            label = {
-                                Text(
-                                    text = op.substringBefore(" "),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
+                LoreConnectedButtonGroup(
+                    opciones = opciones,
+                    seleccionada = dificultad,
+                    etiqueta = { it.substringBefore(" ") },
+                    onSeleccionar = { dificultad = it },
+                    colorActivoFondo = colores.primarioHero,
+                    colorActivoTexto = colores.sobrePrimarioHero
+                )
                 OutlinedTextField(
                     value = descripcion,
                     onValueChange = { descripcion = it },
                     label = { Text(loreTexto("Descripción", "Description")) },
                     minLines = 2,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     colors = loreTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
-            Button(
+            LoreExpressivePrimaryButton(
+                texto = loreTexto("Guardar", "Save"),
+                altura = 44.dp,
                 onClick = {
                     if (titulo.trim().length >= 3 && fecha.trim().length >= 6) {
                         onGuardar(
@@ -1291,14 +1368,8 @@ private fun DialogoEditarPropuestaSyllabus(
                             )
                         )
                     }
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colores.primarioHero,
-                    contentColor = colores.sobrePrimarioHero
-                )
-            ) {
-                Text(loreTexto("Guardar", "Save"), style = MaterialTheme.typography.labelLarge)
-            }
+                }
+            )
         },
         dismissButton = {
             TextButton(onClick = onCerrar) {

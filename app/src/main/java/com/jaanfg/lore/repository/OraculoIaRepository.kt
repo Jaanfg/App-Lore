@@ -84,7 +84,7 @@ class OraculoIaRepository {
         val locales = generarMisionesHeuristicas(contexto)
         ResultadoOraculo(
             datos = locales,
-            fuenteUsada = "Motor adaptativo local",
+            fuenteUsada = "Modo rápido local",
             usoRespaldoLocal = config.proveedor != ProveedorOraculo.SOLO_LOCAL
         )
     }
@@ -123,7 +123,7 @@ class OraculoIaRepository {
         val locales = generarPreguntasHeuristicas(cronica, textoFuente)
         ResultadoOraculo(
             datos = locales,
-            fuenteUsada = "Motor adaptativo local",
+            fuenteUsada = "Modo rápido local",
             usoRespaldoLocal = config.proveedor != ProveedorOraculo.SOLO_LOCAL
         )
     }
@@ -230,12 +230,18 @@ class OraculoIaRepository {
             "Sin entregas registradas aún"
         }
         val lugar = ctx.lugarActual.ifBlank { "No indicado" }
+        val enfoque = ctx.enfoquePrompt.trim()
+        val bloqueEnfoque = if (enfoque.isNotBlank()) {
+            "\nPrioridad declarada por el estudiante ahora: \"$enfoque\". Enfoca las misiones directamente en este objetivo."
+        } else {
+            ""
+        }
 
         return """
 Hoy es $fechaHoy. El estudiante está en Nivel ${ctx.nivelActual}, carrera: "${ctx.carrera.ifBlank { "No especificada" }}".
 Asignaturas en curso: $ramos.
 Entregas próximas: $entregas.
-Lugar actual (GPS): $lugar.
+Lugar actual (GPS): $lugar.$bloqueEnfoque
 
 Genera exactamente 4 misiones progresivas de estudio (de menor a mayor complejidad) adaptadas a estas asignaturas y contexto.
 Devuelve SOLO un JSON válido con esta estructura exacta:
@@ -412,60 +418,104 @@ Devuelve SOLO un JSON válido con esta estructura exacta:
         val ramo2 = ramosBase.getOrElse(1) { ramo1 }
         val ramo3 = ramosBase.getOrElse(2) { ramo1 }
 
+        val enfoque = ctx.enfoquePrompt.trim()
+        val focoCorto = enfoque.take(38)
+
         val notaLugar = if (ctx.lugarActual.isNotBlank()) {
-            "Ideal para tu sesión en ${ctx.lugarActual}."
+            "Ideal para estudiar en ${ctx.lugarActual}."
         } else {
-            "Diseñada para tu nivel actual (Nivel ${ctx.nivelActual})."
+            "Adaptada a tu Nivel ${ctx.nivelActual}."
         }
 
         val entregaRef = ctx.entregasProximas.firstOrNull()
 
-        return listOf(
-            MisionSugeridaOraculo(
-                idTemporal = UUID.randomUUID().toString(),
-                titulo = "Mapa conceptual y síntesis de $ramo1",
-                asignatura = ramo1,
-                dificultad = "Bronce (Fácil)",
-                fechaEntrega = fechaRelativa(1),
-                descripcion = "Resume en una hoja las 5 ideas centrales y definiciones clave vistas recientemente en $ramo1.",
-                motivoContexto = "Paso 1 · Base rápida. $notaLugar"
-            ),
-            MisionSugeridaOraculo(
-                idTemporal = UUID.randomUUID().toString(),
-                titulo = "Práctica guiada de ejercicios en $ramo2",
-                asignatura = ramo2,
-                dificultad = "Plata (Media)",
-                fechaEntrega = fechaRelativa(3),
-                descripcion = "Resuelve al menos 3 ejercicios o casos aplicados de $ramo2 sin mirar la solución y anota tus errores.",
-                motivoContexto = "Paso 2 · Consolidación activa en $ramo2."
-            ),
-            MisionSugeridaOraculo(
-                idTemporal = UUID.randomUUID().toString(),
-                titulo = if (!entregaRef.isNullOrBlank()) {
-                    "Simulacro previo: ${entregaRef.take(38)}"
-                } else {
-                    "Autoevaluación cronometrada de $ramo3"
-                },
-                asignatura = ramo3,
-                dificultad = "Oro (Difícil)",
-                fechaEntrega = fechaRelativa(5),
-                descripcion = "Realiza un bloque de 25 minutos explicando en voz alta o por escrito los temas críticos de $ramo3.",
-                motivoContexto = if (!entregaRef.isNullOrBlank()) {
-                    "Paso 3 · Refuerzo dirigido hacia tu entrega próxima."
-                } else {
-                    "Paso 3 · Desafío de dominio para subir de nivel."
-                }
-            ),
-            MisionSugeridaOraculo(
-                idTemporal = UUID.randomUUID().toString(),
-                titulo = "Repaso espaciado y dudas clave de $ramo1",
-                asignatura = ramo1,
-                dificultad = "Bronce (Fácil)",
-                fechaEntrega = fechaRelativa(7),
-                descripcion = "Revisa tu síntesis anterior, marca los conceptos débiles y prepara 2 preguntas concretas para clase.",
-                motivoContexto = "Paso 4 · Retención a largo plazo."
+        return if (enfoque.isNotBlank()) {
+            listOf(
+                MisionSugeridaOraculo(
+                    idTemporal = UUID.randomUUID().toString(),
+                    titulo = "Mapa clave: $focoCorto",
+                    asignatura = ramo1,
+                    dificultad = "Bronce (Fácil)",
+                    fechaEntrega = fechaRelativa(1),
+                    descripcion = "Organiza en 1 hoja los conceptos, fórmulas y definiciones esenciales sobre \"$enfoque\".",
+                    motivoContexto = "Paso 1 · Base rápida enfocada en tu prioridad. $notaLugar"
+                ),
+                MisionSugeridaOraculo(
+                    idTemporal = UUID.randomUUID().toString(),
+                    titulo = "Ejercicios aplicados: $focoCorto",
+                    asignatura = ramo1,
+                    dificultad = "Plata (Media)",
+                    fechaEntrega = fechaRelativa(2),
+                    descripcion = "Resuelve 3 a 5 ejercicios o casos tipo evaluación sobre \"$enfoque\" sin mirar la pauta.",
+                    motivoContexto = "Paso 2 · Práctica activa para detectar puntos débiles."
+                ),
+                MisionSugeridaOraculo(
+                    idTemporal = UUID.randomUUID().toString(),
+                    titulo = "Simulacro cronometrado: $focoCorto",
+                    asignatura = ramo1,
+                    dificultad = "Oro (Difícil)",
+                    fechaEntrega = fechaRelativa(3),
+                    descripcion = "Completa un bloque de 25 minutos simulando condiciones reales de prueba sobre \"$enfoque\".",
+                    motivoContexto = "Paso 3 · Consolidación bajo tiempo límite."
+                ),
+                MisionSugeridaOraculo(
+                    idTemporal = UUID.randomUUID().toString(),
+                    titulo = "Repaso final y dudas de $ramo2",
+                    asignatura = ramo2,
+                    dificultad = "Bronce (Fácil)",
+                    fechaEntrega = fechaRelativa(5),
+                    descripcion = "Revisa los errores del simulacro y deja listas 2 preguntas clave para aclarar en cátedra.",
+                    motivoContexto = "Paso 4 · Cierre y retención previa a la entrega."
+                )
             )
-        )
+        } else {
+            listOf(
+                MisionSugeridaOraculo(
+                    idTemporal = UUID.randomUUID().toString(),
+                    titulo = "Mapa conceptual y síntesis de $ramo1",
+                    asignatura = ramo1,
+                    dificultad = "Bronce (Fácil)",
+                    fechaEntrega = fechaRelativa(1),
+                    descripcion = "Resume en una hoja las 5 ideas centrales y definiciones clave vistas recientemente en $ramo1.",
+                    motivoContexto = "Paso 1 · Base rápida. $notaLugar"
+                ),
+                MisionSugeridaOraculo(
+                    idTemporal = UUID.randomUUID().toString(),
+                    titulo = "Práctica guiada de ejercicios en $ramo2",
+                    asignatura = ramo2,
+                    dificultad = "Plata (Media)",
+                    fechaEntrega = fechaRelativa(3),
+                    descripcion = "Resuelve al menos 3 ejercicios o casos aplicados de $ramo2 sin mirar la solución y anota tus errores.",
+                    motivoContexto = "Paso 2 · Consolidación activa en $ramo2."
+                ),
+                MisionSugeridaOraculo(
+                    idTemporal = UUID.randomUUID().toString(),
+                    titulo = if (!entregaRef.isNullOrBlank()) {
+                        "Simulacro previo: ${entregaRef.take(38)}"
+                    } else {
+                        "Autoevaluación cronometrada de $ramo3"
+                    },
+                    asignatura = ramo3,
+                    dificultad = "Oro (Difícil)",
+                    fechaEntrega = fechaRelativa(5),
+                    descripcion = "Realiza un bloque de 25 minutos explicando en voz alta o por escrito los temas críticos de $ramo3.",
+                    motivoContexto = if (!entregaRef.isNullOrBlank()) {
+                        "Paso 3 · Refuerzo dirigido hacia tu entrega próxima."
+                    } else {
+                        "Paso 3 · Desafío de dominio para subir de nivel."
+                    }
+                ),
+                MisionSugeridaOraculo(
+                    idTemporal = UUID.randomUUID().toString(),
+                    titulo = "Repaso espaciado y dudas clave de $ramo1",
+                    asignatura = ramo1,
+                    dificultad = "Bronce (Fácil)",
+                    fechaEntrega = fechaRelativa(7),
+                    descripcion = "Revisa tu síntesis anterior, marca los conceptos débiles y prepara 2 preguntas concretas para clase.",
+                    motivoContexto = "Paso 4 · Retención a largo plazo."
+                )
+            )
+        }
     }
 
     private fun generarPreguntasHeuristicas(
@@ -526,7 +576,6 @@ Devuelve SOLO un JSON válido con esta estructura exacta:
             )
         }
 
-        // Si el apunte era muy breve, completa con preguntas de estudio activo sobre el tema
         val tema = cronica.titulo.ifBlank { "este tema" }
         val preguntasBase = listOf(
             PreguntaCombateIa(

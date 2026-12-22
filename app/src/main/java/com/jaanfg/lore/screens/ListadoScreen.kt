@@ -3,11 +3,11 @@ package com.jaanfg.lore.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -15,7 +15,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -23,7 +22,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.jaanfg.lore.audio.EfectoSonidoLore
+import com.jaanfg.lore.audio.LocalLoreFeedback
+import com.jaanfg.lore.audio.PatronHapticoLore
 import com.jaanfg.lore.components.ItemCard
+import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.notifications.FechasMisionesHelper
 import com.jaanfg.lore.ui.theme.*
 import com.jaanfg.lore.viewmodel.AppUiState
@@ -31,11 +34,11 @@ import com.jaanfg.lore.viewmodel.AppUiState
 private enum class EstadoFiltroMision(val clave: String, val es: String, val en: String) {
     TODAS("Todas", "Todas", "All"),
     PENDIENTES("Pendientes", "Pendientes", "Pending"),
-    COMPLETADAS("Completadas", "Completadas", "Completed")
+    COMPLETADAS("Completadas", "Hechas", "Done")
 }
 
 private enum class RangoFiltroMision(val clave: String, val es: String, val en: String) {
-    TODOS("Todos", "Todos los rangos", "All ranks"),
+    TODOS("Todos", "Todos", "All"),
     ORO("Oro", "Oro", "Gold"),
     PLATA("Plata", "Plata", "Silver"),
     BRONCE("Bronce", "Bronce", "Bronze")
@@ -55,6 +58,8 @@ fun ListadoScreen(
     val colores = LocalLoreColors.current
     val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
+    val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
+    val feedback = LocalLoreFeedback.current
     val focusManager = LocalFocusManager.current
 
     var estadoActivo by remember {
@@ -102,6 +107,7 @@ fun ListadoScreen(
     val totalTodas = uiState.misiones.size
     val totalPendientes = remember(uiState.misiones) { uiState.misiones.count { !it.completada } }
     val totalCompletadas = totalTodas - totalPendientes
+    val sinMisionesRegistradas = uiState.misiones.isEmpty()
 
     val misionesAtrasadas = remember(uiState.misiones) {
         uiState.misiones.filter { !it.completada && FechasMisionesHelper.estaAtrasada(it.fechaEntrega) }
@@ -126,12 +132,13 @@ fun ListadoScreen(
         )
         AlertDialog(
             onDismissRequest = { mostrarAlertaAtrasadas = false },
+            shape = RoundedCornerShape(LoreRadios.Hero),
             containerColor = colores.superficieElevada,
             icon = {
                 Icon(
                     imageVector = LoreIcons.Advertencia,
                     contentDescription = loreTexto("Alerta", "Alert"),
-                    tint = colores.error,
+                    tint = colores.rachaLlama,
                     modifier = Modifier.size(34.dp)
                 )
             },
@@ -144,7 +151,7 @@ fun ListadoScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = loreTexto(
                             "Tienes $resumenAtrasadas por cumplir.",
@@ -156,12 +163,12 @@ fun ListadoScreen(
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = colores.errorSuave,
-                        border = BorderStroke(1.dp, colores.error.copy(alpha = 0.5f))
+                        shape = RoundedCornerShape(LoreRadios.Campo),
+                        color = colores.rachaLlamaSuave,
+                        border = BorderStroke(1.dp, colores.rachaLlama.copy(alpha = 0.5f))
                     ) {
                         Column(
-                            modifier = Modifier.padding(10.dp),
+                            modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             misionesAtrasadas.take(3).forEach { mision ->
@@ -169,7 +176,7 @@ fun ListadoScreen(
                                     text = "• ${mision.titulo} (${mision.fechaEntrega})",
                                     style = MaterialTheme.typography.bodySmall.conNumerosTabulares(),
                                     fontWeight = FontWeight.Bold,
-                                    color = colores.error
+                                    color = colores.rachaLlama
                                 )
                             }
                             if (misionesAtrasadas.size > 3) {
@@ -179,7 +186,7 @@ fun ListadoScreen(
                                         "and ${misionesAtrasadas.size - 3} more..."
                                     ),
                                     style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                                    color = colores.error
+                                    color = colores.rachaLlama
                                 )
                             }
                         }
@@ -187,19 +194,11 @@ fun ListadoScreen(
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = { mostrarAlertaAtrasadas = false },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primarioHero,
-                        contentColor = colores.sobrePrimarioHero
-                    )
-                ) {
-                    Text(
-                        text = loreTexto("Continuar", "Continue"),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
+                LoreExpressivePrimaryButton(
+                    texto = loreTexto("Entendido", "Got it"),
+                    altura = 44.dp,
+                    onClick = { mostrarAlertaAtrasadas = false }
+                )
             }
         )
     }
@@ -214,50 +213,84 @@ fun ListadoScreen(
                             containerColor = colores.superficie,
                             titleContentColor = colores.textoPrincipal
                         ),
-                        navigationIcon = {
-                            IconButton(onClick = onVolver) {
-                                Icon(
-                                    imageVector = LoreIcons.Volver,
-                                    contentDescription = loreTexto("Volver", "Back"),
-                                    tint = colores.primario
+                        title = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = loreTexto("Misiones", "Quests"),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = colores.textoPrincipal
                                 )
+                                if (totalPendientes > 0) {
+                                    LoreDomainBadge(
+                                        texto = "$totalPendientes",
+                                        colorFondo = colores.primarioSuave,
+                                        colorContenido = colores.primario
+                                    )
+                                }
                             }
                         },
-                        title = {
-                            Text(
-                                text = loreTexto("Tablero de Misiones", "Quests Board"),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = colores.textoPrincipal
-                            )
-                        },
                         actions = {
-                            IconButton(onClick = onIrAAsignaturas) {
+                            FilledTonalButton(
+                                onClick = {
+                                    feedback.vibrar(PatronHapticoLore.LIGERO)
+                                    onIrAAsignaturas()
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = colores.grimorioSuave,
+                                    contentColor = colores.grimorio
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(end = 8.dp)
+                            ) {
                                 Icon(
                                     imageVector = LoreIcons.Asignatura,
-                                    contentDescription = loreTexto("Asignaturas", "Subjects"),
-                                    tint = colores.primario
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = loreTexto("Ramos", "Subjects"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold
                                 )
                             }
                         }
                     )
-                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde.copy(alpha = 0.7f))
                 }
             },
             floatingActionButton = {
-                FloatingActionButton(
-                    onClick = onIrAFormulario,
-                    containerColor = colores.primarioHero,
-                    contentColor = colores.sobrePrimarioHero,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.border(
-                        width = bordeDestacado,
-                        color = colores.acentoOro,
-                        shape = RoundedCornerShape(16.dp)
-                    )
-                ) {
-                    Icon(
-                        imageVector = LoreIcons.Agregar,
-                        contentDescription = loreTexto("Nueva Misión", "New Quest")
+                if (!sinMisionesRegistradas) {
+                    ExtendedFloatingActionButton(
+                        onClick = {
+                            feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.55f)
+                            onIrAFormulario()
+                        },
+                        containerColor = colores.primarioHero,
+                        contentColor = colores.sobrePrimarioHero,
+                        shape = CircleShape,
+                        modifier = Modifier.border(
+                            width = 1.4.dp,
+                            color = colores.acentoOro,
+                            shape = CircleShape
+                        ),
+                        icon = {
+                            Icon(
+                                imageVector = LoreIcons.Agregar,
+                                contentDescription = loreTexto("Nueva misión", "New quest")
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = loreTexto("Nueva", "New"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
                     )
                 }
             }
@@ -268,246 +301,220 @@ fun ListadoScreen(
                     .padding(paddingValues)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                OutlinedTextField(
-                    value = uiState.textoBusqueda,
-                    onValueChange = onBuscarCambio,
-                    placeholder = {
-                        Text(
-                            text = loreTexto(
-                                "Buscar por título o asignatura...",
-                                "Search by title or subject..."
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = LoreIcons.Buscar,
-                            contentDescription = null,
-                            tint = colores.primario
-                        )
-                    },
-                    trailingIcon = if (uiState.textoBusqueda.isNotBlank()) {
-                        {
-                            IconButton(onClick = { onBuscarCambio("") }) {
-                                Icon(
-                                    imageVector = LoreIcons.Cerrar,
-                                    contentDescription = loreTexto("Limpiar búsqueda", "Clear search"),
-                                    tint = colores.textoSecundario
-                                )
+                if (!sinMisionesRegistradas) {
+                    OutlinedTextField(
+                        value = uiState.textoBusqueda,
+                        onValueChange = onBuscarCambio,
+                        placeholder = {
+                            Text(
+                                text = loreTexto(
+                                    "Buscar misión o asignatura...",
+                                    "Search quest or subject..."
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = LoreIcons.Buscar,
+                                contentDescription = null,
+                                tint = colores.primario
+                            )
+                        },
+                        trailingIcon = if (uiState.textoBusqueda.isNotBlank()) {
+                            {
+                                IconButton(onClick = { onBuscarCambio("") }) {
+                                    Icon(
+                                        imageVector = LoreIcons.Cerrar,
+                                        contentDescription = loreTexto("Limpiar búsqueda", "Clear search"),
+                                        tint = colores.textoSecundario
+                                    )
+                                }
                             }
-                        }
-                    } else null,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = loreTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                        } else null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
+                        colors = loreTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                // 1. Pestañas de Estado (Todas · Pendientes · Completadas)
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(13.dp),
-                    color = colores.superficieSutil,
-                    border = BorderStroke(bordeSutil, colores.borde)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        EstadoFiltroMision.entries.forEach { estado ->
-                            val seleccionado = estadoActivo == estado
+                    // Connected Button Group M3 Expressive para estado
+                    LoreConnectedButtonGroup(
+                        opciones = EstadoFiltroMision.entries,
+                        seleccionada = estadoActivo,
+                        etiqueta = { estado ->
                             val contador = when (estado) {
                                 EstadoFiltroMision.TODAS -> totalTodas
                                 EstadoFiltroMision.PENDIENTES -> totalPendientes
                                 EstadoFiltroMision.COMPLETADAS -> totalCompletadas
                             }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (seleccionado) colores.primarioHero else Color.Transparent)
-                                    .then(
-                                        if (seleccionado) {
-                                            Modifier.border(1.dp, colores.acentoOro, RoundedCornerShape(10.dp))
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                                    .clickable {
-                                        estadoActivo = estado
-                                        onFiltroSeleccionado(estado.clave)
-                                    }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${loreTexto(estado.es, estado.en)} ($contador)",
-                                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                                    fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (seleccionado) colores.sobrePrimarioHero else colores.textoSecundario,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            val base = if (esIngles) estado.en else estado.es
+                            "$base ($contador)"
+                        },
+                        onSeleccionar = { estado ->
+                            feedback.vibrar(PatronHapticoLore.LIGERO)
+                            estadoActivo = estado
+                            onFiltroSeleccionado(estado.clave)
+                        },
+                        colorActivoFondo = colores.primarioHero,
+                        colorActivoTexto = colores.sobrePrimarioHero
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Chips compactos de rango combinables
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(RangoFiltroMision.entries, key = { it.clave }) { rango ->
+                            val seleccionado = rangoActivo == rango
+                            val colorRango = when (rango) {
+                                RangoFiltroMision.ORO -> colores.rangoOro
+                                RangoFiltroMision.PLATA -> colores.rangoPlata
+                                RangoFiltroMision.BRONCE -> colores.rangoBronce
+                                RangoFiltroMision.TODOS -> colores.primario
                             }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // 2. Filtro independiente de Rango (combinable con Estado)
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 2.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(RangoFiltroMision.entries, key = { it.clave }) { rango ->
-                        val seleccionado = rangoActivo == rango
-                        val colorRango = when (rango) {
-                            RangoFiltroMision.ORO -> colores.rangoOro
-                            RangoFiltroMision.PLATA -> colores.rangoPlata
-                            RangoFiltroMision.BRONCE -> colores.rangoBronce
-                            RangoFiltroMision.TODOS -> colores.primario
-                        }
-                        FilterChip(
-                            selected = seleccionado,
-                            onClick = { rangoActivo = rango },
-                            label = {
-                                Text(
-                                    text = loreTexto(rango.es, rango.en),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            },
-                            leadingIcon = if (rango != RangoFiltroMision.TODOS) {
-                                {
-                                    Icon(
-                                        imageVector = LoreIcons.Trofeo,
-                                        contentDescription = null,
-                                        tint = if (seleccionado) colores.sobrePrimarioHero else colorRango,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            } else null,
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = colores.superficie,
-                                labelColor = colores.textoPrincipal,
-                                selectedContainerColor = colores.primarioHero,
-                                selectedLabelColor = colores.sobrePrimarioHero
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
+                            FilterChip(
                                 selected = seleccionado,
-                                borderColor = colores.borde,
-                                selectedBorderColor = colores.acentoOro,
-                                borderWidth = bordeSutil,
-                                selectedBorderWidth = bordeDestacado
+                                onClick = {
+                                    feedback.vibrar(PatronHapticoLore.LIGERO)
+                                    rangoActivo = rango
+                                },
+                                shape = CircleShape,
+                                label = {
+                                    Text(
+                                        text = loreTexto(rango.es, rango.en),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (seleccionado) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                },
+                                leadingIcon = if (rango != RangoFiltroMision.TODOS) {
+                                    {
+                                        Icon(
+                                            imageVector = LoreIcons.Trofeo,
+                                            contentDescription = null,
+                                            tint = if (seleccionado) colores.sobrePrimarioHero else colorRango,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                } else null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = colores.superficie,
+                                    labelColor = colores.textoPrincipal,
+                                    selectedContainerColor = colores.primarioHero,
+                                    selectedLabelColor = colores.sobrePrimarioHero
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = seleccionado,
+                                    borderColor = colores.borde.copy(alpha = 0.7f),
+                                    selectedBorderColor = colores.acentoOro,
+                                    borderWidth = bordeSutil,
+                                    selectedBorderWidth = bordeDestacado
+                                )
                             )
-                        )
+                        }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
 
                 if (misionesMostradas.isEmpty()) {
-                    val sinMisionesRegistradas = uiState.misiones.isEmpty()
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(horizontal = 24.dp)
+                        LoreExpressiveCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            radio = LoreRadios.Hero,
+                            colorFondo = colores.superficie,
+                            elevacion = 2.dp
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = colores.primarioSuave,
-                                border = BorderStroke(bordeSutil, colores.borde)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 28.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (sinMisionesRegistradas) LoreIcons.Misiones else LoreIcons.SinResultados,
-                                    contentDescription = null,
-                                    tint = colores.primario,
-                                    modifier = Modifier
-                                        .padding(14.dp)
-                                        .size(30.dp)
-                                )
-                            }
-                            Text(
-                                text = if (sinMisionesRegistradas) {
-                                    loreTexto("Tu tablero aún está vacío", "Your quest board is empty")
-                                } else {
-                                    loreTexto("No hay misiones que coincidan", "No matching quests found")
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colores.textoPrincipal,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = if (sinMisionesRegistradas) {
-                                    loreTexto(
-                                        "Crea tu primera misión para desafiar a un jefe y ganar XP, llaves y monedas.",
-                                        "Create your first quest to challenge a boss and earn XP, keys, and coins."
-                                    )
-                                } else {
-                                    loreTexto(
-                                        "Prueba con otro término de búsqueda o restablece los filtros activos.",
-                                        "Try another search term or reset your active filters."
-                                    )
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colores.textoSecundario,
-                                textAlign = TextAlign.Center
-                            )
-
-                            Spacer(modifier = Modifier.height(4.dp))
-
-                            if (sinMisionesRegistradas) {
-                                Button(
-                                    onClick = onIrAFormulario,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colores.primarioHero,
-                                        contentColor = colores.sobrePrimarioHero
-                                    ),
-                                    border = BorderStroke(bordeDestacado, colores.acentoOro)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colores.primarioSuave
                                 ) {
-                                    Icon(LoreIcons.Agregar, null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = loreTexto("Crear primera misión", "Create first quest"),
-                                        style = MaterialTheme.typography.labelLarge
+                                    Icon(
+                                        imageVector = if (sinMisionesRegistradas) LoreIcons.Misiones else LoreIcons.SinResultados,
+                                        contentDescription = null,
+                                        tint = colores.primario,
+                                        modifier = Modifier
+                                            .padding(16.dp)
+                                            .size(34.dp)
                                     )
                                 }
-                            } else {
-                                OutlinedButton(
-                                    onClick = {
-                                        focusManager.clearFocus()
-                                        onBuscarCambio("")
-                                        estadoActivo = EstadoFiltroMision.TODAS
-                                        rangoActivo = RangoFiltroMision.TODOS
-                                        onFiltroSeleccionado("Todas")
+                                Text(
+                                    text = if (sinMisionesRegistradas) {
+                                        loreTexto("Aún no tienes misiones activas", "No active quests yet")
+                                    } else {
+                                        loreTexto("No hay misiones que coincidan", "No matching quests found")
                                     },
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(bordeDestacado, colores.primario)
-                                ) {
-                                    Icon(LoreIcons.Reintentar, null, tint = colores.primario, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = loreTexto("Limpiar búsqueda y filtros", "Clear search and filters"),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = colores.primario
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = colores.textoPrincipal,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = if (sinMisionesRegistradas) {
+                                        loreTexto(
+                                            "Anota tu próximo certamen, control o entrega en 5 segundos para ganar XP, dados y monedas.",
+                                            "Log your next exam, quiz, or assignment in 5 seconds to earn XP, dice, and coins."
+                                        )
+                                    } else {
+                                        loreTexto(
+                                            "Prueba con otro término de búsqueda o restablece los filtros activos.",
+                                            "Try another search term or reset your active filters."
+                                        )
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colores.textoSecundario,
+                                    textAlign = TextAlign.Center
+                                )
+
+                                Spacer(modifier = Modifier.height(4.dp))
+
+                                if (sinMisionesRegistradas) {
+                                    LoreExpressivePrimaryButton(
+                                        texto = loreTexto("Crear primera misión", "Create first quest"),
+                                        icono = LoreIcons.Agregar,
+                                        onClick = {
+                                            feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.55f)
+                                            onIrAFormulario()
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    LoreExpressiveTonalButton(
+                                        texto = loreTexto("Limpiar filtros", "Clear filters"),
+                                        colorFondo = colores.primarioSuave,
+                                        colorContenido = colores.primario,
+                                        colorBorde = colores.primario.copy(alpha = 0.45f),
+                                        leadingContent = {
+                                            Icon(LoreIcons.Reintentar, null, tint = colores.primario, modifier = Modifier.size(18.dp))
+                                        },
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            onBuscarCambio("")
+                                            estadoActivo = EstadoFiltroMision.TODAS
+                                            rangoActivo = RangoFiltroMision.TODOS
+                                            onFiltroSeleccionado("Todas")
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
                             }
@@ -516,7 +523,8 @@ fun ListadoScreen(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 84.dp)
+                        contentPadding = PaddingValues(bottom = 92.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         items(misionesMostradas, key = { it.id }) { mision ->
                             ItemCard(

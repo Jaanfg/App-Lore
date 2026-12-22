@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -37,9 +38,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -172,7 +175,6 @@ fun MapaReinoScreen(
         }
     }
 
-    // Si ya tiene permiso concedido, captura ubicación silenciosa al entrar
     LaunchedEffect(Unit) {
         if (tienePermisoUbicacionLocal(context)) {
             onSolicitarUbicacion()
@@ -194,7 +196,6 @@ fun MapaReinoScreen(
         raidsActivas.filter { !it.derrotada && !it.expirada }
     }
 
-    // Diálogo para configurar o actualizar Sede de Clases
     if (mostrarDialogoSede) {
         DialogoConfigurarSedeClases(
             sedeActual = uiState.estadoCatedra.sede,
@@ -202,6 +203,7 @@ fun MapaReinoScreen(
             santuariosDisponibles = santuarios,
             latUsuario = uiState.latUsuario,
             lonUsuario = uiState.lonUsuario,
+            esIngles = esIngles,
             onGuardar = { nombre, lat, lon, meta ->
                 feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.EXITO, 0.7f)
                 onGuardarSedeClases(nombre, lat, lon, meta)
@@ -215,7 +217,6 @@ fun MapaReinoScreen(
         )
     }
 
-    // Diálogo para Golpe de Territorio (+25% daño) o creación de Raid desde Santuario Activo
     santuarioParaRaid?.let { santuario ->
         DialogoRaidTerritorio(
             santuario = santuario,
@@ -235,7 +236,7 @@ fun MapaReinoScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Mapa cartográfico a pantalla completa
+        // 1. Mapa vectorial MapLibre a pantalla completa (60 FPS en GPU)
         MapaCartograficoOsm(
             santuarios = santuarios,
             aventureros = aventureros,
@@ -265,7 +266,7 @@ fun MapaReinoScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. HUD Superior Flotante (Volver + Filtros + Calor Pro + Pulso FOMO + Avisos)
+        // 2. HUD Superior Flotante M3 Expressive
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -288,9 +289,9 @@ fun MapaReinoScreen(
                             onVolver()
                         },
                     shape = CircleShape,
-                    color = colores.superficie,
-                    border = BorderStroke(bordeDestacado, colores.borde),
-                    shadowElevation = 4.dp
+                    color = colores.superficie.copy(alpha = 0.96f),
+                    border = BorderStroke(bordeSutil, colores.borde.copy(alpha = 0.7f)),
+                    shadowElevation = 5.dp
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -302,49 +303,29 @@ fun MapaReinoScreen(
                     }
                 }
 
-                // Selector de filtros en píldoras
+                // Connected Button Group flotante
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(999.dp),
-                    color = colores.superficie,
-                    border = BorderStroke(bordeSutil, colores.borde),
-                    shadowElevation = 4.dp
+                    shape = CircleShape,
+                    color = colores.superficie.copy(alpha = 0.96f),
+                    shadowElevation = 5.dp
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        FiltroMapaReino.entries.forEach { filtro ->
-                            val activo = uiState.filtroActivo == filtro
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (activo) colores.primarioHero else Color.Transparent)
-                                    .clickable {
-                                        feedback.vibrar(PatronHapticoLore.LIGERO)
-                                        onCambiarFiltro(filtro)
-                                    }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = loreTexto(filtro.etiquetaEs, filtro.etiquetaEn),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (activo) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (activo) colores.sobrePrimarioHero else colores.textoPrincipal,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
+                    LoreConnectedButtonGroup(
+                        opciones = FiltroMapaReino.entries,
+                        seleccionada = uiState.filtroActivo,
+                        etiqueta = { filtro ->
+                            if (esIngles) filtro.etiquetaEn else filtro.etiquetaEs
+                        },
+                        onSeleccionar = { filtro ->
+                            feedback.vibrar(PatronHapticoLore.LIGERO)
+                            onCambiarFiltro(filtro)
+                        },
+                        colorActivoFondo = colores.primarioHero,
+                        colorActivoTexto = colores.sobrePrimarioHero
+                    )
                 }
 
-                // Botón Capa Mapa de Calor Pro
+                // Botón Capa Mapa de Calor Pro (GPU HeatmapLayer)
                 val calorActivo = esPro && uiState.mostrarCalorPro
                 Surface(
                     modifier = Modifier
@@ -355,12 +336,12 @@ fun MapaReinoScreen(
                             onAlternarCalorPro()
                         },
                     shape = CircleShape,
-                    color = if (calorActivo) colores.acentoOro else colores.superficie,
+                    color = if (calorActivo) colores.acentoOro else colores.superficie.copy(alpha = 0.96f),
                     border = BorderStroke(
-                        width = if (calorActivo || !esPro) bordeDestacado else bordeSutil,
-                        color = if (calorActivo || !esPro) colores.acentoOro else colores.borde
+                        width = if (calorActivo || !esPro) 1.5.dp else bordeSutil,
+                        color = if (calorActivo || !esPro) colores.acentoOro else colores.borde.copy(alpha = 0.7f)
                     ),
-                    shadowElevation = 4.dp
+                    shadowElevation = 5.dp
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -373,7 +354,7 @@ fun MapaReinoScreen(
                 }
             }
 
-            // Píldora FOMO de pulso vivo del Reino
+            // Píldora FOMO de pulso vivo del Atlas
             val textoPulso = when {
                 santuarioActivo != null -> loreTexto(
                     "En ${santuarioActivo.nombre} · Bono territorial activo",
@@ -399,22 +380,22 @@ fun MapaReinoScreen(
 
             Surface(
                 modifier = Modifier.align(Alignment.CenterHorizontally),
-                shape = RoundedCornerShape(999.dp),
-                color = if (santuarioActivo != null) colores.primarioHero else colores.superficie.copy(alpha = 0.96f),
+                shape = CircleShape,
+                color = if (santuarioActivo != null) colores.primarioHero else colores.superficie.copy(alpha = 0.95f),
                 border = BorderStroke(
                     width = 1.dp,
                     color = when {
                         santuarioActivo != null -> colores.acentoOro
-                        estudiandoAhoraCount > 0 -> colores.exito
-                        else -> colores.borde
+                        estudiandoAhoraCount > 0 -> colores.grimorio
+                        else -> colores.borde.copy(alpha = 0.7f)
                     }
                 ),
-                shadowElevation = 3.dp
+                shadowElevation = 4.dp
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -423,7 +404,7 @@ fun MapaReinoScreen(
                             .background(
                                 when {
                                     santuarioActivo != null -> colores.acentoOro
-                                    estudiandoAhoraCount > 0 -> colores.exito
+                                    estudiandoAhoraCount > 0 -> colores.grimorio
                                     else -> colores.primario
                                 }
                             )
@@ -431,7 +412,7 @@ fun MapaReinoScreen(
                     Text(
                         text = textoPulso,
                         style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = if (santuarioActivo != null) colores.sobrePrimarioHero else colores.textoPrincipal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -442,10 +423,10 @@ fun MapaReinoScreen(
             if (uiState.mensajeFeedback != null) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     color = colores.exitoSuave,
                     border = BorderStroke(bordeDestacado, colores.exito),
-                    shadowElevation = 4.dp
+                    shadowElevation = 5.dp
                 ) {
                     Row(
                         modifier = Modifier
@@ -472,10 +453,10 @@ fun MapaReinoScreen(
             if (uiState.mensajeError != null) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     color = colores.errorSuave,
                     border = BorderStroke(bordeDestacado, colores.error),
-                    shadowElevation = 4.dp
+                    shadowElevation = 5.dp
                 ) {
                     Row(
                         modifier = Modifier
@@ -499,7 +480,7 @@ fun MapaReinoScreen(
                                 },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                             ) {
-                                Text(loreTexto("GPS", "GPS"), style = MaterialTheme.typography.labelSmall, color = colores.error)
+                                Text("GPS", style = MaterialTheme.typography.labelSmall, color = colores.error)
                             }
                         }
                         IconButton(onClick = onLimpiarMensajes, modifier = Modifier.size(22.dp)) {
@@ -510,7 +491,7 @@ fun MapaReinoScreen(
             }
         }
 
-        // 3. Controles Laterales Derechos (Mi ubicación · Escanear Radar · Visibilidad · Sede)
+        // 3. Controles Laterales Derechos
         Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
@@ -537,6 +518,7 @@ fun MapaReinoScreen(
             BotonFlotanteMapa(
                 cargando = escaneandoRadar,
                 activo = aventureros.isNotEmpty(),
+                colorBordeActivo = colores.grimorio,
                 onClick = {
                     feedback.vibrar(PatronHapticoLore.LIGERO)
                     ejecutarConPermisoGps(AccionTrasPermisoGps.ESCANEAR_RADAR)
@@ -545,7 +527,7 @@ fun MapaReinoScreen(
                 Icon(
                     imageVector = LoreIcons.Buscar,
                     contentDescription = loreTexto("Escanear Radar cercano", "Scan nearby Radar"),
-                    tint = colores.exito,
+                    tint = colores.grimorio,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -553,7 +535,7 @@ fun MapaReinoScreen(
             BotonFlotanteMapa(
                 cargando = false,
                 activo = compartirProximidadRadar,
-                colorBordeActivo = colores.exito,
+                colorBordeActivo = colores.grimorio,
                 onClick = {
                     feedback.vibrar(PatronHapticoLore.LIGERO)
                     onCambiarVisibilidadRadar(!compartirProximidadRadar)
@@ -562,7 +544,7 @@ fun MapaReinoScreen(
                 Icon(
                     imageVector = Icons.Rounded.Groups,
                     contentDescription = loreTexto("Visibilidad en Radar", "Radar visibility"),
-                    tint = if (compartirProximidadRadar) colores.exito else colores.textoSecundario,
+                    tint = if (compartirProximidadRadar) colores.grimorio else colores.textoSecundario,
                     modifier = Modifier.size(21.dp)
                 )
             }
@@ -590,7 +572,7 @@ fun MapaReinoScreen(
             }
         }
 
-        // 4. Dock Inferior Contextual (Detalle de selección o Panel Sello de Cátedra + Territorio Activo)
+        // 4. Dock Inferior Contextual M3 Expressive
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -656,7 +638,6 @@ fun MapaReinoScreen(
 
                     null -> {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // Si estás físicamente dentro de un Santuario (< 250 m), doble acción Bloque / Raid
                             if (santuarioActivo != null) {
                                 TarjetaTerritorioActivoCompacta(
                                     pin = santuarioActivo,
@@ -701,10 +682,10 @@ private fun BotonFlotanteMapa(
             .clip(CircleShape)
             .clickable(enabled = !cargando, onClick = onClick),
         shape = CircleShape,
-        color = colores.superficie,
+        color = colores.superficie.copy(alpha = 0.96f),
         border = BorderStroke(
-            width = if (activo) colores.bordeDestacadoDp.dp else colores.bordeSutilDp.dp,
-            color = if (activo) (colorBordeActivo ?: colores.primario) else colores.borde
+            width = if (activo) 1.6.dp else colores.bordeSutilDp.dp,
+            color = if (activo) (colorBordeActivo ?: colores.primario) else colores.borde.copy(alpha = 0.7f)
         ),
         shadowElevation = 5.dp
     ) {
@@ -729,39 +710,29 @@ private fun TarjetaTerritorioActivoCompacta(
     onAbrirRaid: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.primarioHero),
-        border = BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro),
-        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(LoreRadios.Tarjeta))
+            .background(Brush.horizontalGradient(listOf(colores.primarioHero, colores.primarioHeroFin)))
+            .border(1.5.dp, colores.acentoOro, RoundedCornerShape(LoreRadios.Tarjeta))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = loreTexto("SANTUARIO ACTIVO · < 250 M", "ACTIVE SANCTUARY · < 250 M"),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = colores.acentoOro
-                    )
-                    Text(
-                        text = "${pin.nombre} · Nv. ${pin.nivelBastion}",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colores.sobrePrimarioHero,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Column {
+                Text(
+                    text = loreTexto("SANTUARIO ACTIVO · < 250 M", "ACTIVE SANCTUARY · < 250 M"),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = colores.acentoOro
+                )
+                Text(
+                    text = "${pin.nombre} · Nv. ${pin.nivelBastion}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colores.sobrePrimarioHero,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Row(
@@ -770,7 +741,7 @@ private fun TarjetaTerritorioActivoCompacta(
             ) {
                 Button(
                     onClick = onIniciarBloque,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colores.acentoOro,
                         contentColor = colores.sobreAcentoOro
@@ -783,13 +754,13 @@ private fun TarjetaTerritorioActivoCompacta(
                     Text(
                         text = loreTexto("Bloque +15% XP", "Focus +15% XP"),
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         maxLines = 1
                     )
                 }
                 OutlinedButton(
                     onClick = onAbrirRaid,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = CircleShape,
                     border = BorderStroke(1.2.dp, colores.acentoOro),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f)
@@ -799,7 +770,7 @@ private fun TarjetaTerritorioActivoCompacta(
                     Text(
                         text = loreTexto("Raid +25% daño", "Raid +25% dmg"),
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = colores.sobrePrimarioHero,
                         maxLines = 1
                     )
@@ -822,23 +793,20 @@ private fun DockSelloCatedraResumen(
     val colores = LocalLoreColors.current
     val sede = estado.sede
 
-    Card(
+    LoreExpressiveCard(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (sede != null) Modifier.clickable(onClick = onAbrirDetalleSede) else Modifier),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.superficie),
-        border = BorderStroke(
-            width = if (estado.puedeSellarHoy || estado.puedeReclamarBotinSemanal) colores.bordeDestacadoDp.dp else colores.bordeSutilDp.dp,
-            color = if (estado.puedeSellarHoy || estado.puedeReclamarBotinSemanal) colores.acentoOro else colores.borde
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+        radio = LoreRadios.Hero,
+        destacada = estado.puedeSellarHoy || estado.puedeReclamarBotinSemanal,
+        colorBordeDestacado = colores.acentoOro,
+        elevacion = 6.dp
     ) {
         if (sede == null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
+                    .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -854,6 +822,7 @@ private fun DockSelloCatedraResumen(
                     Text(
                         text = loreTexto("Sello de Cátedra Diario", "Daily Campus Stamp"),
                         style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
                         color = colores.textoPrincipal
                     )
                     Text(
@@ -865,25 +834,18 @@ private fun DockSelloCatedraResumen(
                         color = colores.textoSecundario
                     )
                 }
-                Button(
-                    onClick = onFijarSede,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primarioHero,
-                        contentColor = colores.sobrePrimarioHero
-                    ),
-                    border = BorderStroke(1.dp, colores.acentoOro),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(loreTexto("Fijar", "Pin"), style = MaterialTheme.typography.labelMedium)
-                }
+                LoreExpressivePrimaryButton(
+                    texto = loreTexto("Fijar", "Pin"),
+                    altura = 40.dp,
+                    onClick = onFijarSede
+                )
             }
         } else {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -898,19 +860,20 @@ private fun DockSelloCatedraResumen(
                             Text(
                                 text = sede.nombre,
                                 style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = colores.textoPrincipal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             if (estado.fuegoTresDiasActivo) {
-                                Surface(shape = RoundedCornerShape(6.dp), color = colores.acentoOroSuave) {
+                                Surface(shape = CircleShape, color = colores.rachaLlamaSuave) {
                                     Text(
                                         text = "🔥 ${estado.rachaDiasSeguidos}d",
                                         style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                                        fontWeight = FontWeight.Bold,
-                                        color = colores.acentoOro,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = colores.rachaLlama,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
                             }
@@ -926,7 +889,7 @@ private fun DockSelloCatedraResumen(
                         Text(
                             text = subTexto,
                             style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                            color = if (estado.estaEnSede) colores.exito else colores.textoSecundario,
+                            color = if (estado.estaEnSede) colores.grimorio else colores.textoSecundario,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -943,53 +906,37 @@ private fun DockSelloCatedraResumen(
                 BarraProgresoLore(
                     progreso = estado.progresoSemanal,
                     alto = 7.dp,
-                    colorIndicador = if (estado.diasCumplidosSemana >= estado.metaSemanal) colores.exito else colores.acentoOro,
+                    colorIndicador = if (estado.diasCumplidosSemana >= estado.metaSemanal) colores.grimorio else colores.acentoOro,
                     colorRiel = colores.primarioSuave
                 )
 
                 when {
                     estado.puedeReclamarBotinSemanal -> {
-                        Button(
+                        LoreExpressivePrimaryButton(
+                            texto = loreTexto("Reclamar Semana Invicta (+1 Llave · +2 Dados)", "Claim Weekly Loot (+1 Key · +2 Dice)"),
+                            icono = LoreIcons.Llave,
+                            colorInicio = colores.acentoOro,
+                            colorFin = LoreOroElectrico,
+                            colorContenido = colores.sobreAcentoOro,
+                            colorBordeDestacado = null,
+                            altura = 44.dp,
                             onClick = onReclamarBotin,
-                            shape = RoundedCornerShape(11.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colores.acentoOro,
-                                contentColor = colores.sobreAcentoOro
-                            ),
                             modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(LoreIcons.Llave, null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = loreTexto("Reclamar Semana Invicta (+1 Llave · +2 Dados · +150 XP)", "Claim Weekly Loot (+1 Key · +2 Dice · +150 XP)"),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        )
                     }
 
                     estado.puedeSellarHoy || (!estado.selloHoyRealizado && esDebug) -> {
-                        Button(
+                        LoreExpressivePrimaryButton(
+                            texto = if (estado.estaEnSede) {
+                                loreTexto("Sellar Asistencia (+1 Dado · +40 XP)", "Stamp Today (+1 Die · +40 XP)")
+                            } else {
+                                loreTexto("Sellar Asistencia (Prueba Debug)", "Stamp Attendance (Debug Test)")
+                            },
+                            icono = LoreIcons.Dados,
+                            altura = 44.dp,
                             onClick = onSellarHoy,
-                            shape = RoundedCornerShape(11.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colores.primarioHero,
-                                contentColor = colores.sobrePrimarioHero
-                            ),
-                            border = BorderStroke(1.2.dp, colores.acentoOro),
                             modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(LoreIcons.Dados, null, tint = colores.acentoOro, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (estado.estaEnSede) {
-                                    loreTexto("Sellar Asistencia Hoy (+1 Dado · +40 XP)", "Stamp Today (+1 Die · +40 XP)")
-                                } else {
-                                    loreTexto("Sellar Asistencia (Prueba Debug)", "Stamp Attendance (Debug Test)")
-                                },
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
+                        )
                     }
 
                     estado.selloHoyRealizado -> {
@@ -1002,16 +949,18 @@ private fun DockSelloCatedraResumen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Icon(Icons.Rounded.CheckCircle, null, tint = colores.exito, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.CheckCircle, null, tint = colores.grimorio, modifier = Modifier.size(16.dp))
                                 Text(
                                     text = loreTexto("Asistencia de hoy sellada", "Today's attendance stamped"),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = colores.exito
+                                    fontWeight = FontWeight.Bold,
+                                    color = colores.grimorio
                                 )
                             }
                             Text(
                                 text = loreTexto("Ver detalles →", "Details →"),
                                 style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
                                 color = colores.primario
                             )
                         }
@@ -1033,20 +982,17 @@ private fun TarjetaDetalleSantuarioMapa(
     onCerrar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    Card(
+    LoreExpressiveCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.superficie),
-        border = BorderStroke(
-            width = colores.bordeDestacadoDp.dp,
-            color = if (pin.usuarioEnTerritorio || pin.esLiderProductividad) colores.acentoOro else colores.primario
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+        radio = LoreRadios.Hero,
+        destacada = true,
+        colorBordeDestacado = if (pin.usuarioEnTerritorio || pin.esLiderProductividad) colores.acentoOro else colores.primario,
+        elevacion = 8.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -1054,13 +1000,13 @@ private fun TarjetaDetalleSantuarioMapa(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = CircleShape,
                             color = if (pin.esLiderProductividad) colores.acentoOro else colores.primarioSuave
                         ) {
                             Text(
@@ -1072,14 +1018,15 @@ private fun TarjetaDetalleSantuarioMapa(
                                 style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (pin.esLiderProductividad) colores.sobreAcentoOro else colores.primario,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                             )
                         }
                         if (pin.distanciaAlUsuarioMetros != null) {
                             Text(
                                 text = MapaCampusHelper.formatearDistanciaCorta(pin.distanciaAlUsuarioMetros, esIngles),
                                 style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                                color = if (pin.usuarioEnTerritorio) colores.exito else colores.textoSecundario
+                                fontWeight = FontWeight.Bold,
+                                color = if (pin.usuarioEnTerritorio) colores.grimorio else colores.textoSecundario
                             )
                         }
                     }
@@ -1087,6 +1034,7 @@ private fun TarjetaDetalleSantuarioMapa(
                     Text(
                         text = pin.nombre,
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
                         color = colores.textoPrincipal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1112,55 +1060,51 @@ private fun TarjetaDetalleSantuarioMapa(
             if (pin.asignaturas.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(pin.asignaturas.take(5), key = { it }) { ramo ->
-                        Surface(shape = RoundedCornerShape(7.dp), color = colores.superficieSutil) {
+                        Surface(shape = CircleShape, color = colores.grimorioSuave) {
                             Text(
                                 text = ramo,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colores.primario,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                fontWeight = FontWeight.Bold,
+                                color = colores.grimorio,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Doble acción territorial (con bono al estar < 250 m)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
+                LoreExpressivePrimaryButton(
+                    texto = if (pin.usuarioEnTerritorio) loreTexto("Bloque +15%", "Focus +15%") else loreTexto("Enfoque", "Focus"),
+                    icono = Icons.Rounded.PlayArrow,
+                    colorInicio = if (pin.usuarioEnTerritorio) colores.acentoOro else colores.primarioHero,
+                    colorFin = if (pin.usuarioEnTerritorio) LoreOroElectrico else colores.primarioHeroFin,
+                    colorContenido = if (pin.usuarioEnTerritorio) colores.sobreAcentoOro else colores.sobrePrimarioHero,
+                    colorBordeDestacado = null,
+                    altura = 44.dp,
                     onClick = onIniciarBloque,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (pin.usuarioEnTerritorio) colores.acentoOro else colores.primarioHero,
-                        contentColor = if (pin.usuarioEnTerritorio) colores.sobreAcentoOro else colores.sobrePrimarioHero
-                    ),
                     modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (pin.usuarioEnTerritorio) loreTexto("Bloque +15%", "Focus +15%") else loreTexto("Enfoque", "Focus"),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1
-                    )
-                }
-                OutlinedButton(
+                )
+                LoreExpressiveTonalButton(
+                    texto = if (pin.usuarioEnTerritorio) loreTexto("Raid +25%", "Raid +25%") else loreTexto("Raid", "Raid"),
+                    colorFondo = if (pin.usuarioEnTerritorio) colores.acentoOroSuave else colores.errorSuave,
+                    colorContenido = if (pin.usuarioEnTerritorio) colores.textoPrincipal else colores.error,
+                    colorBorde = if (pin.usuarioEnTerritorio) colores.acentoOro else colores.error.copy(alpha = 0.6f),
+                    altura = 44.dp,
+                    leadingContent = {
+                        Icon(
+                            LoreIcons.EspadaRaid,
+                            null,
+                            tint = if (pin.usuarioEnTerritorio) colores.acentoOro else colores.error,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    },
                     onClick = onAbrirRaid,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.2.dp, if (pin.usuarioEnTerritorio) colores.acentoOro else colores.error),
                     modifier = Modifier.weight(1f)
-                ) {
-                    Icon(LoreIcons.EspadaRaid, null, tint = if (pin.usuarioEnTerritorio) colores.acentoOro else colores.error, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (pin.usuarioEnTerritorio) loreTexto("Raid +25%", "Raid +25%") else loreTexto("Raid", "Raid"),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (pin.usuarioEnTerritorio) colores.acentoOro else colores.error,
-                        maxLines = 1
-                    )
-                }
+                )
             }
 
             Row(
@@ -1172,9 +1116,9 @@ private fun TarjetaDetalleSantuarioMapa(
                     onClick = onAbrirCronica,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Icon(LoreIcons.Grimorio, null, tint = colores.primario, modifier = Modifier.size(15.dp))
+                    Icon(LoreIcons.Grimorio, null, tint = colores.grimorio, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(loreTexto("Abrir crónica", "Open note"), style = MaterialTheme.typography.labelSmall, color = colores.primario)
+                    Text(loreTexto("Abrir crónica", "Open note"), style = MaterialTheme.typography.labelSmall, color = colores.grimorio)
                 }
                 if (!pin.esSedeClases) {
                     TextButton(
@@ -1202,20 +1146,17 @@ private fun TarjetaDetalleAventureroMapa(
     onCerrar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    Card(
+    LoreExpressiveCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.superficie),
-        border = BorderStroke(
-            width = colores.bordeDestacadoDp.dp,
-            color = if (aura.esProVisual) colores.acentoOro else colores.exito
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+        radio = LoreRadios.Hero,
+        destacada = true,
+        colorBordeDestacado = if (aura.esProVisual) colores.acentoOro else colores.grimorio,
+        elevacion = 8.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -1226,9 +1167,9 @@ private fun TarjetaDetalleAventureroMapa(
                 MarcoAvatarPro(
                     avatarModel = aura.perfil.fotoUrl.takeIf { it.isNotBlank() },
                     iniciales = aura.perfil.iniciales,
-                    tamano = 46.dp,
+                    tamano = 48.dp,
                     marco = aura.perfil.marcoAvatar,
-                    colorBordeClasico = colores.exito,
+                    colorBordeClasico = colores.grimorio,
                     fondoIniciales = colores.primarioSuave,
                     colorIniciales = colores.primario
                 )
@@ -1240,6 +1181,7 @@ private fun TarjetaDetalleAventureroMapa(
                         Text(
                             text = aura.perfil.etiquetaPrincipal,
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
                             color = colores.textoPrincipal,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1264,8 +1206,8 @@ private fun TarjetaDetalleAventureroMapa(
                                 "● Studying live${if (aura.asignaturaEnVivo.isNotBlank()) " · ${aura.asignaturaEnVivo}" else ""}"
                             ),
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = colores.exito
+                            fontWeight = FontWeight.ExtraBold,
+                            color = colores.grimorio
                         )
                     }
                 }
@@ -1279,44 +1221,38 @@ private fun TarjetaDetalleAventureroMapa(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (aura.estudiandoAhora) {
-                    Button(
+                    LoreExpressivePrimaryButton(
+                        texto = loreTexto("Unirme al bloque", "Join block"),
+                        icono = Icons.Rounded.PlayArrow,
+                        colorInicio = colores.grimorio,
+                        colorFin = colores.primarioHeroFin,
+                        colorContenido = Color.White,
+                        colorBordeDestacado = null,
+                        altura = 44.dp,
                         onClick = onUnirmeBloque,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colores.exito, contentColor = Color.White),
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(loreTexto("Unirme al bloque", "Join block"), style = MaterialTheme.typography.labelMedium)
-                    }
+                    )
                 }
 
                 if (esAmigo) {
-                    OutlinedButton(
+                    LoreExpressiveTonalButton(
+                        texto = loreTexto("Mensaje", "Chat"),
+                        colorFondo = colores.primarioSuave,
+                        colorContenido = colores.primario,
+                        colorBorde = colores.primario.copy(alpha = 0.45f),
+                        altura = 44.dp,
+                        leadingContent = { Icon(LoreIcons.Chat, null, tint = colores.primario, modifier = Modifier.size(16.dp)) },
                         onClick = onAbrirChat,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.2.dp, colores.primario),
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(LoreIcons.Chat, null, tint = colores.primario, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(loreTexto("Mensaje", "Chat"), style = MaterialTheme.typography.labelMedium, color = colores.primario)
-                    }
+                    )
                 } else {
-                    Button(
+                    LoreExpressivePrimaryButton(
+                        texto = loreTexto("Ver en El Gremio", "View in Guild"),
+                        icono = LoreIcons.Social,
+                        altura = 44.dp,
                         onClick = onAbrirPerfil,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.primarioHero,
-                            contentColor = colores.sobrePrimarioHero
-                        ),
-                        border = BorderStroke(1.dp, colores.acentoOro),
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(LoreIcons.Social, null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(loreTexto("Ver en El Gremio", "View in Guild"), style = MaterialTheme.typography.labelMedium)
-                    }
+                    )
                 }
             }
         }
@@ -1340,17 +1276,17 @@ private fun TarjetaSelloCatedraCompleta(
     val colores = LocalLoreColors.current
     val sede = estado.sede ?: return
 
-    Card(
+    LoreExpressiveCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.superficie),
-        border = BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro),
-        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+        radio = LoreRadios.Hero,
+        destacada = true,
+        colorBordeDestacado = colores.acentoOro,
+        elevacion = 8.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -1368,6 +1304,7 @@ private fun TarjetaSelloCatedraCompleta(
                     Text(
                         text = sede.nombre,
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
                         color = colores.textoPrincipal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1389,107 +1326,103 @@ private fun TarjetaSelloCatedraCompleta(
             BarraProgresoLore(
                 progreso = estado.progresoSemanal,
                 alto = 9.dp,
-                colorIndicador = if (estado.diasCumplidosSemana >= estado.metaSemanal) colores.exito else colores.acentoOro,
+                colorIndicador = if (estado.diasCumplidosSemana >= estado.metaSemanal) colores.grimorio else colores.acentoOro,
                 colorRiel = colores.primarioSuave
             )
 
-            // Recompensas de referencia rápida
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(9.dp),
+                    shape = CircleShape,
                     color = colores.superficieSutil
                 ) {
                     Text(
                         text = loreTexto("Diario: +1 Dado · +40 XP", "Daily: +1 Die · +40 XP"),
                         style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                         color = colores.textoPrincipal,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                     )
                 }
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(9.dp),
+                    shape = CircleShape,
                     color = colores.acentoOroSuave
                 ) {
                     Text(
                         text = loreTexto("Semana: +1 Llave · +2 Dados", "Week: +1 Key · +2 Dice"),
                         style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                         color = colores.textoPrincipal,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                     )
                 }
             }
 
-            // Acción principal de asistencia
             when {
                 estado.puedeReclamarBotinSemanal -> {
-                    Button(
+                    LoreExpressivePrimaryButton(
+                        texto = loreTexto("Reclamar Botín Semana Invicta", "Claim Weekly Attendance Loot"),
+                        icono = LoreIcons.Llave,
+                        colorInicio = colores.acentoOro,
+                        colorFin = LoreOroElectrico,
+                        colorContenido = colores.sobreAcentoOro,
+                        colorBordeDestacado = null,
+                        altura = 46.dp,
                         onClick = onReclamarBotin,
-                        shape = RoundedCornerShape(11.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colores.acentoOro, contentColor = colores.sobreAcentoOro),
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(LoreIcons.Llave, null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(loreTexto("Reclamar Botín Semana Invicta", "Claim Weekly Attendance Loot"), style = MaterialTheme.typography.labelLarge)
-                    }
+                    )
                 }
 
                 estado.botinSemanalReclamado -> {
-                    OutlinedButton(
-                        onClick = onPresumirSemana,
+                    LoreExpressiveTonalButton(
+                        texto = if (semanaPresumida) {
+                            loreTexto("Publicado en El Gremio", "Shared in The Guild")
+                        } else {
+                            loreTexto("Presumir \"Semana Invicta\" en El Gremio", "Brag \"Undefeated Week\" in Guild")
+                        },
                         enabled = !semanaPresumida,
-                        shape = RoundedCornerShape(11.dp),
-                        border = BorderStroke(1.2.dp, if (semanaPresumida) colores.exito else colores.primario),
+                        colorFondo = if (semanaPresumida) colores.exitoSuave else colores.primarioSuave,
+                        colorContenido = if (semanaPresumida) colores.exito else colores.primario,
+                        colorBorde = if (semanaPresumida) colores.exito else colores.primario.copy(alpha = 0.45f),
+                        altura = 44.dp,
+                        leadingContent = {
+                            Icon(
+                                if (semanaPresumida) LoreIcons.Completado else LoreIcons.Trofeo,
+                                null,
+                                tint = if (semanaPresumida) colores.exito else colores.primario,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        onClick = onPresumirSemana,
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(if (semanaPresumida) LoreIcons.Completado else LoreIcons.Trofeo, null, tint = if (semanaPresumida) colores.exito else colores.primario, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (semanaPresumida) {
-                                loreTexto("Publicado en El Gremio", "Shared in The Guild")
-                            } else {
-                                loreTexto("Presumir \"Semana Invicta\" en El Gremio", "Brag \"Undefeated Week\" in Guild")
-                            },
-                            color = if (semanaPresumida) colores.exito else colores.primario,
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
+                    )
                 }
 
                 !estado.selloHoyRealizado -> {
-                    Button(
-                        onClick = onSellarHoy,
-                        enabled = estado.estaEnSede || esDebug,
-                        shape = RoundedCornerShape(11.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.primarioHero,
-                            contentColor = colores.sobrePrimarioHero
-                        ),
-                        border = BorderStroke(1.dp, colores.acentoOro),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(LoreIcons.Dados, null, tint = colores.acentoOro, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        val textoBoton = when {
-                            estado.estaEnSede -> loreTexto("Sellar Asistencia de Hoy", "Stamp Today's Attendance")
-                            esDebug -> loreTexto("Sellar Asistencia (Prueba Debug)", "Stamp Attendance (Debug)")
-                            estado.distanciaASedeMetros != null -> loreTexto(
-                                "Acércate a tu Sede (estás a ${MapaCampusHelper.formatearDistanciaCorta(estado.distanciaASedeMetros, esIngles)})",
-                                "Move closer (${MapaCampusHelper.formatearDistanciaCorta(estado.distanciaASedeMetros, esIngles)} away)"
-                            )
-                            else -> loreTexto("Activa GPS para sellar en Sede", "Enable GPS to stamp")
-                        }
-                        Text(textoBoton, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val textoBoton = when {
+                        estado.estaEnSede -> loreTexto("Sellar Asistencia de Hoy", "Stamp Today's Attendance")
+                        esDebug -> loreTexto("Sellar Asistencia (Prueba Debug)", "Stamp Attendance (Debug)")
+                        estado.distanciaASedeMetros != null -> loreTexto(
+                            "Acércate a tu Sede (${MapaCampusHelper.formatearDistanciaCorta(estado.distanciaASedeMetros, esIngles)})",
+                            "Move closer (${MapaCampusHelper.formatearDistanciaCorta(estado.distanciaASedeMetros, esIngles)})"
+                        )
+                        else -> loreTexto("Activa GPS para sellar en Sede", "Enable GPS to stamp")
                     }
+                    LoreExpressivePrimaryButton(
+                        texto = textoBoton,
+                        icono = LoreIcons.Dados,
+                        enabled = estado.estaEnSede || esDebug,
+                        altura = 46.dp,
+                        onClick = onSellarHoy,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
-            // Justificativo de Cátedra Pro (1/mes) + Editar Sede
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1542,6 +1475,7 @@ private fun DialogoConfigurarSedeClases(
     santuariosDisponibles: List<SantuarioMapaPin>,
     latUsuario: Double?,
     lonUsuario: Double?,
+    esIngles: Boolean,
     onGuardar: (nombre: String, lat: Double, lon: Double, metaDias: Int) -> Unit,
     onCerrar: () -> Unit
 ) {
@@ -1574,7 +1508,7 @@ private fun DialogoConfigurarSedeClases(
     Dialog(onDismissRequest = onCerrar) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(LoreRadios.Hero),
             colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
             border = BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro)
         ) {
@@ -1582,7 +1516,7 @@ private fun DialogoConfigurarSedeClases(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(18.dp),
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
@@ -1596,7 +1530,7 @@ private fun DialogoConfigurarSedeClases(
                     onValueChange = { if (it.length <= 60) nombre = it },
                     label = { Text(loreTexto("Nombre de tu universidad o sede", "University or campus name")) },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     colors = loreTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1607,34 +1541,16 @@ private fun DialogoConfigurarSedeClases(
                         style = MaterialTheme.typography.labelMedium,
                         color = colores.textoPrincipal
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(3, 4, 5).forEach { dias ->
-                            val activo = metaDias == dias
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { metaDias = dias },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (activo) colores.primarioHero else colores.superficieSutil,
-                                border = BorderStroke(1.2.dp, if (activo) colores.acentoOro else colores.borde)
-                            ) {
-                                Text(
-                                    text = loreTexto("$dias días", "$dias days"),
-                                    style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
-                                    color = if (activo) colores.sobrePrimarioHero else colores.textoPrincipal,
-                                    modifier = Modifier.padding(vertical = 10.dp),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                            }
-                        }
-                    }
+                    LoreConnectedButtonGroup(
+                        opciones = listOf(3, 4, 5),
+                        seleccionada = metaDias,
+                        etiqueta = { dias -> if (esIngles) "$dias days" else "$dias días" },
+                        onSeleccionar = { metaDias = it },
+                        colorActivoFondo = colores.primarioHero,
+                        colorActivoTexto = colores.sobrePrimarioHero
+                    )
                 }
 
-                // Selector rápido de ubicación (Mi GPS o algún Santuario guardado)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = loreTexto("Ubicación de la Sede (radio 350 m):", "Campus location (350 m radius):"),
@@ -1651,6 +1567,7 @@ private fun DialogoConfigurarSedeClases(
                                         latElegida = latUsuario
                                         lonElegida = lonUsuario
                                     },
+                                    shape = CircleShape,
                                     label = { Text(loreTexto("Mi GPS actual", "My current GPS"), style = MaterialTheme.typography.labelSmall) }
                                 )
                             }
@@ -1664,6 +1581,7 @@ private fun DialogoConfigurarSedeClases(
                                     lonElegida = s.longitud
                                     nombre = s.nombre
                                 },
+                                shape = CircleShape,
                                 label = { Text(s.nombre.take(18), style = MaterialTheme.typography.labelSmall) }
                             )
                         }
@@ -1680,27 +1598,25 @@ private fun DialogoConfigurarSedeClases(
                     }
                 }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     TextButton(onClick = onCerrar) {
                         Text(loreTexto("Cancelar", "Cancel"), color = colores.textoSecundario)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            val lat = latElegida ?: return@Button
-                            val lon = lonElegida ?: return@Button
-                            onGuardar(nombre, lat, lon, metaDias)
-                        },
+                    LoreExpressivePrimaryButton(
+                        texto = loreTexto("Guardar Sede", "Save HQ"),
                         enabled = nombre.trim().length >= 2 && latElegida != null && lonElegida != null,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.primarioHero,
-                            contentColor = colores.sobrePrimarioHero
-                        ),
-                        border = BorderStroke(1.dp, colores.acentoOro)
-                    ) {
-                        Text(loreTexto("Guardar Sede", "Save HQ"), style = MaterialTheme.typography.labelLarge)
-                    }
+                        altura = 44.dp,
+                        onClick = {
+                            val lat = latElegida ?: return@LoreExpressivePrimaryButton
+                            val lon = lonElegida ?: return@LoreExpressivePrimaryButton
+                            onGuardar(nombre, lat, lon, metaDias)
+                        }
+                    )
                 }
             }
         }
@@ -1722,7 +1638,7 @@ private fun DialogoRaidTerritorio(
     Dialog(onDismissRequest = onCerrar) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(LoreRadios.Hero),
             colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
             border = BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro)
         ) {
@@ -1730,7 +1646,7 @@ private fun DialogoRaidTerritorio(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(18.dp),
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -1765,7 +1681,7 @@ private fun DialogoRaidTerritorio(
                     raidsAbiertas.take(4).forEach { raid ->
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(LoreRadios.Campo),
                             color = colores.superficieSutil,
                             border = BorderStroke(1.dp, colores.error.copy(alpha = 0.5f))
                         ) {
@@ -1782,19 +1698,20 @@ private fun DialogoRaidTerritorio(
                                 }
                                 Button(
                                     onClick = { onAtacarRaid(raid) },
-                                    shape = RoundedCornerShape(9.dp),
+                                    shape = CircleShape,
                                     colors = ButtonDefaults.buttonColors(containerColor = colores.error, contentColor = Color.White),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp)
                                 ) {
                                     Text(
                                         text = if (santuario.usuarioEnTerritorio) loreTexto("Atacar +25%", "Strike +25%") else loreTexto("Atacar", "Strike"),
-                                        style = MaterialTheme.typography.labelSmall
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold
                                     )
                                 }
                             }
                         }
                     }
-                    HorizontalDivider(color = colores.borde)
+                    HorizontalDivider(color = colores.borde.copy(alpha = 0.6f))
                 }
 
                 Text(
@@ -1808,7 +1725,7 @@ private fun DialogoRaidTerritorio(
                     onValueChange = { if (it.length <= 70) tituloNueva = it },
                     label = { Text(loreTexto("Nombre de la Raid", "Raid title")) },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     colors = loreTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1818,30 +1735,27 @@ private fun DialogoRaidTerritorio(
                     onValueChange = { if (it.length <= 50) asignaturaNueva = it },
                     label = { Text(loreTexto("Asignatura", "Subject")) },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     colors = loreTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     TextButton(onClick = onCerrar) {
                         Text(loreTexto("Cerrar", "Close"), color = colores.textoSecundario)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { onCrearRaid(tituloNueva, asignaturaNueva) },
+                    LoreExpressivePrimaryButton(
+                        texto = loreTexto("Crear Raid", "Create Raid"),
+                        icono = Icons.Rounded.Add,
                         enabled = tituloNueva.trim().length >= 3,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.primarioHero,
-                            contentColor = colores.sobrePrimarioHero
-                        ),
-                        border = BorderStroke(1.dp, colores.acentoOro)
-                    ) {
-                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(loreTexto("Crear Raid", "Create Raid"), style = MaterialTheme.typography.labelLarge)
-                    }
+                        altura = 44.dp,
+                        onClick = { onCrearRaid(tituloNueva, asignaturaNueva) }
+                    )
                 }
             }
         }

@@ -1,9 +1,26 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     id("com.google.gms.google-services")
     id("com.google.devtools.ksp")
 }
+
+val loreLocalProperties = Properties().apply {
+    val archivo = rootProject.file("local.properties")
+    if (archivo.exists()) {
+        archivo.inputStream().use { load(it) }
+    }
+}
+val googleBooksApiKey = loreLocalProperties
+    .getProperty("GOOGLE_BOOKS_API_KEY", "")
+    .trim()
+    .replace("\"", "")
+val openAlexApiKey = loreLocalProperties
+    .getProperty("OPENALEX_API_KEY", "")
+    .trim()
+    .replace("\"", "")
 
 android {
     namespace = "com.jaanfg.lore"
@@ -21,6 +38,9 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "GOOGLE_BOOKS_API_KEY", "\"$googleBooksApiKey\"")
+        buildConfigField("String", "OPENALEX_API_KEY", "\"$openAlexApiKey\"")
     }
 
     buildTypes {
@@ -37,6 +57,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -48,6 +69,8 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
+    implementation("androidx.core:core-splashscreen:1.0.1")
+    implementation("androidx.browser:browser:1.8.0")
     implementation(libs.androidx.lifecycle.runtime.ktx)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -109,5 +132,6 @@ dependencies {
     // Suscripciones y compras integradas (Google Play Billing v7+)
     implementation("com.android.billingclient:billing-ktx:7.1.1")
 
-    implementation("org.osmdroid:osmdroid-android:6.1.20")
+    // Mapa vectorial GPU nativo (MapLibre Android SDK)
+    implementation("org.maplibre.gl:android-sdk:11.8.0")
 }

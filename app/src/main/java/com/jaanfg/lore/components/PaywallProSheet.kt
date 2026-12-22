@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -21,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +68,7 @@ fun PaywallProSheet(
     ModalBottomSheet(
         onDismissRequest = onCerrar,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = LoreRadios.Hero, topEnd = LoreRadios.Hero),
         containerColor = colores.superficieElevada,
         contentColor = colores.textoPrincipal
     ) {
@@ -75,80 +78,87 @@ fun PaywallProSheet(
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = colores.acentoOroSuave,
-                    border = BorderStroke(1.dp, colores.acentoOro)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WorkspacePremium,
-                            contentDescription = null,
-                            tint = colores.acentoOro,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = loreTexto(contexto.etiquetaSuperiorEs, contexto.etiquetaSuperiorEn),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colores.textoPrincipal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                LoreDomainBadge(
+                    texto = loreTexto(contexto.etiquetaSuperiorEs, contexto.etiquetaSuperiorEn),
+                    icono = Icons.Rounded.WorkspacePremium,
+                    colorFondo = colores.acentoOroSuave,
+                    colorContenido = colores.textoPrincipal,
+                    colorBorde = colores.acentoOro.copy(alpha = 0.75f),
+                    modifier = Modifier.weight(1f, fill = false)
+                )
 
-                IconButton(onClick = onCerrar, modifier = Modifier.size(32.dp)) {
+                FilledTonalIconButton(
+                    onClick = onCerrar,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = colores.superficieSutil,
+                        contentColor = colores.textoSecundario
+                    ),
+                    modifier = Modifier.size(34.dp)
+                ) {
                     Icon(
                         imageVector = LoreIcons.Cerrar,
                         contentDescription = loreTexto("Cerrar", "Close"),
-                        tint = colores.textoSecundario
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = colores.primarioHero),
-                border = BorderStroke(bordeDestacado, colores.acentoOro)
+            // Hero Expressive con degradado de dominio
+            val heroStart = when (contexto) {
+                ContextoPaywallPro.ATLAS_PRO -> colores.grimorio
+                ContextoPaywallPro.LIMITE_ORACULO_IA -> colores.oraculoInicio
+                ContextoPaywallPro.RESCATE_RACHA -> colores.rachaLlama
+                else -> colores.primarioHero
+            }
+            val heroEnd = when (contexto) {
+                ContextoPaywallPro.ATLAS_PRO -> colores.primarioHeroFin
+                ContextoPaywallPro.LIMITE_ORACULO_IA -> colores.primarioHeroFin
+                ContextoPaywallPro.RESCATE_RACHA -> colores.primarioHeroFin
+                else -> colores.primarioHeroFin
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(LoreRadios.Hero))
+                    .background(Brush.linearGradient(listOf(heroStart, heroEnd)))
+                    .border(
+                        width = bordeDestacado,
+                        color = colores.acentoOro.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(LoreRadios.Hero)
+                    )
+                    .padding(18.dp)
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
                         text = loreTexto(contexto.tituloEs, contexto.tituloEn),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.headlineSmall,
                         color = colores.sobrePrimarioHero
                     )
                     Text(
                         text = loreTexto(contexto.subtituloEs, contexto.subtituloEn),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colores.sobrePrimarioHero.copy(alpha = 0.88f)
+                        color = colores.sobrePrimarioHero.copy(alpha = 0.90f)
                     )
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = colores.acentoOro.copy(alpha = 0.20f),
-                        border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.75f)),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
+                        color = colores.acentoOro.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, colores.acentoOro.copy(alpha = 0.7f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -156,11 +166,12 @@ fun PaywallProSheet(
                                 imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = null,
                                 tint = colores.acentoOro,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = loreTexto(contexto.destacadoEs, contexto.destacadoEn),
                                 style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = colores.sobrePrimarioHero
                             )
                         }
@@ -172,42 +183,48 @@ fun PaywallProSheet(
                 AvisoEstadoLore(mensaje = estado.mensajeError, esError = true)
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PlanLorePro.entries.forEach { plan ->
                     val seleccionado = planSeleccionado == plan
                     val precio = estado.preciosRealesPlay[plan.productId]
                         ?: if (esIngles) plan.precioReferenciaEn else plan.precioReferenciaEs
                     val badgeAhorro = if (esIngles) plan.etiquetaAhorroEn else plan.etiquetaAhorroEs
+                    val interaccion = remember { MutableInteractionSource() }
 
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                feedback.vibrar(PatronHapticoLore.LIGERO)
-                                planSeleccionado = plan
-                            },
-                        shape = RoundedCornerShape(14.dp),
+                            .loreSpringPress(interaccion, escalaPresionado = 0.98f)
+                            .clip(RoundedCornerShape(LoreRadios.Tarjeta))
+                            .clickable(
+                                interactionSource = interaccion,
+                                indication = ripple(),
+                                onClick = {
+                                    feedback.vibrar(PatronHapticoLore.LIGERO)
+                                    planSeleccionado = plan
+                                }
+                            ),
+                        shape = RoundedCornerShape(LoreRadios.Tarjeta),
                         color = if (seleccionado) colores.primarioSuave else colores.superficie,
                         border = BorderStroke(
-                            width = if (seleccionado) bordeDestacado else bordeSutil,
-                            color = if (seleccionado) colores.acentoOro else colores.borde
+                            width = if (seleccionado) 2.dp else bordeSutil,
+                            color = if (seleccionado) colores.acentoOro else colores.borde.copy(alpha = 0.7f)
                         )
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(20.dp)
+                                    .size(22.dp)
                                     .clip(CircleShape)
                                     .background(if (seleccionado) colores.acentoOro else colores.superficieSutil)
                                     .border(
-                                        width = 1.5.dp,
+                                        width = 1.6.dp,
                                         color = if (seleccionado) colores.acentoOro else colores.borde,
                                         shape = CircleShape
                                     ),
@@ -216,7 +233,7 @@ fun PaywallProSheet(
                                 if (seleccionado) {
                                     Box(
                                         modifier = Modifier
-                                            .size(8.dp)
+                                            .size(9.dp)
                                             .clip(CircleShape)
                                             .background(colores.sobreAcentoOro)
                                     )
@@ -225,7 +242,7 @@ fun PaywallProSheet(
 
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -234,12 +251,14 @@ fun PaywallProSheet(
                                     Text(
                                         text = loreTexto(plan.tituloEs, plan.tituloEn),
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colores.textoPrincipal
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = colores.textoPrincipal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     if (badgeAhorro.isNotBlank()) {
                                         Surface(
-                                            shape = RoundedCornerShape(6.dp),
+                                            shape = CircleShape,
                                             color = if (plan.destacado) colores.acentoOro else colores.primarioHero
                                         ) {
                                             Text(
@@ -247,7 +266,8 @@ fun PaywallProSheet(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = if (plan.destacado) colores.sobreAcentoOro else colores.sobrePrimarioHero,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
@@ -255,7 +275,9 @@ fun PaywallProSheet(
                                 Text(
                                     text = loreTexto(plan.periodoEs, plan.periodoEn),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = colores.textoSecundario
+                                    color = colores.textoSecundario,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
@@ -270,7 +292,22 @@ fun PaywallProSheet(
                 }
             }
 
-            Button(
+            LoreExpressivePrimaryButton(
+                texto = if (estado.procesandoCompra) {
+                    loreTexto("Conectando con Google Play...", "Connecting to Google Play...")
+                } else {
+                    loreTexto(
+                        "Activar ${planSeleccionado.tituloEs}",
+                        "Activate ${planSeleccionado.tituloEn}"
+                    )
+                },
+                icono = Icons.Rounded.AutoAwesome,
+                enabled = !estado.procesandoCompra,
+                cargando = estado.procesandoCompra,
+                colorInicio = colores.acentoOro,
+                colorFin = LoreOroElectrico,
+                colorContenido = colores.sobreAcentoOro,
+                colorBordeDestacado = null,
                 onClick = {
                     val activity = context.encontrarActivity()
                     if (activity != null) {
@@ -278,39 +315,8 @@ fun PaywallProSheet(
                         onSuscribirse(activity, planSeleccionado)
                     }
                 },
-                enabled = !estado.procesandoCompra,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colores.acentoOro,
-                    contentColor = colores.sobreAcentoOro
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-            ) {
-                if (estado.procesandoCompra) {
-                    CircularProgressIndicator(
-                        color = colores.sobreAcentoOro,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = loreTexto("Conectando con Google Play...", "Connecting to Google Play..."),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                } else {
-                    Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(19.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = loreTexto(
-                            "Activar ${planSeleccionado.tituloEs}",
-                            "Activate ${planSeleccionado.tituloEn}"
-                        ),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-            }
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -350,14 +356,14 @@ fun PaywallProSheet(
             if (esDebug) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     color = colores.primarioSuave,
-                    border = BorderStroke(1.dp, colores.primario)
+                    border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.65f))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {

@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,11 +19,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.jaanfg.lore.R
+import com.jaanfg.lore.audio.EfectoSonidoLore
+import com.jaanfg.lore.audio.LocalLoreFeedback
+import com.jaanfg.lore.audio.PatronHapticoLore
 import com.jaanfg.lore.model.IdiomaLore
 import com.jaanfg.lore.ui.theme.*
 import com.jaanfg.lore.viewmodel.AuthUiState
 import kotlinx.coroutines.delay
-import com.jaanfg.lore.R
 
 @Composable
 fun VerificarCorreoScreen(
@@ -35,8 +37,8 @@ fun VerificarCorreoScreen(
 ) {
     val colores = LocalLoreColors.current
     val bordeSutil = colores.bordeSutilDp.dp
-    val bordeDestacado = colores.bordeDestacadoDp.dp
     val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
+    val feedback = LocalLoreFeedback.current
     val context = LocalContext.current
 
     var segundosEsperaReenvio by remember { mutableIntStateOf(0) }
@@ -73,12 +75,12 @@ fun VerificarCorreoScreen(
             DivisorMedieval()
             Spacer(modifier = Modifier.height(20.dp))
 
-            Card(
+            LoreExpressiveCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                border = BorderStroke(bordeDestacado, colores.acentoOro),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                radio = LoreRadios.Hero,
+                destacada = true,
+                colorBordeDestacado = colores.acentoOro,
+                elevacion = 3.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -120,17 +122,17 @@ fun VerificarCorreoScreen(
                     )
 
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = CircleShape,
                         color = colores.primarioSuave,
                         border = BorderStroke(bordeSutil, colores.primario.copy(alpha = 0.4f))
                     ) {
                         Text(
                             text = authState.correoUsuario,
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = colores.primario,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
 
@@ -156,40 +158,35 @@ fun VerificarCorreoScreen(
                         AvisoEstadoLore(mensaje = avisoCorreoNoInstalado!!, esError = true)
                     }
 
-                    Button(
+                    LoreExpressivePrimaryButton(
+                        texto = if (authState.cargando) {
+                            loreTexto("Verificando...", "Checking...")
+                        } else {
+                            loreTexto("Ya verifiqué mi correo", "I verified my email")
+                        },
+                        icono = LoreIcons.Completado,
+                        enabled = !authState.cargando,
+                        cargando = authState.cargando,
                         onClick = {
+                            feedback.feedbackEvento(EfectoSonidoLore.CLIC_BOTON, PatronHapticoLore.LIGERO, 0.6f)
                             avisoCorreoNoInstalado = null
                             onComprobarVerificacion()
                         },
-                        enabled = !authState.cargando,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.primarioHero,
-                            contentColor = colores.sobrePrimarioHero
-                        ),
-                        border = BorderStroke(bordeDestacado, colores.acentoOro),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                    ) {
-                        if (authState.cargando) {
-                            CircularProgressIndicator(
-                                color = colores.acentoOro,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        } else {
-                            Icon(LoreIcons.Completado, null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = loreTexto("Ya verifiqué mi correo", "I verified my email"),
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-                    OutlinedButton(
+                    LoreExpressiveTonalButton(
+                        texto = loreTexto("Abrir app de correo", "Open email app"),
+                        enabled = !authState.cargando,
+                        colorFondo = colores.superficieSutil,
+                        colorContenido = colores.textoPrincipal,
+                        colorBorde = colores.borde.copy(alpha = 0.7f),
+                        altura = 48.dp,
+                        leadingContent = {
+                            Icon(LoreIcons.Correo, null, tint = colores.primario, modifier = Modifier.size(18.dp))
+                        },
                         onClick = {
+                            feedback.vibrar(PatronHapticoLore.LIGERO)
                             avisoCorreoNoInstalado = null
                             val intentCorreo = Intent(Intent.ACTION_MAIN).apply {
                                 addCategory(Intent.CATEGORY_APP_EMAIL)
@@ -204,61 +201,36 @@ fun VerificarCorreoScreen(
                                 }
                             }
                         },
-                        enabled = !authState.cargando,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(bordeSutil, colores.borde),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = colores.superficieSutil,
-                            contentColor = colores.textoPrincipal
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        Icon(LoreIcons.Correo, null, tint = colores.primario, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = loreTexto("Abrir app de correo", "Open email app"),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-                    OutlinedButton(
+                    LoreExpressiveTonalButton(
+                        texto = if (segundosEsperaReenvio > 0) {
+                            loreTexto("Reenviar en ${segundosEsperaReenvio}s", "Resend in ${segundosEsperaReenvio}s")
+                        } else {
+                            loreTexto("Reenviar correo de verificación", "Resend verification email")
+                        },
+                        enabled = !authState.cargando && segundosEsperaReenvio == 0,
+                        colorFondo = colores.primarioSuave,
+                        colorContenido = if (segundosEsperaReenvio == 0) colores.primario else colores.textoSecundario,
+                        colorBorde = if (segundosEsperaReenvio == 0) colores.primario.copy(alpha = 0.5f) else colores.borde.copy(alpha = 0.6f),
+                        altura = 48.dp,
+                        leadingContent = {
+                            Icon(
+                                imageVector = LoreIcons.Reintentar,
+                                contentDescription = null,
+                                tint = if (segundosEsperaReenvio == 0) colores.primario else colores.textoSecundario,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
                         onClick = {
+                            feedback.vibrar(PatronHapticoLore.LIGERO)
                             avisoCorreoNoInstalado = null
                             segundosEsperaReenvio = 60
                             onReenviarCorreo()
                         },
-                        enabled = !authState.cargando && segundosEsperaReenvio == 0,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(
-                            bordeDestacado,
-                            if (segundosEsperaReenvio == 0) colores.primario else colores.borde
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = LoreIcons.Reintentar,
-                            contentDescription = null,
-                            tint = if (segundosEsperaReenvio == 0) colores.primario else colores.textoSecundario,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (segundosEsperaReenvio > 0) {
-                                loreTexto(
-                                    "Reenviar en ${segundosEsperaReenvio}s",
-                                    "Resend in ${segundosEsperaReenvio}s"
-                                )
-                            } else {
-                                loreTexto("Reenviar correo de verificación", "Resend verification email")
-                            },
-                            style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
-                            color = if (segundosEsperaReenvio == 0) colores.primario else colores.textoSecundario
-                        )
-                    }
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     TextButton(
                         onClick = onCerrarSesion,

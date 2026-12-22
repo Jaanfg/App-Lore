@@ -20,6 +20,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -333,19 +334,24 @@ fun TableroScreen(
                             containerColor = colores.superficie,
                             titleContentColor = colores.textoPrincipal
                         ),
-                        navigationIcon = {
-                            IconButton(onClick = onVolver) {
-                                Icon(LoreIcons.Volver, loreTexto("Volver", "Back"), tint = colores.primario)
-                            }
-                        },
                         title = {
-                            Text(
-                                text = loreTexto("Tablero Medieval", "Medieval Board"),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = colores.textoPrincipal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = loreTexto("Tablero Medieval", "Medieval Board"),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = colores.textoPrincipal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                LoreDomainBadge(
+                                    texto = "#${jefeActual.campanaNumero}",
+                                    colorFondo = colores.acentoOroSuave,
+                                    colorContenido = colores.textoPrincipal
+                                )
+                            }
                         },
                         actions = {
                             IconButton(onClick = { mostrarLeyendaMapa = true }) {
@@ -375,7 +381,7 @@ fun TableroScreen(
                             }
                         }
                     )
-                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde.copy(alpha = 0.7f))
                 }
             },
             bottomBar = {
@@ -410,7 +416,7 @@ fun TableroScreen(
                 if (uiState.mensajeBanner != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.acentoOroSuave,
                         border = BorderStroke(bordeDestacado, colores.acentoOro)
                     ) {
@@ -424,6 +430,7 @@ fun TableroScreen(
                             Text(
                                 text = uiState.mensajeBanner,
                                 style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = colores.textoPrincipal,
                                 modifier = Modifier.weight(1f)
                             )
@@ -442,7 +449,7 @@ fun TableroScreen(
                 if (uiState.errorFirestore != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.errorSuave,
                         border = BorderStroke(bordeDestacado, colores.error)
                     ) {
@@ -489,14 +496,14 @@ fun TableroScreen(
                     )
                 }
 
-                Card(
+                LoreExpressiveCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                    border = BorderStroke(bordeDestacado, colores.acentoOro.copy(alpha = 0.55f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                    radio = LoreRadios.Tarjeta,
+                    destacada = true,
+                    colorBordeDestacado = colores.acentoOro.copy(alpha = 0.55f),
+                    elevacion = 3.dp
                 ) {
                     if (uiState.cargando) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -530,7 +537,7 @@ fun TableroScreen(
                                 )
                             }
 
-                            // Acceso rápido para recentrar el mapa sobre la ficha del jugador
+                            // Acceso rápido en cápsula para recentrar el mapa sobre la ficha del jugador
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = lejosDeMiFicha,
                                 enter = if (reducirAnimaciones) EnterTransition.None else fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.9f),
@@ -539,10 +546,15 @@ fun TableroScreen(
                                     .align(Alignment.BottomEnd)
                                     .padding(12.dp)
                             ) {
+                                val interaccionFicha = remember { MutableInteractionSource() }
                                 Surface(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .clickable {
+                                        .loreSpringPress(interaccionFicha, escalaPresionado = 0.94f)
+                                        .clip(CircleShape)
+                                        .clickable(
+                                            interactionSource = interaccionFicha,
+                                            indication = ripple()
+                                        ) {
                                             feedback.vibrar(PatronHapticoLore.LIGERO)
                                             scope.launch {
                                                 if (reducirAnimaciones) {
@@ -552,13 +564,13 @@ fun TableroScreen(
                                                 }
                                             }
                                         },
-                                    shape = RoundedCornerShape(20.dp),
+                                    shape = CircleShape,
                                     color = colores.primarioHero,
-                                    border = BorderStroke(bordeDestacado, colores.acentoOro),
+                                    border = BorderStroke(1.4.dp, colores.acentoOro),
                                     shadowElevation = 6.dp
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
@@ -571,6 +583,7 @@ fun TableroScreen(
                                         Text(
                                             text = loreTexto("Mi ficha", "My pawn"),
                                             style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.ExtraBold,
                                             color = colores.sobrePrimarioHero
                                         )
                                     }
@@ -590,6 +603,7 @@ fun TableroScreen(
     if (mostrarConfirmacionCancelarEnfoque && uiState.enfoqueActivo) {
         AlertDialog(
             onDismissRequest = { mostrarConfirmacionCancelarEnfoque = false },
+            shape = RoundedCornerShape(LoreRadios.Hero),
             containerColor = colores.superficieElevada,
             icon = { Icon(LoreIcons.Advertencia, null, tint = colores.error) },
             title = {
@@ -617,6 +631,7 @@ fun TableroScreen(
                         feedback.vibrar(PatronHapticoLore.ERROR)
                         onCancelarEnfoque()
                     },
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colores.error,
                         contentColor = Color.White
@@ -626,11 +641,8 @@ fun TableroScreen(
                 }
             },
             dismissButton = {
-                OutlinedButton(
-                    onClick = { mostrarConfirmacionCancelarEnfoque = false },
-                    border = BorderStroke(bordeSutil, colores.borde)
-                ) {
-                    Text(loreTexto("Seguir enfocado", "Stay focused"), style = MaterialTheme.typography.labelLarge, color = colores.textoPrincipal)
+                TextButton(onClick = { mostrarConfirmacionCancelarEnfoque = false }) {
+                    Text(loreTexto("Seguir enfocado", "Stay focused"), style = MaterialTheme.typography.labelLarge, color = colores.textoSecundario)
                 }
             }
         )
@@ -683,6 +695,7 @@ fun TableroScreen(
 
         is EventoTablero.ResultadoCasilla -> AlertDialog(
             onDismissRequest = onCerrarEvento,
+            shape = RoundedCornerShape(LoreRadios.Hero),
             containerColor = colores.superficieElevada,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -696,15 +709,11 @@ fun TableroScreen(
             },
             text = { Text(evento.detalle, style = MaterialTheme.typography.bodyMedium, color = colores.textoPrincipal) },
             confirmButton = {
-                Button(
-                    onClick = onCerrarEvento,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primarioHero,
-                        contentColor = colores.sobrePrimarioHero
-                    )
-                ) {
-                    Text(loreTexto("Continuar", "Continue"), style = MaterialTheme.typography.labelLarge)
-                }
+                LoreExpressivePrimaryButton(
+                    texto = loreTexto("Continuar", "Continue"),
+                    altura = 44.dp,
+                    onClick = onCerrarEvento
+                )
             }
         )
     }
@@ -718,6 +727,7 @@ fun TableroScreen(
 
         AlertDialog(
             onDismissRequest = { casillaInspeccionada = null },
+            shape = RoundedCornerShape(LoreRadios.Hero),
             containerColor = colores.superficieElevada,
             title = {
                 Row(
@@ -725,7 +735,7 @@ fun TableroScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = estilo.fondoCara,
                         border = BorderStroke(1.5.dp, estilo.acento)
                     ) {
@@ -739,8 +749,8 @@ fun TableroScreen(
                     Column {
                         Text(
                             text = loreTexto(
-                                "Casilla #${casilla.id + 1} • $regionTitulo",
-                                "Tile #${casilla.id + 1} • $regionTitulo"
+                                "Casilla #${casilla.id + 1} · $regionTitulo",
+                                "Tile #${casilla.id + 1} · $regionTitulo"
                             ),
                             style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
                             color = colores.primario
@@ -752,15 +762,16 @@ fun TableroScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
                         color = estilo.fondoCara,
                         border = BorderStroke(1.dp, estilo.acento.copy(alpha = 0.6f))
                     ) {
                         Text(
                             text = tipoTitulo,
                             style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
                             color = estilo.acento,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
                         )
                     }
                     Text(tipoDescripcion, style = MaterialTheme.typography.bodyMedium, color = colores.textoPrincipal)
@@ -768,8 +779,8 @@ fun TableroScreen(
                         Text(
                             text = textoConNegrita(
                                 texto = loreTexto(
-                                    "Jefe actual: **$nombreJefe** (Nivel requerido: **${jefeActual.nivelRequerido}** • Tú eres **Nivel ${uiState.nivelJugador}**).",
-                                    "Current boss: **$nombreJefe** (Required level: **${jefeActual.nivelRequerido}** • Your level: **${uiState.nivelJugador}**)."
+                                    "Jefe actual: **$nombreJefe** (Nivel requerido: **${jefeActual.nivelRequerido}** · Tú eres **Nivel ${uiState.nivelJugador}**).",
+                                    "Current boss: **$nombreJefe** (Required level: **${jefeActual.nivelRequerido}** · Your level: **${uiState.nivelJugador}**)."
                                 ),
                                 colorDestacado = if (uiState.esDerrotaAutomaticaPorNivel) colores.error else colores.primario
                             ),
@@ -907,7 +918,6 @@ private fun MapaGrafoCartografico(
                         )
                     }
 
-                    // Transiciones suaves entre regiones
                     val transiciones = zonas.zipWithNext { sup, inf ->
                         val altoBlend = 36.dp.toPx()
                         val yTop = (inf.yIni - altoBlend / 2f).coerceAtLeast(0f)
@@ -922,7 +932,6 @@ private fun MapaGrafoCartografico(
                         )
                     }
 
-                    // Segmentos del camino medieval
                     val segmentos = buildList {
                         casillas.forEach { origen ->
                             val pInicio = Offset(origen.x * w, calcularCentroYCasillaDp(origen).toPx())
@@ -940,7 +949,6 @@ private fun MapaGrafoCartografico(
                         }
                     }
 
-                    // Elementos cartográficos (cuadrícula, rosas de los vientos y anillos topográficos)
                     val pasoCuadriculaY = 148.dp.toPx()
                     val lineasHorizontales = buildList {
                         var y = pasoCuadriculaY
@@ -989,7 +997,6 @@ private fun MapaGrafoCartografico(
                     val colorGuionAtajo = colores.acentoOro
 
                     onDrawBehind {
-                        // 1. Regiones base
                         zonas.forEach { zona ->
                             drawRect(
                                 color = zona.colorFondo,
@@ -998,7 +1005,6 @@ private fun MapaGrafoCartografico(
                             )
                         }
 
-                        // 2. Transición suave entre regiones
                         transiciones.forEach { (yTop, altoBlend, brush) ->
                             drawRect(
                                 brush = brush,
@@ -1007,7 +1013,6 @@ private fun MapaGrafoCartografico(
                             )
                         }
 
-                        // 3. Decoración cartográfica sutil (cuadrícula, anillos y rosa de los vientos)
                         if (!esAltoContraste) {
                             lineasHorizontales.forEach { y ->
                                 drawLine(colorCuadricula, Offset(insetMarco2, y), Offset(w - insetMarco2, y), strokeWidth = 1f)
@@ -1029,7 +1034,6 @@ private fun MapaGrafoCartografico(
                             }
                         }
 
-                        // 4. Doble marco cartográfico interior
                         drawRoundRect(
                             color = colorTintaCartografia,
                             topLeft = Offset(insetMarco1, insetMarco1),
@@ -1045,7 +1049,6 @@ private fun MapaGrafoCartografico(
                             style = strokeTopo
                         )
 
-                        // 5. Caminos y atajos con sombra y textura
                         segmentos.forEach { seg ->
                             val offsetSombra = Offset(0f, 2.dp.toPx())
                             drawLine(
@@ -1082,13 +1085,12 @@ private fun MapaGrafoCartografico(
                 }
         )
 
-        // Encabezados de región sin la palabra "Bioma"
         geometriaRegiones.forEach { geo ->
             val nombreJefe = loreTexto(jefeActual.nombre, jefeActual.nombreEn)
             val subtituloPersonalizado = if (geo.bioma == BiomaTablero.CIUDADELA_JEFE) {
                 loreTexto(
-                    "$nombreJefe • Nivel requerido: ${jefeActual.nivelRequerido}",
-                    "$nombreJefe • Required level: ${jefeActual.nivelRequerido}"
+                    "$nombreJefe · Nivel requerido: ${jefeActual.nivelRequerido}",
+                    "$nombreJefe · Required level: ${jefeActual.nivelRequerido}"
                 )
             } else {
                 loreTexto(geo.bioma.subtitulo, geo.bioma.subtituloEn)
@@ -1106,7 +1108,6 @@ private fun MapaGrafoCartografico(
             )
         }
 
-        // Casillas diferenciadas por color, fondo teñido e ícono propio
         casillas.forEach { casilla ->
             val esActual = casilla.id == casillaActualId
             val esCiudadela = casilla.tipo == TipoCasilla.CIUDADELA_JEFE
@@ -1176,7 +1177,7 @@ private fun EncabezadoRegionCartografico(
 
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(LoreRadios.Tarjeta),
         border = BorderStroke(colores.bordeDestacadoDp.dp, colorAcento),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
@@ -1281,7 +1282,6 @@ private fun LosetaJuegoMesa(
                     shape = formaLoseta
                 )
         ) {
-            // Número de casilla
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -1384,7 +1384,6 @@ private fun PanelEstadoTableroCompacto(
     onUsarPocion: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val colorAzul = if (colores.esModoNocturno) ColorAzulZafiroNoche else ColorAzulZafiro
     val estado = uiState.estado
@@ -1396,19 +1395,13 @@ private fun PanelEstadoTableroCompacto(
         label = "progresoCampanaTablero"
     )
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.superficie),
-        border = BorderStroke(bordeSutil, colores.borde)
-    ) {
+    LoreExpressiveCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 13.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            // Cabecera compacta: casilla actual + tope diario / último tiro
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1417,6 +1410,7 @@ private fun PanelEstadoTableroCompacto(
                 Text(
                     text = "#${casilla.id + 1}/${MapaMedievalLore.casillas.size} · ${casilla.nombre}",
                     style = MaterialTheme.typography.titleSmall.conNumerosTabulares(),
+                    fontWeight = FontWeight.ExtraBold,
                     color = colores.textoPrincipal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1445,15 +1439,14 @@ private fun PanelEstadoTableroCompacto(
                 )
             }
 
-            // Mini barra de progreso hacia la Ciudadela
             BarraProgresoLore(
                 progreso = progresoAnimado,
-                alto = 4.dp,
+                alto = 5.dp,
                 colorIndicador = colores.acentoOro,
-                colorRiel = colores.borde.copy(alpha = 0.55f)
+                colorRiel = colores.borde.copy(alpha = 0.5f),
+                degradadoIndicador = Brush.horizontalGradient(listOf(colores.acentoOro, LoreOroElectrico))
             )
 
-            // Barra de inventario superior unificada en 1 sola fila
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1492,7 +1485,7 @@ private fun PanelEstadoTableroCompacto(
                     icono = LoreIcons.Pocion,
                     cantidad = "${estado.pociones}",
                     descripcion = loreTexto("Pociones", "Potions"),
-                    color = colores.exito,
+                    color = colores.grimorio,
                     modifier = Modifier.weight(1f)
                 )
                 ChipRecursoLinea(
@@ -1507,20 +1500,21 @@ private fun PanelEstadoTableroCompacto(
             if (estado.ralentizado) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = CircleShape,
                     color = colores.errorSuave,
                     border = BorderStroke(bordeDestacado, colores.error)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             text = loreTexto("Ralentizado: próximo dado a la mitad", "Slowed: next die roll is halved"),
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
                             color = colores.error,
                             modifier = Modifier.weight(1f)
                         )
@@ -1530,7 +1524,7 @@ private fun PanelEstadoTableroCompacto(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                 modifier = Modifier.height(28.dp)
                             ) {
-                                Text(loreTexto("Usar Poción", "Use Potion"), style = MaterialTheme.typography.labelSmall, color = colores.exito)
+                                Text(loreTexto("Usar Poción", "Use Potion"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, color = colores.grimorio)
                             }
                         }
                     }
@@ -1552,11 +1546,11 @@ private fun ChipRecursoLinea(
     val colores = LocalLoreColors.current
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(9.dp),
+        shape = CircleShape,
         color = if (destacado) colores.acentoOroSuave else colores.superficieSutil,
         border = BorderStroke(
             width = if (destacado) 1.dp else colores.bordeSutilDp.dp,
-            color = if (destacado) colores.acentoOro else colores.borde
+            color = if (destacado) colores.acentoOro else colores.borde.copy(alpha = 0.65f)
         )
     ) {
         Row(
@@ -1569,7 +1563,7 @@ private fun ChipRecursoLinea(
             Text(
                 text = cantidad,
                 style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.ExtraBold,
                 color = colores.textoPrincipal,
                 maxLines = 1,
                 softWrap = false
@@ -1583,6 +1577,7 @@ private fun DialogoLeyendaTablero(onCerrar: () -> Unit) {
     val colores = LocalLoreColors.current
     AlertDialog(
         onDismissRequest = onCerrar,
+        shape = RoundedCornerShape(LoreRadios.Hero),
         containerColor = colores.superficieElevada,
         title = {
             Row(
@@ -1612,7 +1607,7 @@ private fun DialogoLeyendaTablero(onCerrar: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(9.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = estilo.fondoCara,
                             border = BorderStroke(1.2.dp, estilo.acento)
                         ) {
@@ -1620,7 +1615,7 @@ private fun DialogoLeyendaTablero(onCerrar: () -> Unit) {
                                 imageVector = estilo.icono,
                                 contentDescription = null,
                                 tint = estilo.acento,
-                                modifier = Modifier.padding(6.dp).size(18.dp)
+                                modifier = Modifier.padding(7.dp).size(18.dp)
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -1696,7 +1691,7 @@ private fun DialogoAnimacionDado(
     Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(LoreRadios.Hero),
             colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
             border = BorderStroke(bordeDestacado, if (confirmado) colores.acentoOro else colorMarco),
             elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
@@ -1704,12 +1699,12 @@ private fun DialogoAnimacionDado(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                    .padding(horizontal = 24.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = CircleShape,
                     color = if (esDadoCargado) colores.acentoOroSuave else colores.primarioSuave,
                     border = BorderStroke(1.dp, colorMarco)
                 ) {
@@ -1721,8 +1716,9 @@ private fun DialogoAnimacionDado(
                             else -> loreTexto("DADO DE AVENTURA", "ADVENTURE DIE")
                         },
                         style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
                         color = if (esDadoCargado) colores.textoPrincipal else colores.primario,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                     )
                 }
 
@@ -1763,16 +1759,17 @@ private fun DialogoAnimacionDado(
                         else -> loreTexto("Avanzas $textoPasos", "Moving $textoPasos")
                     }
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = CircleShape,
                         color = if (fueReducidoPorPantano) colores.errorSuave else colores.acentoOroSuave,
                         border = BorderStroke(1.dp, if (fueReducidoPorPantano) colores.error else colores.acentoOro)
                     ) {
                         Text(
                             text = subtituloResultado,
                             style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
+                            fontWeight = FontWeight.ExtraBold,
                             color = if (fueReducidoPorPantano) colores.error else colores.textoPrincipal,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
                 }
@@ -1838,7 +1835,6 @@ private fun BarraControlesTablero(
 ) {
     val colores = LocalLoreColors.current
     val bordeSutil = colores.bordeSutilDp.dp
-    val bordeDestacado = colores.bordeDestacadoDp.dp
     val estado = uiState.estado
     val enTaberna = uiState.casillaActual.tipo == TipoCasilla.TABERNA_MERCADER
     val bloqueado = uiState.eventoActivo !is EventoTablero.Ninguno ||
@@ -1848,116 +1844,83 @@ private fun BarraControlesTablero(
 
     Surface(color = colores.superficie, shadowElevation = 6.dp) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(thickness = bordeSutil, color = colores.borde)
+            HorizontalDivider(thickness = bordeSutil, color = colores.borde.copy(alpha = 0.7f))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val esPeligroCiudadela = uiState.estaEnCiudadela && uiState.esDerrotaAutomaticaPorNivel
                     val puedeLanzar = !bloqueado && estado.dadosDisponibles > 0
-                    Button(
-                        onClick = onLanzarDadoNormal,
-                        enabled = puedeLanzar,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (esPeligroCiudadela) colores.error else colores.primarioHero,
-                            contentColor = if (esPeligroCiudadela) Color.White else colores.sobrePrimarioHero,
-                            disabledContainerColor = colores.superficieSutil,
-                            disabledContentColor = colores.textoSecundario.copy(alpha = 0.6f)
-                        ),
-                        border = BorderStroke(
-                            if (puedeLanzar) bordeDestacado else bordeSutil,
-                            if (puedeLanzar) colores.acentoOro else colores.borde
-                        ),
-                        modifier = Modifier
-                            .weight(1.6f)
-                            .height(46.dp)
-                    ) {
-                        Icon(LoreIcons.Dados, null, modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = when {
-                                uiState.animacionDadoActiva -> loreTexto("Lanzando...", "Rolling...")
-                                uiState.moviendoFicha -> loreTexto("Avanzando...", "Moving...")
-                                uiState.estaEnCiudadela -> loreTexto("Atacar (${estado.dadosDisponibles})", "Attack (${estado.dadosDisponibles})")
-                                else -> loreTexto("Lanzar (${estado.dadosDisponibles})", "Roll (${estado.dadosDisponibles})")
-                            },
-                            style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
 
-                    OutlinedButton(
-                        onClick = onAbrirEnfoque,
+                    LoreExpressivePrimaryButton(
+                        texto = when {
+                            uiState.animacionDadoActiva -> loreTexto("Lanzando...", "Rolling...")
+                            uiState.moviendoFicha -> loreTexto("Avanzando...", "Moving...")
+                            uiState.estaEnCiudadela -> loreTexto("Atacar (${estado.dadosDisponibles})", "Attack (${estado.dadosDisponibles})")
+                            else -> loreTexto("Lanzar (${estado.dadosDisponibles})", "Roll (${estado.dadosDisponibles})")
+                        },
+                        icono = LoreIcons.Dados,
+                        enabled = puedeLanzar,
+                        colorInicio = if (esPeligroCiudadela) colores.error else colores.primarioHero,
+                        colorFin = if (esPeligroCiudadela) colores.combate else colores.primarioHeroFin,
+                        colorContenido = if (esPeligroCiudadela) Color.White else colores.sobrePrimarioHero,
+                        colorBordeDestacado = if (puedeLanzar) colores.acentoOro else null,
+                        altura = 48.dp,
+                        onClick = onLanzarDadoNormal,
+                        modifier = Modifier.weight(1.55f)
+                    )
+
+                    LoreExpressiveTonalButton(
+                        texto = loreTexto("Enfoque", "Focus"),
                         enabled = !uiState.enfoqueActivo && !uiState.animacionDadoActiva && !uiState.moviendoFicha,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = colores.superficieSutil,
-                            contentColor = colores.textoPrincipal
-                        ),
-                        border = BorderStroke(bordeSutil, colores.borde),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .weight(0.85f)
-                            .height(46.dp)
-                    ) {
-                        Icon(LoreIcons.Temporizador, null, tint = colores.primario, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = loreTexto("Enfoque", "Focus"),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colores.textoPrincipal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                        colorFondo = colores.primarioSuave,
+                        colorContenido = colores.primario,
+                        colorBorde = colores.primario.copy(alpha = 0.4f),
+                        altura = 48.dp,
+                        leadingContent = {
+                            Icon(LoreIcons.Temporizador, null, tint = colores.primario, modifier = Modifier.size(16.dp))
+                        },
+                        onClick = onAbrirEnfoque,
+                        modifier = Modifier.weight(0.95f)
+                    )
                 }
 
                 if (estado.dadosCargados > 0 || enTaberna) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (estado.dadosCargados > 0) {
-                            OutlinedButton(
-                                onClick = onLanzarDadoCargado,
+                            LoreExpressiveTonalButton(
+                                texto = loreTexto("Dado Cargado (${estado.dadosCargados})", "Loaded Die (${estado.dadosCargados})"),
                                 enabled = !bloqueado,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(bordeDestacado, colores.acentoOro),
+                                colorFondo = colores.acentoOroSuave,
+                                colorContenido = colores.textoPrincipal,
+                                colorBorde = colores.acentoOro,
+                                altura = 42.dp,
+                                leadingContent = {
+                                    Icon(LoreIcons.Xp, null, tint = colores.acentoOro, modifier = Modifier.size(16.dp))
+                                },
+                                onClick = onLanzarDadoCargado,
                                 modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(LoreIcons.Xp, null, tint = colores.acentoOro, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = loreTexto("Dado Cargado (${estado.dadosCargados})", "Loaded Die (${estado.dadosCargados})"),
-                                    style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
-                                    color = colores.textoPrincipal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            )
                         }
 
                         if (enTaberna) {
-                            OutlinedButton(
-                                onClick = onAbrirTaberna,
+                            LoreExpressiveTonalButton(
+                                texto = loreTexto("Abrir Taberna", "Open Tavern"),
                                 enabled = !bloqueado,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(bordeDestacado, colores.primario),
+                                colorFondo = colores.grimorioSuave,
+                                colorContenido = colores.grimorio,
+                                colorBorde = colores.grimorio.copy(alpha = 0.5f),
+                                altura = 42.dp,
+                                leadingContent = {
+                                    Icon(LoreIcons.Taberna, null, tint = colores.grimorio, modifier = Modifier.size(16.dp))
+                                },
+                                onClick = onAbrirTaberna,
                                 modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(LoreIcons.Taberna, null, tint = colores.primario, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = loreTexto("Abrir Taberna", "Open Tavern"),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colores.primario,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            )
                         }
                     }
                 }
@@ -1977,18 +1940,15 @@ private fun TarjetaEnfoqueActivo(
     val tiempoFormateado = String.format(Locale.US, "%02d:%02d", segundosRestantes / 60, segundosRestantes % 60)
     val progreso = if (segundosTotales > 0) (segundosTotales - segundosRestantes).toFloat() / segundosTotales.toFloat() else 0f
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.primarioHero),
-        border = BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(LoreRadios.Tarjeta))
+            .background(Brush.horizontalGradient(listOf(colores.primarioHero, colores.primarioHeroFin)))
+            .border(colores.bordeDestacadoDp.dp, colores.acentoOro, RoundedCornerShape(LoreRadios.Tarjeta))
+            .padding(14.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1998,6 +1958,7 @@ private fun TarjetaEnfoqueActivo(
                     Text(
                         text = loreTexto("SESIÓN DE ENFOQUE ACTIVA", "ACTIVE FOCUS SESSION"),
                         style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
                         color = colores.acentoOro
                     )
                     Text(
@@ -2011,6 +1972,7 @@ private fun TarjetaEnfoqueActivo(
                 Text(
                     text = tiempoFormateado,
                     style = MaterialTheme.typography.headlineSmall.conNumerosTabulares(),
+                    fontWeight = FontWeight.ExtraBold,
                     color = colores.acentoOro
                 )
             }
@@ -2018,7 +1980,8 @@ private fun TarjetaEnfoqueActivo(
                 progreso = progreso,
                 alto = 8.dp,
                 colorIndicador = colores.acentoOro,
-                colorRiel = colores.sobrePrimarioHero.copy(alpha = 0.24f)
+                colorRiel = colores.sobrePrimarioHero.copy(alpha = 0.24f),
+                degradadoIndicador = Brush.horizontalGradient(listOf(colores.acentoOro, LoreOroElectrico))
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(
@@ -2050,17 +2013,17 @@ private fun TarjetaJefeCiudadela(
     val nombreJefe = loreTexto(jefe.nombre, jefe.nombreEn)
     val tituloJefe = loreTexto(jefe.titulo, jefe.tituloEn)
 
-    Card(
+    LoreExpressiveCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.errorSuave),
-        border = BorderStroke(colores.bordeDestacadoDp.dp, colores.error)
+        colorFondo = colores.errorSuave,
+        destacada = true,
+        colorBordeDestacado = colores.error
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2069,7 +2032,7 @@ private fun TarjetaJefeCiudadela(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(LoreIcons.Racha, null, tint = colores.error)
@@ -2077,6 +2040,7 @@ private fun TarjetaJefeCiudadela(
                         Text(
                             text = loreTexto("$nombreJefe (Nv. ${jefe.nivelRequerido})", "$nombreJefe (Lv. ${jefe.nivelRequerido})"),
                             style = MaterialTheme.typography.titleSmall.conNumerosTabulares(),
+                            fontWeight = FontWeight.ExtraBold,
                             color = colores.error
                         )
                         Text(tituloJefe, style = MaterialTheme.typography.labelSmall, color = colores.textoPrincipal)
@@ -2085,6 +2049,7 @@ private fun TarjetaJefeCiudadela(
                 Text(
                     text = "$vidaSegura / ${jefe.vidaMaxima} HP",
                     style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
+                    fontWeight = FontWeight.ExtraBold,
                     color = colores.textoPrincipal
                 )
             }
@@ -2092,7 +2057,7 @@ private fun TarjetaJefeCiudadela(
                 progreso = progresoVida,
                 alto = 10.dp,
                 colorIndicador = colores.error,
-                colorRiel = colores.borde.copy(alpha = 0.65f)
+                colorRiel = colores.borde.copy(alpha = 0.55f)
             )
             val (textoEstadoNivel, colorEstadoNivel) = when {
                 esDerrotaAutomatica -> loreTexto(
@@ -2106,11 +2071,12 @@ private fun TarjetaJefeCiudadela(
                 else -> loreTexto(
                     "Nivel listo (Nv. $nivelJugador vs. Nv. ${jefe.nivelRequerido}): lanza Dados para atacar.",
                     "Level ready (Lv. $nivelJugador vs. Lv. ${jefe.nivelRequerido}): roll Dice to attack."
-                ) to colores.exito
+                ) to colores.grimorio
             }
             Text(
                 text = textoEstadoNivel,
                 style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                fontWeight = FontWeight.Bold,
                 color = colorEstadoNivel
             )
         }
@@ -2128,7 +2094,7 @@ private fun DialogoBifurcacion(evento: EventoTablero.ElegirBifurcacion, llavesDi
     Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(LoreRadios.Hero),
             colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
             border = BorderStroke(bordeDestacado, colores.primario)
         ) {
@@ -2154,7 +2120,7 @@ private fun DialogoBifurcacion(evento: EventoTablero.ElegirBifurcacion, llavesDi
                     val destino = MapaMedievalLore.obtenerCasilla(destinoId)
                     val estiloDestino = estiloTipoCasilla(destino.tipo)
                     val bloqueadaPorLlave = destino.requiereLlave && llavesDisponibles <= 0
-                    val formaOpcion = RoundedCornerShape(14.dp)
+                    val formaOpcion = RoundedCornerShape(LoreRadios.Tarjeta)
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2174,7 +2140,7 @@ private fun DialogoBifurcacion(evento: EventoTablero.ElegirBifurcacion, llavesDi
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(estiloDestino.icono, null, tint = estiloDestino.acento, modifier = Modifier.size(20.dp))
-                                Text(destino.nombre, style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
+                                Text(destino.nombre, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = colores.textoPrincipal)
                             }
                             Text(
                                 text = loreTexto(destino.tipo.descripcion, destino.tipo.descripcionEn),
@@ -2189,6 +2155,7 @@ private fun DialogoBifurcacion(evento: EventoTablero.ElegirBifurcacion, llavesDi
                                         loreTexto("Atajo disponible: consume 1 Llave (tienes $llavesDisponibles)", "Shortcut available: uses 1 Key (you have $llavesDisponibles)")
                                     },
                                     style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                                    fontWeight = FontWeight.Bold,
                                     color = if (bloqueadaPorLlave) colores.error else colorAzul
                                 )
                             }
@@ -2217,15 +2184,15 @@ private fun DialogoTaberna(
     Dialog(onDismissRequest = onCerrar) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(LoreRadios.Hero),
             colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
             border = BorderStroke(bordeDestacado, colores.acentoOro)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2238,15 +2205,15 @@ private fun DialogoTaberna(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(LoreIcons.Taberna, null, tint = colores.primario)
-                        Text(nombreTaberna, style = MaterialTheme.typography.titleMedium, color = colores.textoPrincipal)
+                        Text(nombreTaberna, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = colores.textoPrincipal)
                     }
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
                         color = colores.acentoOroSuave,
                         border = BorderStroke(1.dp, colores.acentoOro)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -2254,6 +2221,7 @@ private fun DialogoTaberna(
                             Text(
                                 text = "$monedasActuales",
                                 style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
+                                fontWeight = FontWeight.ExtraBold,
                                 color = colores.textoPrincipal
                             )
                         }
@@ -2281,14 +2249,14 @@ private fun DialogoTaberna(
 
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.superficieSutil,
-                        border = BorderStroke(bordeSutil, colores.borde)
+                        border = BorderStroke(bordeSutil, colores.borde.copy(alpha = 0.7f))
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(10.dp),
+                                .padding(11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -2296,6 +2264,7 @@ private fun DialogoTaberna(
                                 Text(
                                     text = loreTexto("$nombreItem (Tienes: $cantidadActual)", "$nombreItem (Owned: $cantidadActual)"),
                                     style = MaterialTheme.typography.labelLarge.conNumerosTabulares(),
+                                    fontWeight = FontWeight.ExtraBold,
                                     color = colores.textoPrincipal
                                 )
                                 Text(descripcionItem, style = MaterialTheme.typography.labelSmall, color = colores.textoSecundario)
@@ -2303,7 +2272,7 @@ private fun DialogoTaberna(
                             Button(
                                 onClick = { onComprar(item) },
                                 enabled = puedeComprar,
-                                shape = RoundedCornerShape(10.dp),
+                                shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = colores.primarioHero,
                                     contentColor = colores.sobrePrimarioHero,
@@ -2311,7 +2280,7 @@ private fun DialogoTaberna(
                                     disabledContentColor = colores.textoSecundario.copy(alpha = 0.6f)
                                 ),
                                 border = if (puedeComprar) BorderStroke(1.dp, colores.acentoOro) else BorderStroke(bordeSutil, colores.borde),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
                             ) {
                                 Icon(
                                     imageVector = LoreIcons.Moneda,
@@ -2329,14 +2298,15 @@ private fun DialogoTaberna(
                     }
                 }
 
-                OutlinedButton(
+                LoreExpressiveTonalButton(
+                    texto = loreTexto("Salir de la Taberna", "Leave Tavern"),
+                    colorFondo = colores.superficieSutil,
+                    colorContenido = colores.textoPrincipal,
+                    colorBorde = colores.borde.copy(alpha = 0.7f),
+                    altura = 44.dp,
                     onClick = onCerrar,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(bordeSutil, colores.borde),
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(loreTexto("Salir de la Taberna", "Leave Tavern"), style = MaterialTheme.typography.labelLarge, color = colores.textoPrincipal)
-                }
+                )
             }
         }
     }
@@ -2351,12 +2321,13 @@ private fun DialogoEncuentroJefe(evento: EventoTablero.EncuentroJefe, onCerrar: 
 
     AlertDialog(
         onDismissRequest = onCerrar,
+        shape = RoundedCornerShape(LoreRadios.Hero),
         containerColor = colores.superficieElevada,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(LoreIcons.Racha, null, tint = colores.error)
                 Text(
-                    text = loreTexto("$nombreJefe • Nv. ${evento.jefe.nivelRequerido}", "$nombreJefe • Lv. ${evento.jefe.nivelRequerido}"),
+                    text = loreTexto("$nombreJefe · Nv. ${evento.jefe.nivelRequerido}", "$nombreJefe · Lv. ${evento.jefe.nivelRequerido}"),
                     style = MaterialTheme.typography.titleLarge.conNumerosTabulares(),
                     color = colores.error
                 )
@@ -2365,7 +2336,7 @@ private fun DialogoEncuentroJefe(evento: EventoTablero.EncuentroJefe, onCerrar: 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 evento.ultimoGolpeDetalle?.let { golpe ->
-                    Surface(shape = RoundedCornerShape(10.dp), color = colores.acentoOroSuave, border = BorderStroke(1.dp, colores.acentoOro)) {
+                    Surface(shape = RoundedCornerShape(LoreRadios.Campo), color = colores.acentoOroSuave, border = BorderStroke(1.dp, colores.acentoOro)) {
                         Text(golpe, style = MaterialTheme.typography.labelMedium, color = colores.textoPrincipal, modifier = Modifier.padding(10.dp))
                     }
                 }
@@ -2390,12 +2361,15 @@ private fun DialogoEncuentroJefe(evento: EventoTablero.EncuentroJefe, onCerrar: 
             }
         },
         confirmButton = {
-            Button(
-                onClick = onCerrar,
-                colors = ButtonDefaults.buttonColors(containerColor = colores.error, contentColor = Color.White)
-            ) {
-                Text(if (esPeligro) loreTexto("Entendido", "Understood") else loreTexto("Preparar Asalto", "Prepare Assault"), style = MaterialTheme.typography.labelLarge)
-            }
+            LoreExpressivePrimaryButton(
+                texto = if (esPeligro) loreTexto("Entendido", "Understood") else loreTexto("Preparar Asalto", "Prepare Assault"),
+                colorInicio = colores.error,
+                colorFin = colores.combate,
+                colorContenido = Color.White,
+                colorBordeDestacado = null,
+                altura = 44.dp,
+                onClick = onCerrar
+            )
         }
     )
 }
@@ -2407,6 +2381,7 @@ private fun DialogoDerrotaPorNivel(evento: EventoTablero.DerrotaPorNivel, onCerr
 
     AlertDialog(
         onDismissRequest = onCerrar,
+        shape = RoundedCornerShape(LoreRadios.Hero),
         containerColor = colores.superficieElevada,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2427,7 +2402,7 @@ private fun DialogoDerrotaPorNivel(evento: EventoTablero.DerrotaPorNivel, onCerr
                     style = MaterialTheme.typography.bodyMedium.conNumerosTabulares(),
                     color = colores.textoSecundario
                 )
-                Surface(shape = RoundedCornerShape(10.dp), color = colores.primarioSuave, border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.5f))) {
+                Surface(shape = RoundedCornerShape(LoreRadios.Campo), color = colores.primarioSuave, border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.5f))) {
                     Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(LoreIcons.Asignatura, null, tint = colores.primario)
                         Text(
@@ -2446,15 +2421,11 @@ private fun DialogoDerrotaPorNivel(evento: EventoTablero.DerrotaPorNivel, onCerr
             }
         },
         confirmButton = {
-            Button(
-                onClick = onCerrar,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colores.primarioHero,
-                    contentColor = colores.sobrePrimarioHero
-                )
-            ) {
-                Text(loreTexto("Volver a Prepararme", "Return & Prepare"), style = MaterialTheme.typography.labelLarge)
-            }
+            LoreExpressivePrimaryButton(
+                texto = loreTexto("Volver a Prepararme", "Return & Prepare"),
+                altura = 44.dp,
+                onClick = onCerrar
+            )
         }
     )
 }
@@ -2468,7 +2439,6 @@ private fun DialogoSelectorBloqueEnfoque(
     onCerrar: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val bordeSutil = colores.bordeSutilDp.dp
     val bordeDestacado = colores.bordeDestacadoDp.dp
     val colorAzul = if (colores.esModoNocturno) ColorAzulZafiroNoche else ColorAzulZafiro
 
@@ -2479,14 +2449,14 @@ private fun DialogoSelectorBloqueEnfoque(
     Dialog(onDismissRequest = onCerrar) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(LoreRadios.Hero),
             colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
             border = BorderStroke(bordeDestacado, colores.acentoOro)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2495,6 +2465,7 @@ private fun DialogoSelectorBloqueEnfoque(
                         text = if (estaEnCiudadela) loreTexto("Estudio Libre en Ciudadela", "Free Study in Citadel")
                         else loreTexto("Estudio Libre (Opcional)", "Free Study (Optional)"),
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
                         color = colores.textoPrincipal
                     )
                 }
@@ -2512,14 +2483,14 @@ private fun DialogoSelectorBloqueEnfoque(
 
                 OpcionBloqueEnfoque(
                     titulo = tituloEstandar,
-                    detalle = loreTexto("+1 Dado • +25 monedas • 35 daño al Jefe", "+1 Die • +25 coins • 35 Boss damage"),
+                    detalle = loreTexto("+1 Dado · +25 monedas · 35 daño al Jefe", "+1 Die · +25 coins · 35 Boss damage"),
                     colorBorde = colores.primario
                 ) {
                     onSeleccionarBloque(tituloEstandar, 25 * 60, 1, 25, false, 35)
                 }
                 OpcionBloqueEnfoque(
                     titulo = tituloProfundo,
-                    detalle = loreTexto("+2 Dados • +60 monedas • +1 Escudo • 75 daño", "+2 Dice • +60 coins • +1 Shield • 75 damage"),
+                    detalle = loreTexto("+2 Dados · +60 monedas · +1 Escudo · 75 daño", "+2 Dice · +60 coins · +1 Shield · 75 damage"),
                     colorBorde = colores.acentoOro
                 ) {
                     onSeleccionarBloque(tituloProfundo, 50 * 60, 2, 60, true, 75)
@@ -2527,21 +2498,22 @@ private fun DialogoSelectorBloqueEnfoque(
                 if (mostrarBloqueExpres) {
                     OpcionBloqueEnfoque(
                         titulo = tituloExpres,
-                        detalle = loreTexto("Solo modo prueba: +1 Dado • +15 monedas • 30 daño", "Debug only: +1 Die • +15 coins • 30 damage"),
+                        detalle = loreTexto("Solo modo prueba: +1 Dado · +15 monedas · 30 daño", "Debug only: +1 Die · +15 coins · 30 damage"),
                         colorBorde = colorAzul
                     ) {
                         onSeleccionarBloque(tituloExpres, 10, 1, 15, false, 30)
                     }
                 }
 
-                OutlinedButton(
+                LoreExpressiveTonalButton(
+                    texto = loreTexto("Cancelar", "Cancel"),
+                    colorFondo = colores.superficieSutil,
+                    colorContenido = colores.textoPrincipal,
+                    colorBorde = colores.borde.copy(alpha = 0.7f),
+                    altura = 44.dp,
                     onClick = onCerrar,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(bordeSutil, colores.borde),
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(loreTexto("Cancelar", "Cancel"), style = MaterialTheme.typography.labelLarge, color = colores.textoPrincipal)
-                }
+                )
             }
         }
     }
@@ -2550,7 +2522,7 @@ private fun DialogoSelectorBloqueEnfoque(
 @Composable
 private fun OpcionBloqueEnfoque(titulo: String, detalle: String, colorBorde: Color, onClick: () -> Unit) {
     val colores = LocalLoreColors.current
-    val forma = RoundedCornerShape(12.dp)
+    val forma = RoundedCornerShape(LoreRadios.Campo)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -2558,10 +2530,10 @@ private fun OpcionBloqueEnfoque(titulo: String, detalle: String, colorBorde: Col
             .clickable { onClick() },
         shape = forma,
         color = colores.superficieSutil,
-        border = BorderStroke(colores.bordeSutilDp.dp, colorBorde)
+        border = BorderStroke(1.2.dp, colorBorde)
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(titulo, style = MaterialTheme.typography.titleSmall.conNumerosTabulares(), color = colores.textoPrincipal)
+        Column(modifier = Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(titulo, style = MaterialTheme.typography.titleSmall.conNumerosTabulares(), fontWeight = FontWeight.ExtraBold, color = colores.textoPrincipal)
             Text(detalle, style = MaterialTheme.typography.labelSmall.conNumerosTabulares(), color = colores.textoSecundario)
         }
     }

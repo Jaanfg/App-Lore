@@ -23,13 +23,17 @@ data class OraculoUiState(
     val consultasUsadasHoy: Int = 0,
     val limiteDiarioGratis: Int = 3,
 
+    // Enfoque guiado de 1 línea
+    val enfoquePrompt: String = "",
+
     // Pestaña 1: Generación de misiones progresivas
     val generandoMisiones: Boolean = false,
     val misionesSugeridas: List<MisionSugeridaOraculo> = emptyList(),
     val fuenteUltimaGeneracion: String = "",
+    val usoModoLocalUltimo: Boolean = false,
     val avisoFuente: String? = null,
 
-    // Pestaña 2: Combate de Preguntas IA desde apuntes / PDF / EPUB
+    // Pestaña 2: Combate de Preguntas / Flashcards IA
     val generandoPreguntas: Boolean = false,
     val cronicaCombateTitulo: String = "",
     val preguntasCombate: List<PreguntaCombateIa> = emptyList(),
@@ -77,6 +81,10 @@ class OraculoViewModel(
         _uiState.update { it.copy(esUsuarioPro = esPro) }
     }
 
+    fun actualizarEnfoquePrompt(texto: String) {
+        _uiState.update { it.copy(enfoquePrompt = texto.take(140)) }
+    }
+
     fun cargarPreferenciasSiFalta(context: Context) {
         if (configuracionCargada) return
         configuracionCargada = true
@@ -117,7 +125,7 @@ class OraculoViewModel(
         _uiState.update {
             it.copy(
                 configuracion = nuevaConfig,
-                mensajeFeedback = "Configuración del Oráculo guardada."
+                mensajeFeedback = "Motor del Oráculo actualizado."
             )
         }
     }
@@ -140,7 +148,8 @@ class OraculoViewModel(
 
     fun generarMisionesProgresivas(
         context: Context,
-        contextoUsuario: ContextoOraculoUsuario
+        contextoUsuario: ContextoOraculoUsuario,
+        enfoqueExtra: String = ""
     ) {
         cargarPreferenciasSiFalta(context)
         val actual = _uiState.value
@@ -154,6 +163,11 @@ class OraculoViewModel(
             return
         }
 
+        val enfoqueFinal = enfoqueExtra.trim()
+            .ifBlank { actual.enfoquePrompt.trim() }
+            .ifBlank { contextoUsuario.enfoquePrompt.trim() }
+        val contextoEnriquecido = contextoUsuario.copy(enfoquePrompt = enfoqueFinal)
+
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -164,7 +178,7 @@ class OraculoViewModel(
             }
 
             val resultado = repository.generarMisionesProgresivas(
-                contexto = contextoUsuario,
+                contexto = contextoEnriquecido,
                 config = actual.configuracion
             )
 
@@ -173,10 +187,11 @@ class OraculoViewModel(
                     !resultado.usoRespaldoLocal
             registrarUsoCuotaSiCorresponde(context, fueRemotoCloud)
 
-            val aviso = if (resultado.usoRespaldoLocal) {
-                "Sin respuesta del servidor IA: misiones generadas con el motor adaptativo local."
+            val modoLocal = resultado.usoRespaldoLocal || actual.configuracion.proveedor == ProveedorOraculo.SOLO_LOCAL
+            val aviso = if (modoLocal) {
+                "Modo rápido local activo"
             } else {
-                "Generado con ${resultado.fuenteUsada}."
+                "Generado con ${resultado.fuenteUsada}"
             }
 
             _uiState.update {
@@ -184,6 +199,7 @@ class OraculoViewModel(
                     generandoMisiones = false,
                     misionesSugeridas = resultado.datos,
                     fuenteUltimaGeneracion = resultado.fuenteUsada,
+                    usoModoLocalUltimo = modoLocal,
                     avisoFuente = aviso
                 )
             }
@@ -202,9 +218,9 @@ class OraculoViewModel(
 
     fun registrarMisionesAgregadas(cantidad: Int) {
         val msg = if (cantidad == 1) {
-            "Se agregó 1 misión del Oráculo al Tablero de Misiones."
+            "Se agregó 1 misión a tu lista de Misiones."
         } else {
-            "Se agregaron $cantidad misiones del Oráculo al Tablero de Misiones."
+            "Se agregaron $cantidad misiones a tu lista de Misiones."
         }
         _uiState.update {
             it.copy(
@@ -224,7 +240,7 @@ class OraculoViewModel(
         if (!actual.puedeConsultarHoy) {
             _uiState.update {
                 it.copy(
-                    mensajeError = "Alcanzaste tus ${actual.limiteDiarioGratis} consultas diarias gratis. Mejora a Lore Pro para combatir sin límites."
+                    mensajeError = "Alcanzaste tus ${actual.limiteDiarioGratis} consultas diarias gratis. Mejora a Lore Pro para practicar sin límites."
                 )
             }
             return
@@ -253,10 +269,11 @@ class OraculoViewModel(
                     !resultado.usoRespaldoLocal
             registrarUsoCuotaSiCorresponde(context, fueRemotoCloud)
 
-            val aviso = if (resultado.usoRespaldoLocal) {
-                "Preguntas preparadas con el motor local desde tus apuntes."
+            val modoLocal = resultado.usoRespaldoLocal || actual.configuracion.proveedor == ProveedorOraculo.SOLO_LOCAL
+            val aviso = if (modoLocal) {
+                "Modo rápido local activo"
             } else {
-                "Preguntas generadas con ${resultado.fuenteUsada}."
+                "Generado con ${resultado.fuenteUsada}"
             }
 
             _uiState.update {
@@ -271,6 +288,7 @@ class OraculoViewModel(
                     combateTerminado = false,
                     recompensaCombateOtorgada = false,
                     fuenteUltimaGeneracion = resultado.fuenteUsada,
+                    usoModoLocalUltimo = modoLocal,
                     avisoFuente = aviso
                 )
             }

@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -22,16 +23,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WorkspacePremium
-import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -166,7 +168,6 @@ fun GremioScreen(
     onCrearMisionGrupal: (titulo: String, descripcion: String, asignatura: String) -> Unit = { _, _, _ -> },
     onCompletarMisionGrupal: (MisionGrupalIaGremio) -> Unit = {},
     onAbrirMapaRadar: () -> Unit = {}
-
 ) {
     val colores = LocalLoreColors.current
     val esPro = LocalLorePlan.current.esPro
@@ -290,6 +291,7 @@ fun GremioScreen(
     hazanaAEliminar?.let { seleccionada ->
         AlertDialog(
             onDismissRequest = { hazanaAEliminar = null },
+            shape = RoundedCornerShape(LoreRadios.Hero),
             containerColor = colores.superficieElevada,
             icon = { Icon(LoreIcons.Eliminar, null, tint = colores.error) },
             title = {
@@ -318,6 +320,7 @@ fun GremioScreen(
                         onEliminarHazana(seleccionada.id)
                         hazanaAEliminar = null
                     },
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colores.error,
                         contentColor = Color.White
@@ -327,11 +330,8 @@ fun GremioScreen(
                 }
             },
             dismissButton = {
-                OutlinedButton(
-                    onClick = { hazanaAEliminar = null },
-                    border = BorderStroke(bordeSutil, colores.borde)
-                ) {
-                    Text(loreTexto("Cancelar", "Cancel"), style = MaterialTheme.typography.labelLarge, color = colores.textoPrincipal)
+                TextButton(onClick = { hazanaAEliminar = null }) {
+                    Text(loreTexto("Cancelar", "Cancel"), style = MaterialTheme.typography.labelLarge, color = colores.textoSecundario)
                 }
             }
         )
@@ -340,6 +340,7 @@ fun GremioScreen(
     amigoAEliminar?.let { (uidAmigo, nombreAmigo) ->
         AlertDialog(
             onDismissRequest = { amigoAEliminar = null },
+            shape = RoundedCornerShape(LoreRadios.Hero),
             containerColor = colores.superficieElevada,
             icon = { Icon(LoreIcons.QuitarAmigo, null, tint = colores.error) },
             title = {
@@ -371,6 +372,7 @@ fun GremioScreen(
                         }
                         amigoAEliminar = null
                     },
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colores.error,
                         contentColor = Color.White
@@ -380,11 +382,8 @@ fun GremioScreen(
                 }
             },
             dismissButton = {
-                OutlinedButton(
-                    onClick = { amigoAEliminar = null },
-                    border = BorderStroke(bordeSutil, colores.borde)
-                ) {
-                    Text(loreTexto("Cancelar", "Cancel"), style = MaterialTheme.typography.labelLarge, color = colores.textoPrincipal)
+                TextButton(onClick = { amigoAEliminar = null }) {
+                    Text(loreTexto("Cancelar", "Cancel"), style = MaterialTheme.typography.labelLarge, color = colores.textoSecundario)
                 }
             }
         )
@@ -400,31 +399,52 @@ fun GremioScreen(
                             containerColor = colores.superficie,
                             titleContentColor = colores.textoPrincipal
                         ),
-                        navigationIcon = {
-                            IconButton(onClick = {
-                                onLimpiarMensajes()
-                                onVolver()
-                            }) {
-                                Icon(LoreIcons.Volver, loreTexto("Volver", "Back"), tint = colores.primario)
-                            }
-                        },
                         title = {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(LoreIcons.Social, null, tint = colores.primario, modifier = Modifier.size(22.dp))
                                 Text(
                                     text = loreTexto("El Gremio", "The Guild"),
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.headlineSmall,
                                     color = colores.textoPrincipal,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (authState.amigos.isNotEmpty()) {
+                                    LoreDomainBadge(
+                                        texto = "${authState.amigos.size}",
+                                        colorFondo = colores.primarioSuave,
+                                        colorContenido = colores.primario
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            FilledTonalButton(
+                                onClick = {
+                                    feedback.vibrar(PatronHapticoLore.LIGERO)
+                                    onAbrirMapaRadar()
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = colores.primarioSuave,
+                                    contentColor = colores.primario
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(end = 8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Map, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = loreTexto("Radar", "Radar"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
                             }
                         }
                     )
-                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde.copy(alpha = 0.7f))
                 }
             }
         ) { paddingValues ->
@@ -448,7 +468,7 @@ fun GremioScreen(
                 if (mensajeInfo != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.exitoSuave,
                         border = BorderStroke(bordeDestacado, colores.exito)
                     ) {
@@ -475,7 +495,7 @@ fun GremioScreen(
                 if (mensajeError != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.errorSuave,
                         border = BorderStroke(bordeDestacado, colores.error)
                     ) {
@@ -610,9 +630,9 @@ private fun SelectorPestanasGremio(
     val colores = LocalLoreColors.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = colores.superficie,
-        border = BorderStroke(colores.bordeSutilDp.dp, colores.borde)
+        shape = CircleShape,
+        color = colores.superficieSutil,
+        border = BorderStroke(colores.bordeSutilDp.dp, colores.borde.copy(alpha = 0.7f))
     ) {
         Row(
             modifier = Modifier
@@ -668,11 +688,11 @@ private fun BotonPestanaGremio(
     val colores = LocalLoreColors.current
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(CircleShape)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
+        shape = CircleShape,
         color = if (activa) colores.primarioHero else Color.Transparent,
-        border = if (activa) BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro) else null
+        border = if (activa) BorderStroke(1.2.dp, colores.acentoOro.copy(alpha = 0.85f)) else null
     ) {
         Row(
             modifier = Modifier
@@ -691,7 +711,7 @@ private fun BotonPestanaGremio(
             Text(
                 text = titulo,
                 style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (activa) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (activa) FontWeight.ExtraBold else FontWeight.SemiBold,
                 color = if (activa) colores.sobrePrimarioHero else colores.textoPrincipal,
                 maxLines = 1,
                 softWrap = false,
@@ -720,18 +740,17 @@ private fun ContenidoTablonGremio(
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
-    val bordeSutil = colores.bordeSutilDp.dp
-    val bordeDestacado = colores.bordeDestacadoDp.dp
+    val interaccionPublicar = remember { MutableInteractionSource() }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Card(
+        LoreExpressiveCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .clickable(onClick = onPublicarClick),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(bordeDestacado, colores.acentoOro)
+                .loreSpringPress(interaccionPublicar, escalaPresionado = 0.985f)
+                .clip(RoundedCornerShape(LoreRadios.Tarjeta))
+                .clickable(interactionSource = interaccionPublicar, indication = ripple(), onClick = onPublicarClick),
+            destacada = true,
+            colorBordeDestacado = colores.acentoOro
         ) {
             Row(
                 modifier = Modifier
@@ -740,25 +759,28 @@ private fun ContenidoTablonGremio(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(shape = RoundedCornerShape(10.dp), color = colores.primarioSuave) {
-                    Icon(LoreIcons.Notas, null, tint = colores.primario, modifier = Modifier.padding(8.dp).size(18.dp))
+                Surface(shape = CircleShape, color = colores.primarioSuave) {
+                    Icon(LoreIcons.Notas, null, tint = colores.primario, modifier = Modifier.padding(9.dp).size(18.dp))
                 }
                 Text(
-                    text = loreTexto("Compartir un avance...", "Share an update..."),
+                    text = loreTexto("Compartir un avance con el gremio...", "Share a milestone with your guild..."),
                     style = MaterialTheme.typography.bodySmall,
                     color = colores.textoSecundario,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = CircleShape,
                     color = colores.primarioHero,
                     border = BorderStroke(1.dp, colores.acentoOro)
                 ) {
                     Text(
                         text = loreTexto("Publicar", "Post"),
                         style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
                         color = colores.sobrePrimarioHero,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -769,24 +791,33 @@ private fun ContenidoTablonGremio(
                 CircularProgressIndicator(color = colores.primario)
             }
         } else if (hazanas.isEmpty()) {
-            Card(
+            LoreExpressiveCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                border = BorderStroke(bordeSutil, colores.borde)
+                radio = LoreRadios.Hero
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(24.dp),
+                        .padding(26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(LoreIcons.Tablon, null, tint = colores.acentoOro, modifier = Modifier.size(40.dp))
+                    Surface(shape = CircleShape, color = colores.acentoOroSuave) {
+                        Icon(LoreIcons.Tablon, null, tint = colores.acentoOro, modifier = Modifier.padding(14.dp).size(32.dp))
+                    }
                     Text(
                         text = loreTexto("El Tablón de Hazañas está tranquilo", "The Quest Board is quiet"),
                         style = MaterialTheme.typography.titleMedium,
                         color = colores.textoPrincipal,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = loreTexto(
+                            "Publica un avance o agrega amigos para celebrar rachas, trofeos y jefes derrotados.",
+                            "Post an update or add friends to celebrate streaks, trophies, and defeated bosses."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colores.textoSecundario,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -829,22 +860,20 @@ private fun TarjetaHazanaGremio(
     onProbarMarco: () -> Unit
 ) {
     val colores = LocalLoreColors.current
-    val bordeSutil = colores.bordeSutilDp.dp
 
     val (iconoTipo, colorTipo) = when (hazana.tipo) {
-        TipoHazana.JEFE_MISION -> LoreIcons.Racha to colores.error
+        TipoHazana.JEFE_MISION -> LoreIcons.Racha to colores.rachaLlama
         TipoHazana.SUBIDA_NIVEL -> LoreIcons.Estrellas to colores.primario
         TipoHazana.TROFEO -> LoreIcons.Trofeo to colores.acentoOro
-        TipoHazana.NOTA -> LoreIcons.Notas to colores.exito
+        TipoHazana.NOTA -> LoreIcons.Notas to colores.grimorio
     }
 
-    Card(
+    LoreExpressiveCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = colores.superficie),
-        border = BorderStroke(bordeSutil, if (hazana.tipo == TipoHazana.NOTA) colores.borde else colorTipo.copy(alpha = 0.55f))
+        destacada = hazana.tipo != TipoHazana.NOTA,
+        colorBordeDestacado = colorTipo.copy(alpha = 0.55f)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -860,7 +889,7 @@ private fun TarjetaHazanaGremio(
                     MarcoAvatarPro(
                         avatarModel = hazana.autorFotoUrl.takeIf { it.isNotBlank() },
                         iniciales = hazana.inicialesAutor,
-                        tamano = 40.dp,
+                        tamano = 42.dp,
                         marco = marcoAutor,
                         colorBordeClasico = colores.acentoOro,
                         fondoIniciales = colores.primarioSuave,
@@ -883,6 +912,7 @@ private fun TarjetaHazanaGremio(
                                 hazana.autorNombre
                             },
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
                             color = colores.textoPrincipal,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -903,26 +933,18 @@ private fun TarjetaHazanaGremio(
                         color = colores.textoSecundario
                     )
                 }
-                Surface(shape = RoundedCornerShape(8.dp), color = colorTipo.copy(alpha = 0.14f)) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(iconoTipo, null, tint = colorTipo, modifier = Modifier.size(14.dp))
-                        Text(
-                            text = loreTexto(hazana.tipo.etiquetaEs, hazana.tipo.etiquetaEn),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorTipo
-                        )
-                    }
-                }
+                LoreDomainBadge(
+                    texto = loreTexto(hazana.tipo.etiquetaEs, hazana.tipo.etiquetaEn),
+                    icono = iconoTipo,
+                    colorFondo = colorTipo.copy(alpha = 0.14f),
+                    colorContenido = colorTipo
+                )
             }
 
             Text(
                 text = hazana.titulo,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.ExtraBold,
                 color = colores.textoPrincipal
             )
 
@@ -934,7 +956,7 @@ private fun TarjetaHazanaGremio(
                 )
             }
 
-            HorizontalDivider(color = colores.borde.copy(alpha = 0.6f))
+            HorizontalDivider(color = colores.borde.copy(alpha = 0.55f))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -943,14 +965,14 @@ private fun TarjetaHazanaGremio(
             ) {
                 Surface(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
                         .clickable(onClick = onAplaudir),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = CircleShape,
                     color = if (yaAplaudio) colores.acentoOroSuave else colores.superficieSutil,
-                    border = BorderStroke(1.dp, if (yaAplaudio) colores.acentoOro else colores.borde)
+                    border = BorderStroke(1.dp, if (yaAplaudio) colores.acentoOro else colores.borde.copy(alpha = 0.7f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -970,6 +992,7 @@ private fun TarjetaHazanaGremio(
                                 )
                             },
                             style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
+                            fontWeight = if (yaAplaudio) FontWeight.ExtraBold else FontWeight.SemiBold,
                             color = if (yaAplaudio) colores.textoPrincipal else colores.textoSecundario
                         )
                     }
@@ -998,8 +1021,6 @@ private fun ContenidoChatsGremio(
     modifier: Modifier = Modifier
 ) {
     val colores = LocalLoreColors.current
-    val bordeSutil = colores.bordeSutilDp.dp
-    val bordeDestacado = colores.bordeDestacadoDp.dp
 
     if (cargando) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1009,38 +1030,34 @@ private fun ContenidoChatsGremio(
     }
 
     if (amigos.isEmpty() && chats.isEmpty()) {
-        Card(
-            modifier = modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(bordeSutil, colores.borde)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            LoreExpressiveCard(
+                modifier = Modifier.fillMaxWidth(),
+                radio = LoreRadios.Hero
             ) {
-                Icon(LoreIcons.Chat, null, tint = colores.primario, modifier = Modifier.size(40.dp))
-                Text(
-                    loreTexto("Aún no tienes conversaciones", "No conversations yet"),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colores.textoPrincipal,
-                    textAlign = TextAlign.Center
-                )
-                Button(
-                    onClick = onIrAAmigos,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primarioHero,
-                        contentColor = colores.sobrePrimarioHero
-                    ),
-                    border = BorderStroke(bordeDestacado, colores.acentoOro)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(26.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(LoreIcons.AgregarAmigo, null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(loreTexto("Ir a Amigos", "Go to Friends"), style = MaterialTheme.typography.labelLarge)
+                    Surface(shape = CircleShape, color = colores.primarioSuave) {
+                        Icon(LoreIcons.Chat, null, tint = colores.primario, modifier = Modifier.padding(14.dp).size(32.dp))
+                    }
+                    Text(
+                        loreTexto("Aún no tienes conversaciones", "No conversations yet"),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colores.textoPrincipal,
+                        textAlign = TextAlign.Center
+                    )
+                    LoreExpressivePrimaryButton(
+                        texto = loreTexto("Buscar amigos", "Find friends"),
+                        icono = LoreIcons.AgregarAmigo,
+                        altura = 46.dp,
+                        onClick = onIrAAmigos,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
@@ -1064,26 +1081,21 @@ private fun ContenidoChatsGremio(
             val resumen = chatsPorAmigo[amigo.uid]
             val noLeidos = resumen?.obtenerNoLeidos(uidPropio) ?: 0
             val marcoAmigo = resolverMarco(amigo)
-            Card(
+            val interaccion = remember { MutableInteractionSource() }
+
+            LoreExpressiveCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onAbrirChat(amigo.uid) },
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                border = BorderStroke(
-                    width = if (noLeidos > 0) bordeDestacado else bordeSutil,
-                    color = when {
-                        noLeidos > 0 -> RojoNotificacionLore.copy(alpha = 0.75f)
-                        resumen != null -> colores.primario.copy(alpha = 0.45f)
-                        else -> colores.borde
-                    }
-                )
+                    .loreSpringPress(interaccion, escalaPresionado = 0.985f)
+                    .clip(RoundedCornerShape(LoreRadios.Tarjeta))
+                    .clickable(interactionSource = interaccion, indication = ripple()) { onAbrirChat(amigo.uid) },
+                destacada = noLeidos > 0,
+                colorBordeDestacado = RojoNotificacionLore.copy(alpha = 0.75f)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
+                        .padding(13.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -1105,7 +1117,7 @@ private fun ContenidoChatsGremio(
                             Text(
                                 text = amigo.etiquetaPrincipal,
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = if (noLeidos > 0) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                fontWeight = if (noLeidos > 0) FontWeight.ExtraBold else FontWeight.Bold,
                                 color = colores.textoPrincipal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1236,12 +1248,7 @@ private fun ContenidoAmigosGremio(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Buscador de usuarios
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(bordeSutil, colores.borde)
-        ) {
+        LoreExpressiveCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1275,21 +1282,21 @@ private fun ContenidoAmigosGremio(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { ejecutarBusqueda() }),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         colors = loreTextFieldColors(),
                         modifier = Modifier.weight(1f)
                     )
                     Button(
                         onClick = ejecutarBusqueda,
                         enabled = consultaAmigo.trim().length >= 2 && !authState.buscandoAmigos,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colores.primarioHero,
                             contentColor = colores.sobrePrimarioHero
                         ),
-                        border = if (consultaAmigo.trim().length >= 2) BorderStroke(bordeDestacado, colores.acentoOro) else null,
+                        border = if (consultaAmigo.trim().length >= 2) BorderStroke(1.2.dp, colores.acentoOro) else null,
                         contentPadding = PaddingValues(horizontal = 14.dp),
-                        modifier = Modifier.height(56.dp)
+                        modifier = Modifier.height(54.dp)
                     ) {
                         if (authState.buscandoAmigos) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colores.acentoOro)
@@ -1332,9 +1339,9 @@ private fun ContenidoAmigosGremio(
                 } else if (busquedaEjecutada && !authState.buscandoAmigos && ultimoTerminoBuscado.isNotBlank()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.superficieSutil,
-                        border = BorderStroke(bordeSutil, colores.borde)
+                        border = BorderStroke(bordeSutil, colores.borde.copy(alpha = 0.7f))
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp),
@@ -1363,11 +1370,10 @@ private fun ContenidoAmigosGremio(
 
         // Solicitudes recibidas
         if (gremioState.solicitudesRecibidas.isNotEmpty()) {
-            Card(
+            LoreExpressiveCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                border = BorderStroke(bordeDestacado, RojoNotificacionLore.copy(alpha = 0.65f))
+                destacada = true,
+                colorBordeDestacado = RojoNotificacionLore.copy(alpha = 0.65f)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -1389,11 +1395,11 @@ private fun ContenidoAmigosGremio(
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(LoreRadios.Campo))
                                     .clickable { onVerPerfil(solicitud.deUid) },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(LoreRadios.Campo),
                                 color = colores.superficieSutil,
-                                border = BorderStroke(bordeSutil, colores.borde)
+                                border = BorderStroke(bordeSutil, colores.borde.copy(alpha = 0.7f))
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -1433,11 +1439,11 @@ private fun ContenidoAmigosGremio(
                                     } else {
                                         Button(
                                             onClick = { onAceptarSolicitud(solicitud) },
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = colores.exito, contentColor = Color.White),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.buttonColors(containerColor = colores.grimorio, contentColor = Color.White),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                         ) {
-                                            Text(loreTexto("Aceptar", "Accept"), style = MaterialTheme.typography.labelMedium)
+                                            Text(loreTexto("Aceptar", "Accept"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                         }
                                         IconButton(
                                             onClick = { onRechazarSolicitud(solicitud.id) },
@@ -1455,24 +1461,23 @@ private fun ContenidoAmigosGremio(
         }
 
         // Radar de Campus por Proximidad GPS
-        Card(
+        LoreExpressiveCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(if (compartirProximidad) bordeDestacado else bordeSutil, if (compartirProximidad) colores.acentoOro else colores.borde)
+            destacada = compartirProximidad,
+            colorBordeDestacado = colores.acentoOro
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    Surface(shape = RoundedCornerShape(10.dp), color = colores.primarioSuave) {
+                    Surface(shape = CircleShape, color = colores.primarioSuave) {
                         Icon(
                             imageVector = Icons.Rounded.MyLocation,
                             contentDescription = null,
                             tint = colores.primario,
-                            modifier = Modifier.padding(7.dp).size(18.dp)
+                            modifier = Modifier.padding(8.dp).size(19.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -1491,9 +1496,9 @@ private fun ContenidoAmigosGremio(
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     color = colores.superficieSutil,
-                    border = BorderStroke(bordeSutil, colores.borde)
+                    border = BorderStroke(bordeSutil, colores.borde.copy(alpha = 0.65f))
                 ) {
                     Row(
                         modifier = Modifier
@@ -1531,47 +1536,35 @@ private fun ContenidoAmigosGremio(
                     }
                 }
 
-                Button(
-                    onClick = { dispararEscaneoRadar(false) },
-                    enabled = !gremioState.escaneandoCercanos,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primarioHero,
-                        contentColor = colores.sobrePrimarioHero
-                    ),
-                    border = BorderStroke(bordeDestacado, colores.acentoOro),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (gremioState.escaneandoCercanos) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colores.acentoOro)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(loreTexto("Escaneando campus...", "Scanning campus..."), style = MaterialTheme.typography.labelLarge)
+                LoreExpressivePrimaryButton(
+                    texto = if (gremioState.escaneandoCercanos) {
+                        loreTexto("Escaneando campus...", "Scanning campus...")
                     } else {
-                        Icon(LoreIcons.Ubicacion, null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(loreTexto("Escanear aventureros cercanos", "Scan nearby adventurers"), style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = onAbrirMapaRadar,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(bordeDestacado, colores.primario),
+                        loreTexto("Escanear aventureros cercanos", "Scan nearby adventurers")
+                    },
+                    icono = LoreIcons.Ubicacion,
+                    enabled = !gremioState.escaneandoCercanos,
+                    cargando = gremioState.escaneandoCercanos,
+                    altura = 46.dp,
+                    onClick = { dispararEscaneoRadar(false) },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.Map, null, tint = colores.primario, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = loreTexto("Abrir Radar en el Atlas Vivo", "Open Radar in Live Atlas"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colores.primario
-                    )
-                }
+                )
+
+                LoreExpressiveTonalButton(
+                    texto = loreTexto("Abrir Radar en el Atlas Vivo", "Open Radar in Live Atlas"),
+                    colorFondo = colores.primarioSuave,
+                    colorContenido = colores.primario,
+                    colorBorde = colores.primario.copy(alpha = 0.45f),
+                    altura = 44.dp,
+                    leadingContent = { Icon(Icons.Rounded.Map, null, tint = colores.primario, modifier = Modifier.size(18.dp)) },
+                    onClick = onAbrirMapaRadar,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 if (gremioState.errorRadarGps != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.errorSuave,
                         border = BorderStroke(bordeDestacado, colores.error)
                     ) {
@@ -1604,7 +1597,7 @@ private fun ContenidoAmigosGremio(
                                             context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                                         }
                                     },
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = CircleShape,
                                     border = BorderStroke(bordeDestacado, colores.error),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = colores.error)
                                 ) {
@@ -1656,9 +1649,9 @@ private fun ContenidoAmigosGremio(
                 } else if (gremioState.escaneoCercanosRealizado && !gremioState.escaneandoCercanos && gremioState.errorRadarGps == null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.superficieSutil,
-                        border = BorderStroke(bordeSutil, colores.borde)
+                        border = BorderStroke(bordeSutil, colores.borde.copy(alpha = 0.7f))
                     ) {
                         Row(
                             modifier = Modifier.padding(10.dp),
@@ -1687,12 +1680,7 @@ private fun ContenidoAmigosGremio(
 
         // Solicitudes enviadas pendientes
         if (gremioState.solicitudesEnviadas.isNotEmpty()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = colores.superficie),
-                border = BorderStroke(bordeSutil, colores.borde)
-            ) {
+            LoreExpressiveCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1702,16 +1690,14 @@ private fun ContenidoAmigosGremio(
                         Text(
                             loreTexto("Solicitudes enviadas", "Sent requests"),
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
                             color = colores.textoPrincipal
                         )
-                        Surface(shape = RoundedCornerShape(8.dp), color = colores.primarioSuave) {
-                            Text(
-                                "${gremioState.solicitudesEnviadas.size}",
-                                style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
-                                color = colores.primario,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
+                        LoreDomainBadge(
+                            texto = "${gremioState.solicitudesEnviadas.size}",
+                            colorFondo = colores.primarioSuave,
+                            colorContenido = colores.primario
+                        )
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1719,11 +1705,11 @@ private fun ContenidoAmigosGremio(
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(LoreRadios.Campo))
                                     .clickable { onVerPerfil(solicitud.paraUid) },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(LoreRadios.Campo),
                                 color = colores.superficieSutil,
-                                border = BorderStroke(bordeSutil, colores.borde)
+                                border = BorderStroke(bordeSutil, colores.borde.copy(alpha = 0.7f))
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -1769,12 +1755,7 @@ private fun ContenidoAmigosGremio(
         }
 
         // Lista de amigos confirmados
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = colores.superficie),
-            border = BorderStroke(bordeSutil, colores.borde)
-        ) {
+        LoreExpressiveCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1782,14 +1763,11 @@ private fun ContenidoAmigosGremio(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(loreTexto("Amigos", "Friends"), style = MaterialTheme.typography.titleMedium, color = colores.textoPrincipal)
-                    Surface(shape = RoundedCornerShape(8.dp), color = colores.primarioSuave) {
-                        Text(
-                            "${authState.amigos.size}",
-                            style = MaterialTheme.typography.labelMedium.conNumerosTabulares(),
-                            color = colores.primario,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
+                    LoreDomainBadge(
+                        texto = "${authState.amigos.size}",
+                        colorFondo = colores.primarioSuave,
+                        colorContenido = colores.primario
+                    )
                 }
 
                 if (authState.amigos.isEmpty()) {
@@ -1842,11 +1820,11 @@ private fun FilaResultadoBusquedaAmigo(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(LoreRadios.Campo))
             .clickable(onClick = onVerPerfil),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(LoreRadios.Campo),
         color = colores.superficieSutil,
-        border = BorderStroke(colores.bordeSutilDp.dp, colores.borde)
+        border = BorderStroke(colores.bordeSutilDp.dp, colores.borde.copy(alpha = 0.7f))
     ) {
         Row(
             modifier = Modifier
@@ -1927,9 +1905,9 @@ private fun FilaResultadoBusquedaAmigo(
                 solicitudRecibida != null -> {
                     Button(
                         onClick = onAceptarSolicitud,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colores.exito, contentColor = Color.White),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = colores.grimorio, contentColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
                     ) {
                         Text(loreTexto("Aceptar", "Accept"), style = MaterialTheme.typography.labelMedium)
                     }
@@ -1940,7 +1918,7 @@ private fun FilaResultadoBusquedaAmigo(
                 solicitudEnviada != null -> {
                     OutlinedButton(
                         onClick = onCancelarSolicitud,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = CircleShape,
                         border = BorderStroke(1.dp, colores.borde),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
@@ -1970,11 +1948,11 @@ private fun FilaAmigoGremio(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(LoreRadios.Campo))
             .clickable(onClick = onVerPerfil),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(LoreRadios.Campo),
         color = colores.superficieSutil,
-        border = BorderStroke(colores.bordeSutilDp.dp, colores.borde)
+        border = BorderStroke(colores.bordeSutilDp.dp, colores.borde.copy(alpha = 0.7f))
     ) {
         Row(
             modifier = Modifier
@@ -2006,6 +1984,7 @@ private fun FilaAmigoGremio(
                     Text(
                         text = usuario.etiquetaPrincipal,
                         style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
                         color = colores.textoPrincipal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -2057,15 +2036,15 @@ private fun DialogoPublicarHazana(
 
     Dialog(onDismissRequest = onCerrar) {
         Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth().imePadding(),
+            shape = RoundedCornerShape(LoreRadios.Hero),
             colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
             border = BorderStroke(colores.bordeDestacadoDp.dp, colores.acentoOro)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2094,7 +2073,7 @@ private fun DialogoPublicarHazana(
                     keyboardActions = KeyboardActions(
                         onNext = { focusManager.moveFocus(FocusDirection.Down) }
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     colors = loreTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -2114,31 +2093,30 @@ private fun DialogoPublicarHazana(
                     minLines = 2,
                     maxLines = 4,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(LoreRadios.Campo),
                     colors = loreTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     TextButton(onClick = onCerrar) {
                         Text(loreTexto("Cancelar", "Cancel"), color = colores.textoSecundario)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Button(
+                    LoreExpressivePrimaryButton(
+                        texto = loreTexto("Publicar", "Post"),
+                        enabled = titulo.trim().length >= 3 && !publicando,
+                        cargando = publicando,
+                        altura = 44.dp,
                         onClick = {
                             focusManager.clearFocus()
                             onPublicar(titulo, detalle)
-                        },
-                        enabled = titulo.trim().length >= 3 && !publicando,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colores.primarioHero,
-                            contentColor = colores.sobrePrimarioHero
-                        ),
-                        border = if (titulo.trim().length >= 3) BorderStroke(1.dp, colores.acentoOro) else null
-                    ) {
-                        Text(loreTexto("Publicar", "Post"), style = MaterialTheme.typography.labelLarge)
-                    }
+                        }
+                    )
                 }
             }
         }
@@ -2168,7 +2146,7 @@ private fun DialogoPerfilAmigoGremio(
     Dialog(onDismissRequest = onCerrar) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(LoreRadios.Hero),
             colors = CardDefaults.cardColors(containerColor = colores.superficieElevada),
             border = BorderStroke(bordeDestacado, if (marcoAmigo.soloPro) Color(marcoAmigo.colorPrimarioHex) else colores.acentoOro)
         ) {
@@ -2176,7 +2154,7 @@ private fun DialogoPerfilAmigoGremio(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(18.dp),
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2218,16 +2196,16 @@ private fun DialogoPerfilAmigoGremio(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(LoreRadios.Campo))
                             .clickable(onClick = onProbarMarcoAmigo),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colorMarco.copy(alpha = 0.14f),
                         border = BorderStroke(1.dp, colorMarco)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -2256,9 +2234,9 @@ private fun DialogoPerfilAmigoGremio(
                 if (ubicacion.isNotBlank() || estudios.isNotBlank()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.superficieSutil,
-                        border = BorderStroke(bordeSutil, colores.borde)
+                        border = BorderStroke(bordeSutil, colores.borde.copy(alpha = 0.65f))
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (ubicacion.isNotBlank()) {
@@ -2281,7 +2259,7 @@ private fun DialogoPerfilAmigoGremio(
                     val rachaTexto = lorePlural(amigo.rachaDias, "día", "días", "day", "days")
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(LoreRadios.Campo),
                         color = colores.primarioSuave,
                         border = BorderStroke(1.dp, colores.primario.copy(alpha = 0.35f))
                     ) {
@@ -2292,6 +2270,7 @@ private fun DialogoPerfilAmigoGremio(
                                     "Level ${amigo.nivelActual} · ${amigo.tituloHeroe.ifBlank { "Adventurer" }}"
                                 ),
                                 style = MaterialTheme.typography.titleSmall.conNumerosTabulares(),
+                                fontWeight = FontWeight.ExtraBold,
                                 color = colores.primario
                             )
                             Text(
@@ -2312,12 +2291,13 @@ private fun DialogoPerfilAmigoGremio(
                         Text(loreTexto("Asignaturas", "Subjects"), style = MaterialTheme.typography.titleSmall, color = colores.textoPrincipal)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(asignaturasUnicas, key = { it }) { ramo ->
-                                Surface(shape = RoundedCornerShape(8.dp), color = colores.primarioSuave) {
+                                Surface(shape = CircleShape, color = colores.grimorioSuave) {
                                     Text(
                                         text = ramo,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = colores.primario,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        fontWeight = FontWeight.Bold,
+                                        color = colores.grimorio,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
                             }
@@ -2347,74 +2327,64 @@ private fun DialogoPerfilAmigoGremio(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
                         esAmigo -> {
-                            Button(
+                            LoreExpressivePrimaryButton(
+                                texto = loreTexto("Mensaje", "Message"),
+                                icono = LoreIcons.Chat,
+                                altura = 44.dp,
                                 onClick = onChatear,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colores.primarioHero,
-                                    contentColor = colores.sobrePrimarioHero
-                                ),
-                                border = BorderStroke(1.dp, colores.acentoOro),
                                 modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(LoreIcons.Chat, null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(loreTexto("Mensaje", "Message"), style = MaterialTheme.typography.labelLarge)
-                            }
-                            OutlinedButton(
+                            )
+                            LoreExpressiveTonalButton(
+                                texto = loreTexto("Eliminar", "Remove"),
+                                colorFondo = colores.errorSuave,
+                                colorContenido = colores.error,
+                                colorBorde = colores.error.copy(alpha = 0.6f),
+                                altura = 44.dp,
+                                leadingContent = { Icon(LoreIcons.QuitarAmigo, null, tint = colores.error, modifier = Modifier.size(17.dp)) },
                                 onClick = onSolicitarEliminar,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(bordeDestacado, colores.error),
-                                modifier = Modifier.weight(0.9f)
-                            ) {
-                                Icon(LoreIcons.QuitarAmigo, null, tint = colores.error, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(loreTexto("Eliminar", "Remove"), color = colores.error, style = MaterialTheme.typography.labelLarge)
-                            }
+                                modifier = Modifier.weight(0.95f)
+                            )
                         }
                         solicitudRecibida != null -> {
-                            Button(
+                            LoreExpressivePrimaryButton(
+                                texto = loreTexto("Aceptar", "Accept"),
+                                colorInicio = colores.grimorio,
+                                colorFin = colores.primarioHeroFin,
+                                colorContenido = Color.White,
+                                colorBordeDestacado = null,
+                                altura = 44.dp,
                                 onClick = onAceptarSolicitud,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = colores.exito, contentColor = Color.White),
                                 modifier = Modifier.weight(1f)
-                            ) {
-                                Text(loreTexto("Aceptar solicitud", "Accept request"), style = MaterialTheme.typography.labelLarge)
-                            }
-                            OutlinedButton(
+                            )
+                            LoreExpressiveTonalButton(
+                                texto = loreTexto("Rechazar", "Decline"),
+                                colorFondo = colores.errorSuave,
+                                colorContenido = colores.error,
+                                colorBorde = colores.error.copy(alpha = 0.6f),
+                                altura = 44.dp,
                                 onClick = onRechazarSolicitud,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(bordeDestacado, colores.error),
-                                modifier = Modifier.weight(0.8f)
-                            ) {
-                                Text(loreTexto("Rechazar", "Decline"), color = colores.error, style = MaterialTheme.typography.labelLarge)
-                            }
+                                modifier = Modifier.weight(0.85f)
+                            )
                         }
                         solicitudEnviada != null -> {
-                            OutlinedButton(
+                            LoreExpressiveTonalButton(
+                                texto = loreTexto("Cancelar solicitud enviada", "Cancel sent request"),
+                                colorFondo = colores.errorSuave,
+                                colorContenido = colores.error,
+                                colorBorde = colores.error.copy(alpha = 0.6f),
+                                altura = 44.dp,
                                 onClick = onCancelarSolicitud,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(bordeDestacado, colores.error),
                                 modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(loreTexto("Cancelar solicitud enviada", "Cancel sent request"), color = colores.error, style = MaterialTheme.typography.labelLarge)
-                            }
+                            )
                         }
                         else -> {
-                            Button(
+                            LoreExpressivePrimaryButton(
+                                texto = loreTexto("Enviar solicitud de amistad", "Send friend request"),
+                                icono = LoreIcons.AgregarAmigo,
+                                altura = 46.dp,
                                 onClick = onEnviarSolicitud,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colores.primarioHero,
-                                    contentColor = colores.sobrePrimarioHero
-                                ),
-                                border = BorderStroke(bordeDestacado, colores.acentoOro),
                                 modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(LoreIcons.AgregarAmigo, null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(loreTexto("Enviar solicitud de amistad", "Send friend request"), style = MaterialTheme.typography.labelLarge)
-                            }
+                            )
                         }
                     }
                 }
@@ -2436,7 +2406,6 @@ fun ChatGremioScreen(
 ) {
     val colores = LocalLoreColors.current
     val bordeSutil = colores.bordeSutilDp.dp
-    val bordeDestacado = colores.bordeDestacadoDp.dp
     val esIngles = LocalLoreIdioma.current == IdiomaLore.INGLES
     val reducirAnimaciones = LocalLorePreferencias.current.reducirAnimaciones
     val feedback = LocalLoreFeedback.current
@@ -2485,7 +2454,7 @@ fun ChatGremioScreen(
                         title = {
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(LoreRadios.Campo))
                                     .clickable(onClick = onVerPerfilAmigo)
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -2494,7 +2463,7 @@ fun ChatGremioScreen(
                                 AvatarCircularLore(
                                     avatarModel = amigo?.fotoUrl?.takeIf { it.isNotBlank() },
                                     iniciales = amigo?.iniciales ?: "L",
-                                    tamano = 36.dp,
+                                    tamano = 38.dp,
                                     colorBorde = colores.acentoOro,
                                     fondoIniciales = colores.primarioSuave,
                                     colorIniciales = colores.primario
@@ -2515,13 +2484,13 @@ fun ChatGremioScreen(
                             }
                         }
                     )
-                    HorizontalDivider(thickness = bordeSutil, color = colores.borde)
+                    HorizontalDivider(thickness = bordeSutil, color = colores.borde.copy(alpha = 0.7f))
                 }
             },
             bottomBar = {
                 Surface(color = colores.superficie, shadowElevation = 8.dp) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        HorizontalDivider(thickness = bordeSutil, color = colores.borde)
+                        HorizontalDivider(thickness = bordeSutil, color = colores.borde.copy(alpha = 0.7f))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2537,7 +2506,7 @@ fun ChatGremioScreen(
                                 placeholder = { Text(loreTexto("Escribe un mensaje...", "Write a message...")) },
                                 maxLines = 3,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(LoreRadios.Tarjeta),
                                 colors = loreTextFieldColors(),
                                 modifier = Modifier.weight(1f)
                             )
@@ -2553,14 +2522,14 @@ fun ChatGremioScreen(
                                     }
                                 },
                                 enabled = puedeEnviar,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = colores.primarioHero,
                                     contentColor = colores.sobrePrimarioHero
                                 ),
-                                border = if (puedeEnviar) BorderStroke(bordeDestacado, colores.acentoOro) else null,
+                                border = if (puedeEnviar) BorderStroke(1.2.dp, colores.acentoOro) else null,
                                 contentPadding = PaddingValues(0.dp),
-                                modifier = Modifier.size(56.dp)
+                                modifier = Modifier.size(52.dp)
                             ) {
                                 if (gremioState.enviandoMensaje) {
                                     CircularProgressIndicator(
@@ -2602,7 +2571,9 @@ fun ChatGremioScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(LoreIcons.Chat, null, tint = colores.acentoOro, modifier = Modifier.size(38.dp))
+                                Surface(shape = CircleShape, color = colores.acentoOroSuave) {
+                                    Icon(LoreIcons.Chat, null, tint = colores.acentoOro, modifier = Modifier.padding(14.dp).size(32.dp))
+                                }
                                 Text(
                                     text = loreTexto("Inicia la conversación", "Start the conversation"),
                                     style = MaterialTheme.typography.titleMedium,
@@ -2640,39 +2611,62 @@ private fun BurbujaMensajeChat(
     esIngles: Boolean
 ) {
     val colores = LocalLoreColors.current
+    val forma = RoundedCornerShape(
+        topStart = 20.dp,
+        topEnd = 20.dp,
+        bottomStart = if (esPropio) 20.dp else 5.dp,
+        bottomEnd = if (esPropio) 5.dp else 20.dp
+    )
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (esPropio) Arrangement.End else Arrangement.Start
     ) {
-        Surface(
-            modifier = Modifier.widthIn(max = 285.dp),
-            shape = RoundedCornerShape(
-                topStart = 16.dp,
-                topEnd = 16.dp,
-                bottomStart = if (esPropio) 16.dp else 4.dp,
-                bottomEnd = if (esPropio) 4.dp else 16.dp
-            ),
-            color = if (esPropio) colores.primarioHero else colores.superficie,
-            border = BorderStroke(
-                width = if (esPropio) 1.dp else colores.bordeSutilDp.dp,
-                color = if (esPropio) colores.acentoOro else colores.borde
-            )
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+        if (esPropio) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 285.dp)
+                    .clip(forma)
+                    .background(Brush.linearGradient(listOf(colores.primarioHero, colores.primarioHeroFin)))
+                    .padding(horizontal = 14.dp, vertical = 9.dp)
             ) {
-                Text(
-                    text = mensaje.texto,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (esPropio) colores.sobrePrimarioHero else colores.textoPrincipal
-                )
-                Text(
-                    text = formatearMarcaTiempo(mensaje.enviadoEn, esIngles),
-                    style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
-                    color = if (esPropio) colores.sobrePrimarioHero.copy(alpha = 0.78f) else colores.textoSecundario,
-                    modifier = Modifier.align(Alignment.End)
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = mensaje.texto,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colores.sobrePrimarioHero
+                    )
+                    Text(
+                        text = formatearMarcaTiempo(mensaje.enviadoEn, esIngles),
+                        style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                        color = colores.sobrePrimarioHero.copy(alpha = 0.78f),
+                        modifier = Modifier.align(Alignment.End)
+                    )
+                }
+            }
+        } else {
+            Surface(
+                modifier = Modifier.widthIn(max = 285.dp),
+                shape = forma,
+                color = colores.superficie,
+                border = BorderStroke(colores.bordeSutilDp.dp, colores.borde.copy(alpha = 0.7f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = mensaje.texto,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colores.textoPrincipal
+                    )
+                    Text(
+                        text = formatearMarcaTiempo(mensaje.enviadoEn, esIngles),
+                        style = MaterialTheme.typography.labelSmall.conNumerosTabulares(),
+                        color = colores.textoSecundario,
+                        modifier = Modifier.align(Alignment.End)
+                    )
+                }
             }
         }
     }
